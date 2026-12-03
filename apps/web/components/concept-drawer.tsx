@@ -39,7 +39,6 @@ export function ConceptDrawer({ bundle, base, conceptId, onClose }: { bundle: Re
           <ConceptCard
             key={concept.id}
             concept={concept}
-            check={bundle.plan.conceptChecks[concept.id]}
             uses={bundle.plan.conceptUses.filter((use) => use.conceptId === concept.id)}
             related={
               lessons.length ? (

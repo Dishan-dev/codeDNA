@@ -26,8 +26,9 @@ export default {
         'danger-soft': token('danger-soft'),
       },
       boxShadow: {
-        card: '0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.05)',
-        lift: '0 4px 6px -2px rgb(16 24 40 / 0.04), 0 12px 24px -6px rgb(16 24 40 / 0.10)',
+        card: 'inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.5)',
+        lift: 'inset 0 1px 0 rgb(255 255 255 / 0.07), 0 2px 4px rgb(0 0 0 / 0.4), 0 16px 40px -8px rgb(0 0 0 / 0.7)',
+        glow: '0 0 0 1px rgb(255 255 255 / 0.06), 0 0 24px -4px rgb(255 255 255 / 0.12)',
       },
       fontFamily: {
         sans: ['var(--font-sans)'],

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Concept, ConceptId, Feature, Step } from '@codedna/shared';
 import { ConceptChip, ConfidenceBadge } from './chips.js';
+import { exampleFor } from './example.js';
 import { CodePanel } from './code-panel.js';
 import { Icon } from './icons.js';
 import { choicesFor, sequenceRows } from './diagrams/layout.js';
@@ -25,7 +26,20 @@ export interface StoryPlayerProps {
   autoPlay?: boolean;
   /** Show a short concept note inside the player. Turn off when the host opens a full concept card. */
   inlineConcepts?: boolean;
+  /** What QA testing showed for each step: tested paths green, broken red, the rest grey. */
+  coverage?: Record<string, StepCoverage>;
+  /** Extra things under the caption for the current step (e.g. the AI helper). */
+  stepExtra?: (step: Step) => ReactNode;
 }
+
+export type StepCoverage = 'passed' | 'failed' | 'warning' | 'untested';
+const COVERAGE: Record<StepCoverage, { dot: string; label: string }> = {
+  passed: { dot: 'border-success bg-success-soft text-success', label: 'tested and worked' },
+  failed: { dot: 'border-danger bg-danger-soft text-danger', label: 'tested and broke' },
+  warning: { dot: 'border-warning bg-warning-soft text-warning', label: 'tested, worth a look' },
+  untested: { dot: 'border-line bg-surface text-muted', label: 'not tested' },
+};
+const EXAMPLE_KEY = 'codedna:story-example';
 
 type View = 'journey' | 'sequence' | 'flow';
 /** Three ways to see the same playthrough. They share one position, so they play together. */
@@ -66,7 +80,26 @@ export function useReducedMotion(): boolean {
  * that travels between them; below it, one plain caption per step and the real code beside it.
  * At a fork the story stops so the learner picks the path. Keyboard: ← → to move, space to play.
  */
-export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProgress, onConceptOpen, autoPlay = false, inlineConcepts = true }: StoryPlayerProps) {
+export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProgress, onConceptOpen, autoPlay = false, inlineConcepts = true, coverage, stepExtra }: StoryPlayerProps) {
+  const [example, setExample] = useState(false);
+  useEffect(() => {
+    try {
+      setExample(window.localStorage.getItem(EXAMPLE_KEY) === '1');
+    } catch {
+      // Starts without example data.
+    }
+  }, []);
+  const toggleExample = () => {
+    setExample((value) => {
+      try {
+        window.localStorage.setItem(EXAMPLE_KEY, value ? '0' : '1');
+      } catch {
+        // Changes for now only.
+      }
+      return !value;
+    });
+  };
+  const [showCoverage, setShowCoverage] = useState(true);
   const [choices, setChoices] = useState<Choices>(() => defaultChoices(feature));
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const steps = useMemo(() => visibleSteps(feature, choices), [feature, choices]);
@@ -245,6 +278,9 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
             </p>
           )}
 
+          {example ? <ExamplePanel lines={exampleFor(feature, step, choices)} /> : null}
+          {stepExtra ? <div className="mt-4">{stepExtra(step)}</div> : null}
+
           {branch ? (
             <div className="mt-5 rounded-xl border-2 border-accent/40 bg-accent-soft/60 p-4">
               <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
@@ -322,11 +358,28 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
 
       {/* Steps and controls */}
       <div className="border-t border-line bg-surface-2/40 px-4 pb-4 pt-4 sm:px-8">
+        {coverage ? (
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted">
+            <label className="inline-flex items-center gap-1.5 font-medium text-ink">
+              <input type="checkbox" checked={showCoverage} onChange={(event) => setShowCoverage(event.target.checked)} className="h-3.5 w-3.5" />
+              Show QA test coverage
+            </label>
+            {showCoverage
+              ? (['passed', 'failed', 'untested'] as const).map((state) => (
+                  <span key={state} className="inline-flex items-center gap-1">
+                    <span className={`h-2.5 w-2.5 rounded-full border-2 ${COVERAGE[state].dot}`} aria-hidden="true" />
+                    {COVERAGE[state].label}
+                  </span>
+                ))
+              : null}
+          </div>
+        ) : null}
         <ol className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 py-1" aria-label="Steps">
           {steps.map((item, itemIndex) => {
             const current = itemIndex === position;
             const done = itemIndex < position;
             const unknown = item.confidence === 'gap';
+            const tested = coverage && showCoverage ? (coverage[item.id] ?? 'untested') : undefined;
             return (
               <li key={item.id} className="flex shrink-0 items-center gap-1">
                 {itemIndex > 0 ? <span className={`h-0.5 w-3 rounded-full ${done || current ? 'bg-accent' : 'bg-line'}`} aria-hidden="true" /> : null}
@@ -335,12 +388,12 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
                   type="button"
                   onClick={() => setIndex(itemIndex)}
                   aria-current={current ? 'step' : undefined}
-                  aria-label={`Step ${itemIndex + 1}: ${item.title}${unknown ? ' (unknown part)' : ''}`}
+                  aria-label={`Step ${itemIndex + 1}: ${item.title}${unknown ? ' (unknown part)' : ''}${tested ? ` (${COVERAGE[tested].label})` : ''}`}
                   title={item.title}
                   className={[
                     'relative grid h-9 w-9 place-items-center rounded-full border-2 text-[13px] font-semibold tabular-nums transition-all',
                     focusRing,
-                    unknown ? 'border-dashed border-danger/70 bg-danger-soft text-danger' : current ? 'border-accent bg-accent text-on-accent' : done ? 'border-accent bg-surface text-accent' : 'border-line bg-surface text-muted hover:border-accent/60',
+                    unknown ? 'border-dashed border-danger/70 bg-danger-soft text-danger' : current ? 'border-accent bg-accent text-on-accent' : tested ? `${COVERAGE[tested].dot}${tested === 'untested' ? ' border-dashed' : ''}` : done ? 'border-accent bg-surface text-accent' : 'border-line bg-surface text-muted hover:border-accent/60',
                   ].join(' ')}
                 >
                   {unknown ? '?' : itemIndex + 1}
@@ -358,6 +411,16 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
           </ControlButton>
           <span className="ml-2 hidden text-xs text-muted md:inline">Tip: use ← → keys</span>
           <div className="ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              onClick={toggleExample}
+              aria-pressed={example}
+              title="Show made-up example data at each step"
+              className={`inline-flex h-11 items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium transition-colors ${focusRing} ${example ? 'bg-accent-soft text-accent' : 'text-muted hover:bg-surface hover:text-ink'}`}
+            >
+              <Icon name="form" className="h-4 w-4" />
+              <span className="hidden sm:inline">Example data</span>
+            </button>
             <button type="button" onClick={replay} aria-label="Replay" title="Replay" className={`grid h-11 w-11 place-items-center rounded-lg text-muted transition-colors hover:bg-surface hover:text-ink ${focusRing}`}>
               <Icon name="replay" className="h-[18px] w-[18px]" />
             </button>
@@ -373,6 +436,24 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
         </div>
       </div>
     </section>
+  );
+}
+
+/** Made-up data at this step: what Maya typed, what travels, what gets saved. */
+function ExamplePanel({ lines }: { lines: { label: string; value: string }[] }) {
+  if (!lines.length) return null;
+  return (
+    <div className="mt-4 rounded-xl border border-dashed border-accent/50 bg-surface-2/60 p-3.5">
+      <p className="text-[11.5px] font-semibold uppercase tracking-wider text-accent">Example data</p>
+      <dl className="mt-1.5 space-y-1">
+        {lines.map((line) => (
+          <div key={line.label} className="flex flex-wrap items-baseline gap-x-2 text-[14px]">
+            <dt className="shrink-0 text-muted">{line.label}:</dt>
+            <dd className="min-w-0 break-words font-mono text-[13px] text-ink">{line.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

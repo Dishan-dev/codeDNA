@@ -1,7 +1,7 @@
-import { MyApp } from '@/components/my-app';
+import { Home } from '@/components/home';
 
-export const metadata = { title: 'Your app' };
+export const metadata = { title: 'Home' };
 
-export default function MyAppPage() {
-  return <MyApp />;
+export default function HomePage() {
+  return <Home />;
 }

@@ -51,8 +51,8 @@ export function applyEvent(progress: Progress, event: LearnerEvent, today: strin
       // Re-doing an earlier stage (or the final recap again) earns nothing new.
       if (done < at || (entry.stage === 'recap' && event.stage === 'recap')) return next;
       const stage: LessonStage = LESSON_STAGES[Math.min(done + 1, LESSON_STAGES.length - 1)]!;
-      // Watch, Understand and Try are required; finishing Try completes the lesson.
-      const completes = !entry.completed && done >= LESSON_STAGES.indexOf('try');
+      // Watch and Understand are required; finishing Understand completes the lesson.
+      const completes = !entry.completed && done >= LESSON_STAGES.indexOf('understand');
       next = { ...next, xp: next.xp + XP.stage + (completes ? XP.lessonComplete : 0) };
       const updated: LessonProgress = { ...entry, featureKey: event.featureKey, contentHash: event.contentHash, stage, completed: entry.completed || completes };
       delete updated.updated;

@@ -57,14 +57,13 @@ function ProjectCard({ project }: { project: ProjectRecord }) {
           <div className="h-full rounded-full bg-accent" style={{ width: `${percent}%` }} />
         </div>
       </div>
-      <dl className="mt-4 grid grid-cols-3 gap-2">
-        <Stat label="Requirements" value={project.coverage === undefined ? '—' : `${project.coverage}%`} tone={project.coverage === undefined ? 'muted' : 'ink'} />
+      <dl className="mt-4 grid grid-cols-2 gap-2">
         <Stat label="Risky flows" value={String(project.risks)} tone={project.risks ? 'warning' : 'ink'} />
         <Stat label="QA run" value={project.qa ? (project.qa.failed ? `${project.qa.failed} failed` : 'Passed') : '—'} tone={project.qa ? (project.qa.failed ? 'danger' : 'ink') : 'muted'} />
       </dl>
       {project.source === 'local' ? <p className="mt-3 text-[12px] leading-relaxed text-muted">Served from your computer: run “codedna” in its folder to open it.</p> : null}
       <div className="mt-5 flex items-center gap-2 pt-1">
-        <ButtonLink href={`/r/${project.id}/overview`} className="h-10 min-h-0 flex-1 text-[14px]">
+        <ButtonLink href={`/r/${project.id}`} className="h-10 min-h-0 flex-1 text-[14px]">
           {`Open ${short}`}
         </ButtonLink>
         <button type="button" onClick={() => projectStore.remove(project.id)} aria-label={`Remove ${short} from this list`} title="Remove from this list" className={cn('grid h-10 w-10 place-items-center rounded-xl border border-line text-muted hover:border-danger/40 hover:text-danger', focus)}>
@@ -108,7 +107,7 @@ export function ProjectsPage() {
             <h2 className="mt-4 text-[20px] font-semibold text-ink">No projects yet</h2>
             <p className="mx-auto mt-1 max-w-md text-[15px] text-muted">Open an app and it shows up here, with its progress.</p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
-              <ButtonLink href="/r/snackshop/overview" icon="play">
+              <ButtonLink href="/r/snackshop" icon="play">
                 Try the sample app
               </ButtonLink>
               <Link href="/#start" className={cn('inline-flex min-h-[44px] items-center rounded-xl border border-line bg-surface px-4 text-[15px] font-medium text-ink hover:border-accent/50', focus)}>

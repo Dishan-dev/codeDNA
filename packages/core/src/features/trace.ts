@@ -1,10 +1,11 @@
 import ts from 'typescript';
-import type { Branch, ConceptId, Confidence, Effect, EffectKind, Step, StepStage } from '@codedna/shared';
+import type { Branch, ConceptId, Confidence, Effect, EffectKind, Step, StepStage, ValidationRule } from '@codedna/shared';
 import { classifyCall, type EffectMatch } from '../adapters/effects/index.js';
 import type { AnalysisProgram } from '../graph/program.js';
 import { isFunctionNode, unwrap, type Callee, type FunctionNode, type Resolver } from '../graph/resolve.js';
 import { codeRef, lineOf, type ParsedFile } from '../snapshot/parse.js';
 import { code, short } from './captions.js';
+import { conditionRules, schemaRules } from './rules.js';
 
 export type Side = 'client' | 'server';
 type When = { branchId: string; outcomeId: string };
@@ -84,6 +85,8 @@ export class TraceBuilder {
   readonly steps: Step[] = [];
   readonly branches: Branch[] = [];
   readonly effects: Effect[] = [];
+  /** Rules the flow puts on its data: validated schemas and guard `if`s. */
+  readonly rules: ValidationRule[] = [];
   truncated = false;
   /** Names the entry component shows conditionally, e.g. `error` in `{error && <p/>}`. */
   renderNames = new Set<string>();
@@ -241,6 +244,8 @@ export class TraceBuilder {
     const whenYes = { ...ctx, inBranch: true, when: [...ctx.when, made.yes] };
     const whenNo = { ...ctx, inBranch: true, when: [...ctx.when, made.no] };
     const thenExits = this.walkStatements(ts.isBlock(statement.thenStatement) ? statement.thenStatement.statements : [statement.thenStatement], whenYes);
+    // A guard that stops the flow (`if (password.length < 8) return …`) is a rule on the data.
+    if (thenExits) this.rules.push(...conditionRules(condition, made.step.code));
     const elseExits = statement.elseStatement ? this.walkStatements(ts.isBlock(statement.elseStatement) ? statement.elseStatement.statements : [statement.elseStatement], whenNo) : false;
     if (thenExits && elseExits) return true;
     if (thenExits) return made.no;
@@ -311,6 +316,7 @@ export class TraceBuilder {
   private handleCall(call: ts.CallExpression, callee: Callee, match: EffectMatch | undefined, ctx: TraceContext): boolean {
     if (match) {
       const step = this.effectStep(ctx, call, match);
+      if (step && match.effect === 'validation' && callee.kind === 'value') this.rules.push(...schemaRules(callee.declaration));
       if (step && match.request?.url && !/^https?:/.test(match.request.url)) this.followRequest(match.request.url, match.request.method, ctx, step, call);
       return !!match.exits;
     }

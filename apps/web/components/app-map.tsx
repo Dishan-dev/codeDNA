@@ -77,7 +77,7 @@ export function AppMap() {
   const [showLinks, setShowLinks] = useState<Record<string, boolean>>({});
   const byId = new Map(bundle.features.map((feature) => [feature.id, feature]));
   const lessonOf = new Map(Object.values(bundle.plan.lessons).map((lesson) => [lesson.featureId, lesson.id]));
-  const storyHref = (id: string) => (bundle.slugs[id] ? `${base}/story/${bundle.slugs[id]}` : undefined);
+  const storyHref = (id: string) => (bundle.slugs[id] ? `${base}/flow/${bundle.slugs[id]}` : undefined);
   const areas = areasOf(bundle);
   const parts = partsOf(bundle).filter((part) => part.featureIds.some((id) => byId.get(id)?.entryKind !== 'link'));
   const featuresIn = (featureIds: readonly string[]) => featureIds.map((id) => byId.get(id)).filter((feature): feature is Feature => !!feature);

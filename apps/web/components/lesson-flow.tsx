@@ -2,9 +2,10 @@
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { ActionBar, CONCEPT_TINT, Celebration, ChallengeView, ConceptChip, ConceptSteps, Icon, STAGES as STEP_STAGES, XP, buttonClass, defaultChoices, masteryOf, placesOf, placeText, visibleSteps, type IconName } from '@codedna/learn-ui';
-import { LESSON_STAGES, type ConceptMastery, type Feature, type Lesson, type LessonStage } from '@codedna/shared';
+import { ActionBar, CONCEPT_TINT, ConceptChip, ConceptSteps, Icon, STAGES as STEP_STAGES, buttonClass, defaultChoices, placesOf, placeText, visibleSteps, type IconName } from '@codedna/learn-ui';
+import { LESSON_STAGES, type Feature, type Lesson, type LessonStage } from '@codedna/shared';
 import { cn } from '@/lib/utils';
+import { AiAskButton, ExplainBack } from './ai-helper';
 import { useRepo } from './repo-shell';
 import { useSeenConcepts } from './story-page';
 import { ButtonLink, Card, PageMessage } from './ui';
@@ -21,10 +22,11 @@ const STAGES: Record<LessonStage, { label: string; note: string; icon: IconName 
   test: { label: 'Test', note: 'How it breaks', icon: 'check' },
   recap: { label: 'Recap', note: 'Wrap up', icon: 'done' },
 };
-export const MASTERY_LABEL: Record<ConceptMastery, string> = { new: 'Not started', seen: 'Seen', practised: 'Practised', mastered: 'Mastered' };
-
-/** The stages this lesson shows. "Test it" appears only when the lesson has test scenarios. */
-const stagesOf = (lesson: Lesson) => LESSON_STAGES.filter((stage) => stage !== 'test' || lesson.testScenarios.length > 0);
+/**
+ * The stages this lesson shows: Watch, Understand, Recap. Practice challenges were removed (the
+ * product answers "what does it do / does it work?"), and "Test it" appears only with scenarios.
+ */
+const stagesOf = (lesson: Lesson) => LESSON_STAGES.filter((stage) => stage !== 'try' && (stage !== 'test' || lesson.testScenarios.length > 0));
 
 function Stepper({ stages, current, reached, onSelect }: { stages: LessonStage[]; current: LessonStage; reached: number; onSelect: (stage: LessonStage) => void }) {
   return (
@@ -99,11 +101,12 @@ function WatchStage({ feature, firstTime, onDone }: { feature: Feature; firstTim
         onProgress={(position, total) => setAt({ position, total })}
         autoPlay={firstTime}
         inlineConcepts={false}
+        stepExtra={(step) => <AiAskButton key={step.id} label="Explain this more simply" makeAsk={() => ({ kind: 'explain-step', featureId: feature.id, stepId: step.id })} />}
       />
       <ActionBar
         status={
           watchedAll && firstTime ? (
-            <Celebration text="You watched the whole journey." xp={XP.stage} />
+            <span className="font-medium text-ink">You watched the whole journey.</span>
           ) : locked ? (
             <span className="flex items-center gap-3 text-muted">
               <span className="hidden h-1.5 w-24 overflow-hidden rounded-full bg-line sm:block" aria-hidden="true">
@@ -142,7 +145,7 @@ function UnderstandStage({ lesson, onDone }: { lesson: Lesson; onDone: () => voi
         </Card>
         <ActionBar>
           <button type="button" onClick={onDone} className={buttonClass('primary')}>
-            Next: Try
+            Next: Recap
           </button>
         </ActionBar>
       </>
@@ -152,7 +155,7 @@ function UnderstandStage({ lesson, onDone }: { lesson: Lesson; onDone: () => voi
   return (
     <div>
       <StageIntro icon="lightbulb">
-        This feature uses {ids.length} idea{ids.length === 1 ? '' : 's'}. For each one: read it, see it in your code, then check yourself.
+        This feature uses {ids.length} idea{ids.length === 1 ? '' : 's'}. For each one: read it, then see it in your code.
       </StageIntro>
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <p className="mr-1 text-sm font-semibold text-ink">
@@ -185,61 +188,11 @@ function UnderstandStage({ lesson, onDone }: { lesson: Lesson; onDone: () => voi
       <ConceptSteps
         key={id}
         concept={bundle.plan.concepts[id]!}
-        check={bundle.plan.conceptChecks[id]}
         uses={bundle.plan.conceptUses.filter((use) => use.conceptId === id && use.featureId === lesson.featureId).concat(bundle.plan.conceptUses.filter((use) => use.conceptId === id && use.featureId !== lesson.featureId))}
         onChecked={() => dispatch({ type: 'concept.viewed', conceptId: id })}
-        doneLabel={last ? 'Next: Try' : 'Next idea'}
+        doneLabel={last ? 'Next: Recap' : 'Next idea'}
         onDone={() => {
           dispatch({ type: 'concept.viewed', conceptId: id });
-          window.scrollTo({ top: 0 });
-          if (last) onDone();
-          else setIndex(index + 1);
-        }}
-      />
-    </div>
-  );
-}
-
-/** Try: the lesson's challenges, one per screen. */
-function TryStage({ lesson, onDone }: { lesson: Lesson; onDone: () => void }) {
-  const { dispatch } = useRepo();
-  const [index, setIndex] = useState(0);
-  const challenge = lesson.challenges[index];
-  if (!challenge) {
-    return (
-      <>
-        <Card className="text-center">
-          <p className="text-ink">This feature is small, so there’s nothing to practise here yet.</p>
-        </Card>
-        <ActionBar>
-          <button type="button" onClick={onDone} className={buttonClass('primary')}>
-            Finish the lesson
-          </button>
-        </ActionBar>
-      </>
-    );
-  }
-  const last = index === lesson.challenges.length - 1;
-  return (
-    <div>
-      <StageIntro icon="star">Short challenges built from this feature’s real code. There’s no penalty for a wrong answer: read why, and try again.</StageIntro>
-      <div className="mb-4 flex items-center gap-3">
-        <p className="shrink-0 text-sm font-semibold text-ink">
-          Challenge {index + 1} of {lesson.challenges.length}
-        </p>
-        <div className="flex flex-1 gap-1" aria-hidden="true">
-          {lesson.challenges.map((item, position) => (
-            <span key={item.id} className={cn('h-2 flex-1 rounded-full transition-colors', position < index ? 'bg-success' : position === index ? 'bg-accent' : 'bg-line')} />
-          ))}
-        </div>
-      </div>
-      <ChallengeView
-        key={challenge.id}
-        challenge={challenge}
-        story={lesson.story}
-        nextLabel={last ? 'Finish the lesson' : 'Next challenge'}
-        onAnswer={(correct) => dispatch({ type: 'challenge.answered', lessonId: lesson.id, featureKey: lesson.featureKey, challengeId: challenge.id, concepts: challenge.concepts, correct })}
-        onNext={() => {
           window.scrollTo({ top: 0 });
           if (last) onDone();
           else setIndex(index + 1);
@@ -274,9 +227,7 @@ function JourneySummary({ feature }: { feature: Feature }) {
 }
 
 function RecapStage({ lesson, feature, justFinished, onFinish }: { lesson: Lesson; feature: Feature; justFinished: boolean; onFinish: (href: string) => void }) {
-  const { bundle, progress, base } = useRepo();
-  const saved = progress.lessons[lesson.id];
-  const firstTry = Object.values(saved?.answered ?? {}).filter(Boolean).length;
+  const { bundle, base } = useRepo();
   const position = bundle.plan.path.indexOf(lesson.id);
   const nextId = bundle.plan.path[position + 1];
   const next = nextId ? bundle.plan.lessons[nextId] : undefined;
@@ -284,34 +235,13 @@ function RecapStage({ lesson, feature, justFinished, onFinish }: { lesson: Lesso
     <>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <Card className="space-y-6">
-          {justFinished ? <Celebration text="Lesson complete!" xp={XP.lessonComplete} /> : <h2 className="text-xl font-semibold text-ink">Lesson recap</h2>}
-          <dl className="grid grid-cols-3 gap-3">
-            <div className="rounded-xl bg-surface-2 p-3 sm:p-4">
-              <dt className="text-xs text-muted sm:text-sm">Right first try</dt>
-              <dd className="mt-1 text-xl font-semibold text-ink sm:text-2xl">
-                {firstTry} / {lesson.challenges.length}
-              </dd>
-            </div>
-            <div className="rounded-xl bg-surface-2 p-3 sm:p-4">
-              <dt className="text-xs text-muted sm:text-sm">Total XP</dt>
-              <dd className="mt-1 flex items-center gap-1.5 text-xl font-semibold text-ink sm:text-2xl">
-                <Icon name="star" className="h-5 w-5 text-accent" /> {progress.xp}
-              </dd>
-            </div>
-            <div className="rounded-xl bg-surface-2 p-3 sm:p-4">
-              <dt className="text-xs text-muted sm:text-sm">Streak</dt>
-              <dd className="mt-1 flex items-center gap-1.5 text-xl font-semibold text-ink sm:text-2xl">
-                <Icon name="flame" className="h-5 w-5 text-warning" /> {progress.streakDays} day{progress.streakDays === 1 ? '' : 's'}
-              </dd>
-            </div>
-          </dl>
+          <h2 className="text-xl font-semibold text-ink">{justFinished ? 'Lesson complete' : 'Lesson recap'}</h2>
           <section>
             <h3 className="font-semibold text-ink">Ideas you learned</h3>
             <ul className="mt-2 grid gap-2 sm:grid-cols-2">
               {lesson.concepts.map((id) => (
-                <li key={id} className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2">
+                <li key={id} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2">
                   <ConceptChip id={id} concept={bundle.plan.concepts[id]} />
-                  <span className="text-sm text-muted">{MASTERY_LABEL[masteryOf(progress, id)]}</span>
                 </li>
               ))}
             </ul>
@@ -323,9 +253,12 @@ function RecapStage({ lesson, feature, justFinished, onFinish }: { lesson: Lesso
           <JourneySummary feature={feature} />
         </Card>
       </div>
+      <div className="mt-5">
+        <ExplainBack feature={feature} />
+      </div>
       <ActionBar status={next ? <span className="text-muted">Up next: {next.title}</span> : <span className="text-muted">That was the last lesson on your path.</span>}>
-        <button type="button" onClick={() => onFinish(base)} className={buttonClass(next ? 'secondary' : 'primary')}>
-          Back to your app
+        <button type="button" onClick={() => onFinish(`${base}/learn`)} className={buttonClass(next ? 'secondary' : 'primary')}>
+          Back to the lessons
         </button>
         {next ? (
           <button type="button" onClick={() => onFinish(`${base}/learn/${next.id}`)} className={buttonClass('primary')}>
@@ -351,8 +284,8 @@ export function LessonFlow({ lessonId }: { lessonId: string }) {
     return (
       <PageMessage title="That lesson isn’t here">
         <p>The code may have changed since this link was made.</p>
-        <ButtonLink href={base} className="mt-6">
-          Back to your app
+        <ButtonLink href={`${base}/learn`} className="mt-6">
+          Back to the lessons
         </ButtonLink>
       </PageMessage>
     );
@@ -373,8 +306,8 @@ export function LessonFlow({ lessonId }: { lessonId: string }) {
 
   return (
     <div className="mx-auto max-w-[1360px]">
-      <ButtonLink href={base} variant="quiet" icon="back" className="-ml-2 text-sm">
-        Your app
+      <ButtonLink href={`${base}/learn`} variant="quiet" icon="back" className="-ml-2 text-sm">
+        All lessons
       </ButtonLink>
       <header className="mt-4 rounded-3xl border border-line bg-gradient-to-br from-accent-soft/70 via-surface to-surface px-5 py-6 shadow-card sm:px-8 sm:py-8">
       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">Lesson</p>
@@ -405,7 +338,6 @@ export function LessonFlow({ lessonId }: { lessonId: string }) {
       <ul className="mt-5 flex flex-wrap gap-2 text-sm text-muted" aria-label="About this lesson">
         <li className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 px-3 py-1.5">About {lesson.minutes} minutes</li>
         <li className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 px-3 py-1.5"><Icon name="play" className="h-4 w-4" /> {usual.length} steps</li>
-        <li className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 px-3 py-1.5"><Icon name="star" className="h-4 w-4" /> {lesson.challenges.length} challenge{lesson.challenges.length === 1 ? '' : 's'}</li>
         {saved?.updated ? <li className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 px-3 py-1.5 text-ink">Updated — something changed in this feature</li> : null}
       </ul>
       </header>
@@ -428,18 +360,8 @@ export function LessonFlow({ lessonId }: { lessonId: string }) {
           <UnderstandStage
             lesson={lesson}
             onDone={() => {
-              complete('understand');
-              go('try');
-            }}
-          />
-        ) : null}
-        {stage === 'try' ? (
-          <TryStage
-            lesson={lesson}
-            onDone={() => {
               if (!saved?.completed) setJustFinished(true);
-              complete('try');
-              // "Test it" arrives in a later update; until then Try leads straight to the recap.
+              complete('understand');
               go('recap');
             }}
           />

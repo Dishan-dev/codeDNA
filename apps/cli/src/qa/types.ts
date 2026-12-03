@@ -1,4 +1,5 @@
 import type { QaCaseKind, QaCheck, QaStepResult, QaSuite, RepoBundle } from '@codedna/shared';
+import type { ExploreDecider } from './explore-runner.js';
 
 /** A test account for the app (never a real person's), used to sign in during journeys. */
 export interface QaAccount {
@@ -37,6 +38,10 @@ export interface QaContext {
   onJourney?: (journeyId: string, steps: QaStepResult[]) => void;
   /** Stops the run between cases. */
   signal?: AbortSignal;
+  /** Field shapes from the project's OpenAPI file, so happy-path values are valid. Read by the flows runner. */
+  apiFields?: ReadonlyMap<string, import('./inputs.js').ApiField>;
+  /** The optional AI explorer's decider (with --ai and a key). Absent means no AI. */
+  ai?: ExploreDecider;
 }
 
 /** A step a runner will take, shown to the learner before anything runs. */

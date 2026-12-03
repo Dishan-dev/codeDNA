@@ -35,7 +35,7 @@ export function SmallThings({ features, label, open }: { features: Feature[]; la
           return (
             <li key={feature.id}>
               {slug ? (
-                <Link href={`${base}/story/${slug}`} title={pageText(feature)} className={cn('inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink hover:border-accent/50', focus)}>
+                <Link href={`${base}/flow/${slug}`} title={pageText(feature)} className={cn('inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink hover:border-accent/50', focus)}>
                   {content}
                 </Link>
               ) : (

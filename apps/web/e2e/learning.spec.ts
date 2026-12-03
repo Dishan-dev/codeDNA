@@ -2,11 +2,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { buildJourneys, type Challenge, type Lesson, type RepoBundle } from '@codedna/shared';
+import { buildJourneys, type Lesson, type RepoBundle } from '@codedna/shared';
 
 const bundle = (): RepoBundle => JSON.parse(readFileSync(join(__dirname, '..', 'public', 'starters', 'snackshop.json'), 'utf8')) as RepoBundle;
 const lessonTitled = (title: string): Lesson => Object.values(bundle().plan.lessons).find((lesson) => lesson.title === title)!;
-const answerLabel = (challenge: Extract<Challenge, { answerId: string }>) => challenge.options.find((option) => option.id === challenge.answerId)!.label;
 
 test('the GitHub form checks the link and explains when importing is switched off', async ({ page }) => {
   // The test server runs in production mode without CODEDNA_GITHUB_IMPORT, so importing is off.
@@ -35,9 +34,8 @@ async function playToEnd(page: Page) {
 }
 
 /**
- * Finish the Understand stage. Each idea has up to three parts (the idea, in your app, a quick
- * check); the check is answered correctly, then "Next idea" (or "Next: Try"). With `keyboard`,
- * every button is pressed with Enter and the answer picked with Space.
+ * Finish the Understand stage: for each idea, open "in your app", then "Next idea" (or "Next:
+ * Recap"). With `keyboard`, every button is pressed with Enter.
  */
 async function finishIdeas(page: Page, lesson: Lesson, { keyboard = false } = {}) {
   const press = async (name: string) => {
@@ -48,64 +46,39 @@ async function finishIdeas(page: Page, lesson: Lesson, { keyboard = false } = {}
     } else await button.click();
   };
   const ids = lesson.concepts.filter((id) => bundle().plan.concepts[id]);
-  for (const [index, id] of ids.entries()) {
+  for (const [index] of ids.entries()) {
     await expect(page.getByText(`Idea ${index + 1} of ${ids.length}`)).toBeVisible();
-    const done = index === ids.length - 1 ? 'Next: Try' : 'Next idea';
-    const any = page.getByRole('button', { name: new RegExp(`^(${done}|Show me in my app|Check myself|Check)$`) }).first();
+    const done = index === ids.length - 1 ? 'Next: Recap' : 'Next idea';
+    const any = page.getByRole('button', { name: new RegExp(`^(${done}|Show me in my app)$`) }).first();
     for (let guard = 0; guard < 4; guard++) {
       await expect(any).toBeVisible();
       const name = (await any.textContent())!.trim();
       if (name === done) break;
-      if (name === 'Check') {
-        const check = bundle().plan.conceptChecks[id]!;
-        const radio = page.getByRole('radio', { name: check.options.find((option) => option.id === check.answerId)!.label, exact: true });
-        if (keyboard) {
-          await radio.focus();
-          await page.keyboard.press('Space');
-        } else await radio.click();
-        await press('Check');
-        await expect(page.getByText('Right!')).toBeVisible();
-      } else await press(name);
+      await press(name);
     }
     await press(done);
   }
 }
 
-async function solve(page: Page, challenge: Challenge, story: Lesson['story']) {
-  if (challenge.kind === 'order') {
-    const title = (id: string) => story.find((step) => step.id === id)!.title;
-    const current = challenge.stepsShuffled.map(title);
-    for (const [target, id] of challenge.correct.entries()) {
-      const wanted = title(id);
-      for (let at = current.indexOf(wanted); at > target; at--) {
-        await page.getByRole('button', { name: `Move “${wanted}” up`, exact: true }).click();
-        [current[at - 1], current[at]] = [current[at]!, current[at - 1]!];
-      }
-    }
-  } else {
-    await page.getByRole('radio', { name: answerLabel(challenge), exact: true }).click();
-  }
-  await page.getByRole('button', { name: 'Check answer' }).click();
-  await expect(page.getByText('That’s right!')).toBeVisible();
-}
-
-test('learner opens a starter repo, plays a story, opens a concept, answers every challenge type and sees XP and skills grow', async ({ page }) => {
+test('learner opens a starter repo, plays a story, opens a concept and finishes a lesson', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Finally understand how your app works.' })).toBeVisible();
   await page.getByRole('link', { name: 'Start learning' }).click();
 
-  // My App
+  // Home, then the lessons under Learn
   await expect(page.getByRole('heading', { level: 1, name: 'Snackshop' })).toBeVisible();
   await expect(page.getByText(bundle().plan.summary.sentence)).toBeVisible();
+  await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: /^Learn( \d+\/\d+)?$/ }).click();
   // Tips show in the inspector, with the lesson they are about.
   await page.getByRole('tablist', { name: 'Parts of the app' }).getByRole('tab', { name: /Home page/ }).click();
   await page.getByRole('button', { name: /^Lesson \d+: Save to favorites/ }).click();
   await expect(page.getByRole('complementary', { name: 'Lesson details' }).getByText('“Save to favorites” changes data without a sign-in check')).toBeVisible();
 
-  // Feature Story
-  await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: 'Features' }).click();
+  // Feature Story: Home → the flow's trip → Watch it
+  await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: /^Home/ }).click();
   await page.getByRole('link', { name: /Place order/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Place order' })).toBeVisible();
+  await page.getByRole('link', { name: 'Watch it' }).click();
   const story = page.getByRole('region', { name: 'Story: Place order' });
   await expect(story.getByText(/^Step 1 of \d+$/)).toBeVisible();
   // Take the other path at the sign-in check: the story ends at the login page.
@@ -120,66 +93,25 @@ test('learner opens a starter repo, plays a story, opens a concept, answers ever
   await story.getByRole('button', { name: 'Component' }).first().click();
   const drawer = page.getByRole('dialog', { name: 'Concept: Component' });
   await expect(drawer.getByRole('heading', { name: 'Component' })).toBeVisible();
-  const check = bundle().plan.conceptChecks.component!;
-  await drawer.getByRole('radio', { name: check.options.find((option) => option.id === check.answerId)!.label, exact: true }).click();
-  await drawer.getByRole('button', { name: 'Check' }).click();
-  await expect(drawer.getByText('Right!')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
 
-  // Lesson flow: Watch → Understand → Try → Recap
+  // Lesson flow: Watch → Understand → Recap
   await page.getByRole('link', { name: 'Open the lesson' }).click();
   const lesson = lessonTitled('Place order');
   await playToEnd(page);
   await page.getByRole('button', { name: 'Next: Understand' }).click();
   await finishIdeas(page, lesson);
-  expect(new Set(lesson.challenges.map((challenge) => challenge.kind))).toEqual(new Set(['predict', 'order', 'spot-bug', 'fill-gap']));
-  for (const [index, challenge] of lesson.challenges.entries()) {
-    await expect(page.getByText(`Challenge ${index + 1} of ${lesson.challenges.length}`)).toBeVisible();
-    await solve(page, challenge, lesson.story);
-    await page.getByRole('button', { name: index === lesson.challenges.length - 1 ? 'Finish the lesson' : 'Next challenge' }).click();
-  }
-  await expect(page.getByText('Lesson complete!')).toBeVisible();
-  await expect(page.getByText(`${lesson.challenges.length} / ${lesson.challenges.length}`)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Lesson complete' })).toBeVisible();
 
-  // XP, path and skills
-  await page.getByRole('button', { name: 'Back to your app' }).click();
+  // The path counts the finished lesson.
+  await page.getByRole('button', { name: 'Back to the lessons' }).click();
   await expect(page.getByRole('img', { name: `Lessons done: 1 of ${bundle().plan.path.length}` })).toBeVisible();
-  const xp = 4 * 10 + 50 + lesson.challenges.length * 20;
-  await expect(page.getByText(String(xp), { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByText(String(xp), { exact: true })).toBeVisible();
-  await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: 'Skills' }).click();
-  const validation = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Validation' }) });
-  await expect(validation.getByText('Practised')).toBeVisible();
+  await expect(page.getByRole('img', { name: `Lessons done: 1 of ${bundle().plan.path.length}` })).toBeVisible();
 });
 
-test('a wrong answer explains itself and lets the learner try again', async ({ page }) => {
-  const lesson = lessonTitled('Place order');
-  const predict = lesson.challenges.find((challenge) => challenge.kind === 'predict')!;
-  await page.goto(`/r/snackshop/learn/${lesson.id}`);
-  await page.getByRole('button', { name: 'Try' }).isDisabled();
-  // Jump to Try through progress: watch and understand first.
-  await playToEnd(page);
-  await page.getByRole('button', { name: 'Next: Understand' }).click();
-  await finishIdeas(page, lesson);
-  const wrong = predict.options.find((option) => option.id !== predict.answerId)!;
-  await page.getByRole('radio', { name: wrong.label, exact: true }).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
-  await expect(page.getByText('Not quite.')).toBeVisible();
-  // Backticks in explanations are shown as inline code, so compare the visible text.
-  await expect(page.getByText(predict.explanation.replace(/`/g, ''))).toBeVisible();
-  const tryScreen = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-  expect(tryScreen.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => violation.id)).toEqual([]);
-  await page.getByRole('button', { name: 'Try again' }).click();
-  await page.getByRole('radio', { name: answerLabel(predict), exact: true }).click();
-  await page.getByRole('button', { name: 'Check answer' }).click();
-  await expect(page.getByText('That’s right!')).toBeVisible();
-  // Only the first answer earns XP, so no "+20 XP" after a retry.
-  await expect(page.getByText('+20 XP')).toBeHidden();
-});
-
-test('keyboard only: move through a story and answer a challenge', async ({ page }) => {
+test('keyboard only: move through a story and finish the ideas', async ({ page }) => {
   const order = bundle().features.find((feature) => feature.title === 'Place order')!;
   await page.goto(`/r/snackshop/story/${bundle().slugs[order.id]}`);
   const story = page.getByRole('region', { name: 'Story: Place order' });
@@ -204,14 +136,7 @@ test('keyboard only: move through a story and answer a challenge', async ({ page
   await page.getByRole('button', { name: 'Next: Understand' }).focus();
   await page.keyboard.press('Enter');
   await finishIdeas(page, lesson, { keyboard: true });
-  const first = lesson.challenges[0] as Extract<Challenge, { answerId: string }>;
-  const option = page.getByRole('radio', { name: answerLabel(first), exact: true });
-  await option.focus();
-  await page.keyboard.press('Space');
-  await expect(option).toHaveAttribute('aria-checked', 'true');
-  await page.getByRole('button', { name: 'Check answer' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(page.getByText('That’s right!')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Lesson complete' })).toBeVisible();
 });
 
 test('reduced motion turns off the travelling token animation', async ({ page }, testInfo) => {
@@ -226,14 +151,16 @@ test('reduced motion turns off the travelling token animation', async ({ page },
 
 for (const [name, path] of [
   ['Start', '/'],
-  ['My App', '/r/snackshop'],
-  ['Features', '/r/snackshop/features'],
+  ['Home', '/r/snackshop'],
+  ['Learn', '/r/snackshop/learn'],
+  ['More', '/r/snackshop/more'],
+  ['Who can do what', '/r/snackshop/access'],
+  ['Glossary', '/r/snackshop/glossary'],
+  ['File card', '/r/snackshop/file/app/actions/orders.ts'],
   ['App map', '/r/snackshop/map'],
-  ['Skills', '/r/snackshop/skills'],
-  ['Requirements', '/r/snackshop/requirements'],
   ['Quality', '/r/snackshop/quality'],
-  ['Overview', '/r/snackshop/overview'],
-  ['QA flows', '/r/snackshop/qa'],
+  ['Testing', '/r/snackshop/qa'],
+  ['What to fix', '/r/snackshop/broken'],
   ['Projects', '/projects'],
 ] as const) {
   test(`accessibility: ${name} has no serious or critical axe violations`, async ({ page }) => {
@@ -259,26 +186,8 @@ test('accessibility: story and lesson screens have no serious or critical axe vi
   }
 });
 
-test('number keys pick an answer and Enter checks it', async ({ page }) => {
-  const lesson = lessonTitled('Save to favorites');
-  await page.goto(`/r/snackshop/learn/${lesson.id}`);
-  await playToEnd(page);
-  await page.getByRole('button', { name: 'Next: Understand' }).click();
-  await expect(page.getByRole('navigation', { name: 'Lesson steps' }).getByRole('button', { name: /Test/ })).toHaveCount(0);
-  const understand = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-  expect(understand.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => violation.id)).toEqual([]);
-  await finishIdeas(page, lesson);
-  const first = lesson.challenges[0] as Extract<Challenge, { answerId: string }>;
-  const position = first.options.findIndex((option) => option.id === first.answerId);
-  await page.locator('body').click({ position: { x: 2, y: 2 } });
-  await page.keyboard.press(String(position + 1));
-  await expect(page.getByRole('radio', { name: answerLabel(first), exact: true })).toHaveAttribute('aria-checked', 'true');
-  await page.keyboard.press('Enter');
-  await expect(page.getByText('That’s right!')).toBeVisible();
-});
-
 test('My App shows one part at a time as a strand, with the picked lesson in the inspector', async ({ page }) => {
-  await page.goto('/r/snackshop');
+  await page.goto('/r/snackshop/learn');
   const tabs = page.getByRole('tablist', { name: 'Parts of the app' });
   await expect(tabs.getByRole('tab')).toHaveCount(3);
   const inspector = page.getByRole('complementary', { name: 'Lesson details' });
@@ -311,7 +220,7 @@ test('My App shows one part at a time as a strand, with the picked lesson in the
 });
 
 test('each stop on a path opens a card with the code behind it', async ({ page }) => {
-  await page.goto('/r/snackshop');
+  await page.goto('/r/snackshop/learn');
   await page.getByRole('tablist', { name: 'Parts of the app' }).getByRole('tab', { name: /Checkout/ }).click();
   await page.getByRole('button', { name: /^Lesson \d+: Apply coupon/ }).click();
   const path = page.getByRole('complementary', { name: 'Lesson details' }).getByRole('list', { name: 'What happens in “Apply coupon”' });
@@ -368,37 +277,6 @@ test('the story plays as a journey, a sequence diagram or a flowchart, all in st
   await expect(page.getByRole('region', { name: 'Story: Place order' }).getByRole('tab', { name: 'Flowchart' })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('Requirements: a brief is matched to the code, with coverage and evidence', async ({ page }) => {
-  await page.goto('/r/snackshop/requirements');
-  await expect(page.getByRole('heading', { level: 1, name: 'Requirements' })).toBeVisible();
-  // A broken file is turned away with a reason, not silently ignored.
-  await page.getByLabel('Requirements file').setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
-  await expect(page.getByRole('alert').filter({ hasText: 'couldn’t be read' })).toBeVisible();
-  // A real PDF and a Word file are read in the browser.
-  for (const file of ['brief.pdf', 'brief.docx']) {
-    await page.getByLabel('Requirements file').setInputFiles(join(__dirname, 'fixtures', file));
-    await expect(page.getByRole('img', { name: /Requirements covered: \d+%/ })).toBeVisible();
-    await expect(page.getByRole('listitem').filter({ hasText: 'place an order' }).getByText('Built', { exact: true })).toBeVisible();
-    await expect(page.getByText(file)).toBeVisible();
-    await page.getByRole('button', { name: 'Use another document' }).click();
-  }
-  await page.getByLabel('Or paste the requirements').fill('FR-1 The customer shall be able to place an order.\nFR-2 Users shall reset their password by email.');
-  await page.getByRole('button', { name: 'Check coverage' }).click();
-  await expect(page.getByRole('img', { name: /Requirements covered: \d+%/ })).toBeVisible();
-  const order = page.getByRole('listitem').filter({ hasText: 'place an order' });
-  await expect(order.getByText('Built', { exact: true })).toBeVisible();
-  await expect(order.getByRole('link', { name: /Place order/ })).toBeVisible();
-  const reset = page.getByRole('listitem').filter({ hasText: 'reset their password' });
-  await expect(reset.getByText('Not found', { exact: true })).toBeVisible();
-  // Filters narrow the list; the document is kept in this browser for the next visit.
-  await page.getByRole('button', { name: /Not found/ }).first().click();
-  await expect(order).toBeHidden();
-  await page.reload();
-  await expect(page.getByRole('img', { name: /Requirements covered/ })).toBeVisible();
-  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
-  expect(results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
-});
-
 test('Quality: findings read from the code, and edge cases that tick off as you try them', async ({ page }) => {
   await page.goto('/r/snackshop/quality');
   await expect(page.getByRole('heading', { level: 1, name: 'Quality' })).toBeVisible();
@@ -416,7 +294,7 @@ test('Quality: findings read from the code, and edge cases that tick off as you 
 test('the sidebar folds to icons and remembers it; on phones it is a drawer', async ({ page }) => {
   await page.goto('/r/snackshop');
   const nav = page.getByRole('navigation', { name: 'Repository' });
-  await expect(nav.getByRole('link', { name: 'Requirements' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Testing' })).toBeVisible();
   await page.getByRole('button', { name: 'Collapse sidebar' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
@@ -434,16 +312,51 @@ test('the sidebar folds to icons and remembers it; on phones it is a drawer', as
   await expect(nav.getByRole('link', { name: 'Learn' })).toBeHidden();
 });
 
-test('Overview says where a project stands and what to do next; Projects lists it', async ({ page }) => {
+test('Home lists every flow with its health, and a flow opens as a trip through its files', async ({ page }) => {
+  // The old Overview address lands on Home.
   await page.goto('/r/snackshop/overview');
+  await expect(page).toHaveURL(/\/r\/snackshop$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Snackshop' })).toBeVisible();
-  const next = page.getByRole('region', { name: 'What to do next' });
-  await expect(next.getByRole('link', { name: /Run the QA agent/ })).toBeVisible();
-  await next.getByRole('link', { name: /Check it against the requirements/ }).click();
-  await page.getByRole('button', { name: 'Try the sample brief' }).click();
-  await expect(page.getByRole('img', { name: /Requirements covered: \d+%/ })).toBeVisible();
-  await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: 'Overview' }).click();
-  await expect(page.getByRole('region', { name: 'What to do next' }).getByRole('link', { name: /Requirements are \d+% covered/ })).toBeVisible();
+  await expect(page.getByLabel('How the app is doing')).toContainText(/\d+ flows/);
+  await expect(page.getByRole('link', { name: 'Test my app' })).toBeVisible();
+  const flow = page.getByRole('link', { name: /Place order/ });
+  await expect(flow).toContainText('Not tested');
+  await expect(flow).toContainText('Sign-in');
+  await flow.click();
+
+  // The trip: the form, then the server, the sign-in gate with its side exit, and the database.
+  await expect(page.getByRole('heading', { level: 1, name: 'Place order' })).toBeVisible();
+  const trip = page.getByRole('list', { name: 'The trip through the files' });
+  await expect(trip.getByText('The order form')).toBeVisible();
+  await expect(trip.getByText('No → /login')).toBeVisible();
+  await expect(trip.getByText('Saves a new order')).toBeVisible();
+  await expect(trip.getByText(/^sends: /)).toBeVisible();
+  // Tapping a stop lists its steps; tapping a step shows its code.
+  await trip.getByRole('button', { name: /Server code for orders/ }).first().click();
+  await trip.getByRole('button', { name: /^:9 / }).first().click();
+  await expect(page.getByRole('complementary', { name: 'The code' }).getByText('app/actions/orders.ts').first()).toBeVisible();
+  // The data on each arrow, and the database rules CodeDNA can't see.
+  await expect(trip.getByText('saves: userId, productId, quantity')).toBeVisible();
+  await expect(trip.getByText('Database rules')).toBeVisible();
+  // A stop opens its file card: what the file is for, its data and the flows it is in.
+  await trip.getByRole('link', { name: 'About orders.ts →' }).first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Server code for orders' })).toBeVisible();
+  // A plain summary put together from what the engine found, no AI needed.
+  await expect(page.getByText(/^On the server, it takes productId and quantity from the form, checks you’re signed in/)).toBeVisible();
+  // Developer words are marked; focusing one shows its plain meaning.
+  const term = page.getByRole('button', { name: 'server', exact: true }).first();
+  await term.focus();
+  await expect(page.getByRole('tooltip').filter({ hasText: 'The computer that runs the app’s hidden part.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Used in 1 flow' })).toBeVisible();
+  await expect(page.getByText('if (!session)')).toBeVisible();
+
+  // Who can do what: Place order needs sign-in; anyone can save favorites.
+  await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: 'Who can do what' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Who can do what' })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Place order/ })).toContainText('Visitor can’t');
+  await expect(page.getByText('⚠ Anyone can save to favorites')).toBeVisible();
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
 
   await page.goto('/projects');
   await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
@@ -490,13 +403,14 @@ test('Quality shows a QA report loaded from a file, tied to each flow', async ({
   await page.reload();
   await page.getByRole('tab', { name: /Test runs · 2/ }).click();
   await expect(page.getByRole('region', { name: 'Walk the app' })).toBeVisible();
-  await page.goto('/r/snackshop/overview');
-  await expect(page.getByRole('link', { name: /Fix 1 failed check/ })).toBeVisible();
+  await page.goto('/r/snackshop');
+  await expect(page.getByRole('heading', { level: 1, name: 'Snackshop' })).toBeVisible();
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => violation.id)).toEqual([]);
 });
 
-test('QA flows lists every feature by part and shows which step of a case broke', async ({ page }) => {
+test('QA flows lists every feature by part and shows which step of a case broke', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const placeOrder = bundle().features.find((feature) => feature.title === 'Place order')!;
   const request = placeOrder.steps.find((step) => step.stage === 'request')!;
   const result = [...placeOrder.steps].reverse().find((step) => step.stage === 'screen' || step.stage === 'response')!;
@@ -543,8 +457,24 @@ test('QA flows lists every feature by part and shows which step of a case broke'
   await page.goto('/r/snackshop/quality');
   await page.getByRole('tab', { name: /Test runs/ }).click();
   await page.getByLabel('QA report file').setInputFiles({ name: 'qa-report.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(report)) });
-  await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: /QA flows/ }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'QA flows' })).toBeVisible();
+  // Home puts the broken flow first and links to what to fix.
+  await page.goto('/r/snackshop');
+  await expect(page.getByRole('link', { name: /Place order/ })).toContainText('Broken');
+  await page.getByRole('link', { name: /1 broken — see what to fix/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'What to fix' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '“Place order” accepts an empty form, but the code says it should refuse it.' })).toBeVisible();
+  await expect(page.getByText('Nothing checks the form on the server, so empty data gets through.')).toBeVisible();
+  // The trip shows the broken report in plain words, with a fix prompt to copy.
+  await page.getByRole('link', { name: 'Place order', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'What broke in the last test (1)' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'The trip through the files' }).getByText('It accepted empty data.')).toBeVisible();
+  await page.getByRole('button', { name: 'Copy fix prompt' }).click();
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
+  const prompt = await page.evaluate(() => navigator.clipboard.readText());
+  expect(prompt).toContain('The “Place order” flow in my Next.js app is broken.');
+  expect(prompt).toContain('Explain the cause and suggest a fix.');
+  await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: /Testing/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Testing' })).toBeVisible();
   await page.getByRole('group', { name: 'What to test' }).getByRole('button', { name: /Single features/ }).click();
 
   // Every feature, grouped by part; the broken one opens first.
@@ -572,10 +502,10 @@ test('QA flows lists every feature by part and shows which step of a case broke'
   await expect(page.getByRole('group', { name: 'Where to test' }).getByRole('button', { name: 'A deployed site' })).toHaveAttribute('aria-pressed', 'true');
   const address = page.getByLabel('Your app’s address');
   await address.fill('https://snackshop.example');
-  await expect(page.getByText('codedna qa path/to/app --url https://snackshop.example --only journeys,flows', { exact: true })).toBeVisible();
+  await expect(page.getByText('codedna test path/to/app --url https://snackshop.example --only journeys,flows', { exact: true })).toBeVisible();
   // A full test needs the site's agreement first.
   await page.getByText('Full test', { exact: true }).click();
-  await expect(page.getByText('codedna qa path/to/app --url https://snackshop.example --only journeys,flows --interact', { exact: true })).toBeVisible();
+  await expect(page.getByText('codedna test path/to/app --url https://snackshop.example --only journeys,flows --for-real', { exact: true })).toBeVisible();
   await expect(page.getByText('codedna: allow-testing', { exact: true })).toBeVisible();
   await address.fill('http://snackshop.example');
   await expect(page.getByText('A site on the internet must use https.')).toBeVisible();
@@ -717,6 +647,14 @@ test('Connect GitHub signs in through the CodeDNA GitHub App with one click', as
   await expect(page.getByRole('link', { name: 'Install the CodeDNA app on acme/shop ↗' })).toHaveAttribute('href', 'https://github.com/apps/codedna-qa/installations/new');
   installed = true;
   await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(page.getByRole('button', { name: 'Test all flows' })).toBeEnabled();
+
+  // GitHub can't reach localhost: the button greys out and says why.
+  await page.getByLabel('Your app’s address').fill('http://localhost:3000');
+  await expect(page.getByRole('button', { name: 'Test all flows' })).toBeDisabled();
+  await expect(page.getByText(/GitHub’s machines can’t reach localhost/)).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'GitHub can’t reach localhost' })).toBeVisible();
+  await page.getByLabel('Your app’s address').fill('https://shop.example.com');
   await expect(page.getByRole('button', { name: 'Test all flows' })).toBeEnabled();
 
   // Still connected after a reload; Disconnect forgets it.

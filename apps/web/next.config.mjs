@@ -22,6 +22,17 @@ export default function config(phase) {
     distDir: process.env.CODEDNA_DIST_DIR || (phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next'),
     reactStrictMode: true,
     poweredByHeader: false,
+    // Pages merged into Home keep working for links people already shared.
+    async redirects() {
+      return [
+        { source: '/r/:repo/overview', destination: '/r/:repo', permanent: false },
+        { source: '/r/:repo/features', destination: '/r/:repo', permanent: false },
+        // Removed: requirements upload and the skill map.
+        { source: '/r/:repo/requirements', destination: '/r/:repo', permanent: false },
+        { source: '/r/:repo/skills', destination: '/r/:repo', permanent: false },
+        { source: '/r/:repo/more/:page(learn|qa|quality|map|code|glossary|developer)', destination: '/r/:repo/:page', permanent: false },
+      ];
+    },
     // Server-only engine packages run as plain Node modules: the analysis worker is a separate
     // file that bundling would break, and the TypeScript compiler is too big to bundle.
     serverExternalPackages: ['@codedna/core', '@codedna/github', '@codedna/node', 'typescript'],

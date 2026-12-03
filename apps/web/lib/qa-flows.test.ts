@@ -8,14 +8,16 @@ const bundle = JSON.parse(readFileSync(join(__dirname, '..', 'public', 'starters
 const placeOrder = bundle.features.find((feature) => feature.title === 'Place order')!;
 
 describe('QA flows', () => {
-  it('plans the order form from its code, quoting the data check rather than sign-in checks', () => {
+  it('plans the order form from its code, quoting the schema’s rules rather than sign-in checks', () => {
     const plan = qaPlanFor(placeOrder);
     expect(plan.shape).toBe('form');
     expect(plan.page).toBe('/checkout');
     expect(plan.expectations.destinations).toEqual(['/login', '/orders/*']);
     const empty = plan.cases.find((item) => item.kind === 'empty')!;
-    expect(empty.expected).toContain('“!parsed.success”');
+    expect(empty.expected).toContain('“quantity” is required');
     expect(empty.expected).not.toContain('!session');
+    expect(plan.cases.find((item) => item.kind === 'signed-out')?.expected).toContain('“!session”');
+    expect(plan.expectations.flowKind).toBe('checkout');
   });
 
   it('lists the browser steps a case will take before it has run', () => {

@@ -29,7 +29,7 @@ export function CodePanel({ code, hiddenLine, className, label }: { code: CodeRe
             return (
               <span key={number} className={`flex pr-5 ${highlighted ? 'bg-accent-soft' : ''}`}>
                 <span className={`w-[3px] shrink-0 ${highlighted ? 'bg-accent' : ''}`} aria-hidden="true" />
-                <span className={`w-12 shrink-0 select-none pr-4 text-right ${highlighted ? 'text-accent' : 'text-muted/70'}`} aria-hidden="true">
+                <span className={`w-12 shrink-0 select-none pr-4 text-right ${highlighted ? 'text-accent' : 'text-muted'}`} aria-hidden="true">
                   {number}
                 </span>
                 {hidden ? (

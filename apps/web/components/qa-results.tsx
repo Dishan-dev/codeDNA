@@ -44,18 +44,18 @@ export function RunQaHelp({ compact }: { compact?: boolean }) {
   return (
     <div className={cn('space-y-2.5 text-[13px] leading-relaxed text-muted', compact && 'text-[12.5px]')}>
       <p>In your project folder, on your computer:</p>
-      <Command text="codedna qa" />
-      <p>runs your own tests. Add your app’s address — running on this computer or deployed — to also open each page and flow in a hidden browser:</p>
-      <Command text="codedna qa --url http://localhost:3000" />
+      <Command text="codedna test" />
+      <p>runs your own tests, and opens each page and flow of your app in a hidden browser when it is running on this computer. For a deployed site, give its address:</p>
+      <Command text="codedna test --url https://my-app.vercel.app" />
       <p>
-        Add <code className="font-mono text-ink">--interact</code> to fill in forms with test data — only on a test copy, since it can change data. CodeDNA shows the plan and asks before anything runs. To test with one click, or on every deploy, see{' '}
+        Add <code className="font-mono text-ink">--for-real</code> to fill in forms with test data — only on a test copy, since it can change data. CodeDNA shows the plan and asks before anything runs. To test with one click, or on every deploy, see{' '}
         <Link href={`${base}/qa`} className={cn('font-medium text-accent hover:underline', focus)}>
-          QA flows
+          Testing
         </Link>
         .
       </p>
       <p className="text-[12px]">
-        Not on npm yet: from the CodeDNA folder use <code className="font-mono text-ink">pnpm codedna qa path/to/app</code>.
+        Not on npm yet: from the CodeDNA folder use <code className="font-mono text-ink">pnpm codedna test path/to/app</code>.
       </p>
     </div>
   );
@@ -79,12 +79,29 @@ function CheckRow({ check }: { check: QaCheck }) {
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
             {check.page ? <code className="font-mono text-muted">{check.page}</code> : null}
             {feature && slug ? (
-              <Link href={`${base}/story/${slug}`} className={cn('font-medium text-accent hover:underline', focus)}>
+              <Link href={`${base}/flow/${slug}`} className={cn('font-medium text-accent hover:underline', focus)}>
                 {`See “${feature.title}” →`}
               </Link>
             ) : null}
             {check.durationMs !== undefined ? <span className="text-muted">{check.durationMs < 1000 ? `${check.durationMs} ms` : `${(check.durationMs / 1000).toFixed(1)} s`}</span> : null}
           </div>
+          {check.caseKind === 'explore' && check.steps?.length ? (
+            <details className="mt-2">
+              <summary className={cn('cursor-pointer text-[12.5px] font-medium text-accent', focus)}>{`The ${check.steps.length} steps it tried`}</summary>
+              <ol className="mt-1.5 space-y-1">
+                {check.steps.map((step, index) => (
+                  <li key={index} className="flex gap-2 text-[12.5px]">
+                    <span className={cn('mt-1 h-2 w-2 shrink-0 rounded-full', QA_STATUS[step.status].dot)} aria-hidden="true" />
+                    <span className="min-w-0">
+                      <span className="font-medium text-ink">{step.label}</span>
+                      {step.decidedBy === 'ai' ? <span className="ml-1.5 rounded-full bg-accent-soft px-1.5 text-[10.5px] font-semibold text-accent">AI</span> : null}
+                      {step.detail ? <span className="block text-muted">{step.detail}</span> : null}
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ) : null}
           {check.evidence?.length ? (
             <details className="mt-2">
               <summary className={cn('cursor-pointer text-[12.5px] font-medium text-accent', focus)}>What CodeDNA saw</summary>

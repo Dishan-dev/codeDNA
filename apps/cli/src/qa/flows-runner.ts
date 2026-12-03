@@ -4,9 +4,10 @@
 import { access, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, Locator, Page } from 'playwright-core';
-import { featureStepFor, isDestructiveFlow, qaPlanFor, worstStatus, type Feature, type QaCasePlan, type QaCheck, type QaPlan, type QaStatus, type QaStepKind, type QaStepResult, type QaSuite } from '@codedna/shared';
+import { boundaryRules, featureStepFor, isDestructiveFlow, qaPlanFor, ruleText, worstStatus, type Feature, type QaCasePlan, type QaCheck, type QaHttp, type QaPlan, type QaStatus, type QaStepKind, type QaStepResult, type QaSuite, type ValidationRule } from '@codedna/shared';
 import { findTrigger, launchBrowser, mark, openSession, pause, watchPage, type WatchMark } from './browser.js';
 import type { QaContext, QaRunner } from './types.js';
+import { readApiFields, specValue } from './inputs.js';
 
 /** A field of the form the trigger sits in, read from the live page. */
 export interface FormField {
@@ -16,6 +17,7 @@ export interface FormField {
   name: string;
   label: string;
   required: boolean;
+  minLength?: number;
   maxLength?: number;
   min?: string;
   max?: string;
@@ -45,6 +47,8 @@ export function valueFor(field: FormField, kind: QaCasePlan['kind'], serial: num
   // A select gets a real option, except when the form is sent empty.
   if (field.tag === 'select') return kind === 'empty' ? undefined : '';
   if (kind === 'empty') return '';
+  // Signing out and sending the same details again use normal, valid values.
+  if (kind === 'duplicate' || kind === 'signed-out') return valueFor(field, 'happy-path', serial);
   if (kind === 'too-long') return isNumber && field.type === 'number' ? '9'.repeat(40) : 'x'.repeat(LONG);
   if (kind === 'emoji-unicode') return isEmail ? `qa😀${serial}@example.test` : isNumber && field.type === 'number' ? undefined : 'Ünïcødé 测试 😀 مرحبا';
   // Wrong formats: only the format fields are wrong and the rest stay valid, so the format is what's tested.
@@ -70,6 +74,7 @@ export async function readFields(form: Locator): Promise<FormField[]> {
     return items.map((item, index) => {
       const label = (item.labels?.[0]?.innerText ?? item.getAttribute('aria-label') ?? item.getAttribute('placeholder') ?? item.name ?? '').trim();
       const maxLength = 'maxLength' in item && item.maxLength > 0 ? item.maxLength : undefined;
+      const minLength = 'minLength' in item && item.minLength > 0 ? item.minLength : undefined;
       return {
         index,
         tag: item.tagName.toLowerCase() as 'input' | 'textarea' | 'select',
@@ -77,12 +82,40 @@ export async function readFields(form: Locator): Promise<FormField[]> {
         name: item.name || item.id || '',
         label: label.slice(0, 60),
         required: item.required,
+        ...(minLength ? { minLength } : {}),
         ...(maxLength ? { maxLength } : {}),
         ...(item.getAttribute('min') ? { min: item.getAttribute('min')! } : {}),
         ...(item.getAttribute('max') ? { max: item.getAttribute('max')! } : {}),
       };
     });
   }, FIELDS);
+}
+
+const normal = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+/** The code's rule for a field, matched by its name or label ("quantity", "Your email"). */
+export function ruleFor(field: FormField, rules: readonly ValidationRule[]): ValidationRule | undefined {
+  const names = [field.name, field.label].map(normal).filter(Boolean);
+  return boundaryRules(rules).find((rule) => rule.field && names.some((name) => name === normal(rule.field!) || name.includes(normal(rule.field!))));
+}
+
+/**
+ * A value just past a field's limit: one character short of a minimum length, one over a
+ * maximum, one below a number's minimum. The code's own rule wins over the field's attributes.
+ * Undefined when the field has no limit to step past.
+ */
+export function boundaryValueFor(field: FormField, rules: readonly ValidationRule[]): { value: string; because: string } | undefined {
+  const rule = ruleFor(field, rules);
+  if (rule?.value !== undefined) {
+    if (rule.kind === 'min-length' && rule.value > 1) return { value: 'x'.repeat(rule.value - 1), because: `the code says ${ruleText(rule)}` };
+    if (rule.kind === 'max-length') return { value: 'x'.repeat(rule.value + 1), because: `the code says ${ruleText(rule)}` };
+    if (rule.kind === 'min') return { value: String(rule.value - 1), because: `the code says ${ruleText(rule)}` };
+    if (rule.kind === 'max') return { value: String(rule.value + 1), because: `the code says ${ruleText(rule)}` };
+  }
+  const name = `“${field.label || field.name || 'a field'}”`;
+  if (field.minLength && field.minLength > 1) return { value: 'x'.repeat(field.minLength - 1), because: `${name} asks for at least ${field.minLength} characters` };
+  if (field.min !== undefined && field.min !== '' && Number.isFinite(Number(field.min))) return { value: String(Number(field.min) - 1), because: `${name} has a minimum of ${field.min}` };
+  if (field.max !== undefined && field.max !== '' && Number.isFinite(Number(field.max))) return { value: String(Number(field.max) + 1), because: `${name} has a maximum of ${field.max}` };
+  return undefined;
 }
 
 /** Text that looks like the app telling the person what's wrong, which wasn't there before. */
@@ -126,9 +159,9 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
   const steps: QaStepResult[] = [];
   const inputs: Record<string, string> = {};
   const evidence: string[] = [];
-  const add = (kind: QaStepKind, label: string, status: QaStatus, detail?: string) => {
+  const add = (kind: QaStepKind, label: string, status: QaStatus, detail?: string, http?: QaHttp) => {
     const traced = featureStepFor(feature, kind);
-    steps.push({ kind, label, status, ...(detail ? { detail } : {}), ...(traced ? { featureStepId: traced.id } : {}) });
+    steps.push({ kind, label, status, ...(detail ? { detail } : {}), ...(http ? { http } : {}), ...(traced ? { featureStepId: traced.id } : {}) });
   };
   const stopHere = (rest: [QaStepKind, string][]) => rest.forEach(([kind, label]) => add(kind, label, 'skipped', 'Not reached.'));
   const trigger = plan.trigger!;
@@ -157,6 +190,12 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
     await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
     const landed = pathOf(page.url());
     if (landed !== plan.page && landed !== `${plan.page}/`) {
+      if (testCase.kind === 'signed-out') {
+        add('open', `Open ${plan.page}`, 'passed', `It sent the browser to ${landed}: signed-out visitors can’t use this page.`);
+        stopHere([['find', `Find ${triggerName}`], ...later]);
+        await shoot();
+        return { steps, inputs, evidence, detail: `Protected: signed-out visitors are sent to ${landed}.` };
+      }
       add('open', `Open ${plan.page}`, 'warning', `It sent the browser to ${landed} — this page probably needs you to sign in.`);
       stopHere([['find', `Find ${triggerName}`], ...(testCase.kind === 'reach' ? [] : later)]);
       await shoot();
@@ -165,7 +204,7 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
     add('open', `Open ${plan.page}`, seen.pageErrors.length || seen.serverErrors.length ? 'failed' : 'passed', seen.pageErrors[0] ?? seen.serverErrors[0]);
 
     // 2. Find what starts the flow.
-    const control = await findTrigger(page, trigger);
+    let control = await findTrigger(page, trigger);
     if (!control) {
       add('find', `Find ${triggerName}`, 'warning', 'Not visible. It may show only after signing in, picking something, or opening a menu.');
       if (testCase.kind !== 'reach') stopHere(later);
@@ -180,14 +219,20 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
 
     // 3. Fill in the form.
     let fields: FormField[] = [];
-    const form = control.locator('xpath=ancestor::form[1]');
-    const inForm = (await form.count().catch(() => 0)) > 0;
-    if (plan.shape === 'form') {
-      if (inForm) fields = await readFields(form).catch(() => []);
-      const boxes = inForm ? form.locator(FIELDS) : undefined;
+    const formRef = { current: control.locator('xpath=ancestor::form[1]') };
+    const inForm = (await formRef.current.count().catch(() => 0)) > 0;
+    const rules = plan.expectations.rules;
+    let boundaryNote = '';
+    const fillForm = async (): Promise<number> => {
+      const boxes = inForm ? formRef.current.locator(FIELDS) : undefined;
       let filled = 0;
       for (const field of fields) {
-        const value = valueFor(field, testCase.kind, serial);
+        const edge = testCase.kind === 'boundary' ? boundaryValueFor(field, rules) : undefined;
+        if (edge && !boundaryNote) boundaryNote = edge.because;
+        // The API's own description of a field (its example, allowed values, format) comes first for valid data.
+        const valid = testCase.kind === 'happy-path' || testCase.kind === 'duplicate' || testCase.kind === 'signed-out' || testCase.kind === 'double-submit';
+        const described = valid && field.tag !== 'select' ? specValue(field.name, context.apiFields, serial) : undefined;
+        const value = edge?.value ?? described ?? valueFor(field, testCase.kind === 'boundary' ? 'happy-path' : testCase.kind, serial);
         if (value === undefined || !boxes) continue;
         const box = boxes.nth(field.index);
         try {
@@ -204,11 +249,48 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
           // A field that refuses this value (a number box and letters) is itself the browser saying no.
         }
       }
+      return filled;
+    };
+    if (plan.shape === 'form') {
+      if (inForm) fields = await readFields(formRef.current).catch(() => []);
       if (testCase.kind === 'wrong-format' && !fields.some((field) => wrongFormatOf(field))) {
         add('fill', 'Fill in the form', 'skipped', 'No field here has a format to get wrong (email, number, phone, link).');
         return { steps, inputs, evidence, detail: 'No fields with a format to test.', skipped: true };
       }
-      add('fill', fields.length ? `Fill in ${filled} of ${fields.length} field${fields.length === 1 ? '' : 's'}` : 'Fill in the form', fields.length ? 'passed' : 'warning', fields.length ? undefined : 'No fields were found around the button.');
+      if (testCase.kind === 'boundary' && !fields.some((field) => boundaryValueFor(field, rules))) {
+        add('fill', 'Fill in the form', 'skipped', 'No field here has a limit to step past (a minimum, maximum or length rule).');
+        return { steps, inputs, evidence, detail: 'No limits to test: the code and the form set none CodeDNA could find.', skipped: true };
+      }
+      // Same details again: send them once first, then open the page fresh for the real try.
+      if (testCase.kind === 'duplicate') {
+        await fillForm();
+        try {
+          await control.click({ timeout: 3_000 });
+          await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
+          await page.waitForTimeout(500);
+          add('press', 'Send the details a first time', 'passed');
+        } catch (error) {
+          add('press', 'Send the details a first time', 'failed', `It couldn’t be pressed: ${(error as Error).message.split('\n')[0]}`);
+          await shoot();
+          return { steps, inputs, evidence, detail: 'The first send didn’t work, so sending twice couldn’t be tried.' };
+        }
+        await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch(() => undefined);
+        await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
+        const again = await findTrigger(page, trigger);
+        if (!again) {
+          add('find', `Find ${triggerName} again`, 'warning', 'After the first send it wasn’t on the page any more.');
+          await shoot();
+          return { steps, inputs, evidence, detail: 'The form wasn’t there for a second try.' };
+        }
+        control = again;
+        const freshForm = control.locator('xpath=ancestor::form[1]');
+        if ((await freshForm.count().catch(() => 0)) > 0) {
+          fields = await readFields(freshForm).catch(() => fields);
+          formRef.current = freshForm;
+        }
+      }
+      const filled = await fillForm();
+      add('fill', fields.length ? `Fill in ${filled} of ${fields.length} field${fields.length === 1 ? '' : 's'}${testCase.kind === 'duplicate' ? ' (the same details)' : ''}` : 'Fill in the form', fields.length ? 'passed' : 'warning', fields.length ? (boundaryNote ? `Just past the limit: ${boundaryNote}.` : undefined) : 'No fields were found around the button.');
     }
 
     // 4. Press it.
@@ -240,14 +322,19 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
     const wanted = plan.expectations.request;
     const matching = wanted ? sent.filter((item) => (!wanted.method || item.method === wanted.method) && (!wanted.path || matches(pathOf(item.url), wanted.path))) : sent;
     const accepted = matching.some((item) => item.status !== undefined && item.status < 400);
-    const shouldRefuse = testCase.kind === 'empty' || testCase.kind === 'wrong-format';
+    const shouldRefuse = testCase.kind === 'empty' || testCase.kind === 'wrong-format' || testCase.kind === 'boundary' || testCase.kind === 'signed-out';
+    const toSignIn = /log-?in|sign-?in|auth/i.test(pathOf(page.url())) && !/log-?in|sign-?in|auth/i.test(urlBefore);
+    const refusedStatus = matching.some((item) => item.status === 401 || item.status === 403);
     let detail = '';
 
     if (plan.expectations.sendsData || wanted) {
-      if (matching.length) add('request', 'Send to the server', shouldRefuse && accepted && !feedback ? 'warning' : 'passed', `${matching[0]!.method} ${pathOf(matching[0]!.url)}${matching.length > 1 ? ` (sent ${matching.length} times)` : ''}`);
+      // What the test really sent: the request, its answer and the field names it carried.
+      const first = matching[0];
+      const recorded: QaHttp | undefined = first ? { method: first.method, url: first.url, ...(first.status !== undefined ? { status: first.status } : {}), ...(first.fields?.length ? { sent: first.fields } : {}) } : undefined;
+      if (matching.length) add('request', 'Send to the server', shouldRefuse && accepted && !feedback ? 'warning' : 'passed', `${first!.method} ${pathOf(first!.url)}${matching.length > 1 ? ` (sent ${matching.length} times)` : ''}${first!.fields?.length ? ` with ${first!.fields.join(', ')}` : ''}`, recorded);
       else if (shouldRefuse) add('request', 'Send to the server', 'passed', 'Nothing was sent — good, the data was stopped first.');
       else add('request', 'Send to the server', feedback ? 'warning' : 'failed', feedback ? `Nothing was sent. ${feedback}` : `Nothing was sent${wanted?.path ? ` to ${wanted.path}` : ''}, and no message said why.`);
-      if (serverErrors.length) add('server', 'Server answers', 'failed', `The server answered with an error: ${serverErrors[0]}`);
+      if (serverErrors.length) add('server', 'Server answers', 'failed', `The server answered with an error: ${serverErrors[0]}`, recorded);
       else if (failed.length) add('server', 'Server answers', 'failed', `The request didn’t get an answer: ${failed[0]}`);
       else if (matching.length) add('server', 'Server answers', 'passed', `Answered ${matching.map((item) => item.status ?? '…').join(', ')}.`);
       else add('server', 'Server answers', 'skipped', 'Nothing was sent.');
@@ -256,12 +343,22 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
     let result: QaStatus = 'passed';
     if (crashes.length) [result, detail] = ['failed', `The page crashed: ${crashes[0]}`];
     else if (serverErrors.length || failed.length) [result, detail] = ['failed', 'The server failed on this input.'];
-    else if (testCase.kind === 'double-submit') {
+    else if (testCase.kind === 'signed-out') {
+      if (toSignIn) detail = `Protected: it sent you to ${pathOf(page.url())} to sign in.`;
+      else if (refusedStatus) detail = `Protected: the server refused (${matching.find((item) => item.status === 401 || item.status === 403)!.status}).`;
+      else if (feedback) detail = `Refused with a message. ${feedback}`;
+      else if (accepted) [result, detail] = ['failed', 'It worked without signing in: the server said OK. The code checks sign-in, but this path got through.'];
+      else detail = 'Nothing was done without signing in.';
+    } else if (testCase.kind === 'duplicate') {
+      if (feedback) detail = `The second send was refused with a message. ${feedback}`;
+      else if (accepted) [result, detail] = ['warning', 'The same details were accepted a second time with no message. If they should be unique (like an email), the app should say so.'];
+      else detail = 'The second send wasn’t accepted.';
+    } else if (testCase.kind === 'double-submit') {
       const count = matching.length;
       [result, detail] = count > 1 ? ['warning', `Pressing twice sent ${count} requests. Disable the button while it sends.`] : ['passed', count ? 'Sent once.' : 'Nothing was sent, so double sending couldn’t happen here.'];
     } else if (shouldRefuse) {
       if (feedback) detail = `Refused with a message. ${feedback}`;
-      else if (accepted) [result, detail] = ['failed', `It accepted ${testCase.kind === 'empty' ? 'empty' : 'wrongly formatted'} data: the server said OK and no message was shown.`];
+      else if (accepted) [result, detail] = ['failed', `It accepted ${testCase.kind === 'empty' ? 'empty' : testCase.kind === 'boundary' ? 'a value past the limit' : 'wrongly formatted'} data: the server said OK and no message was shown.${testCase.kind === 'boundary' && boundaryNote ? ` (${boundaryNote}.)` : ''}`];
       else if (!sent.length && !moved) [result, detail] = ['warning', 'Nothing happened and no message said what was wrong.'];
       else detail = 'Nothing bad was accepted.';
     } else if (testCase.kind === 'happy-path') {
@@ -305,10 +402,14 @@ export const flowsRunner: QaRunner = {
     const flows = `${runnable.length} flow${runnable.length === 1 ? '' : 's'}`;
     return context.interact
       ? [{ text: `Run ${flows} on ${context.appUrl} as a person would: fill forms with test data, press their buttons, then try them empty, with wrong formats, very long text, emoji and a double press. This sends data to that app — use a test copy. Deleting, paying, transferring and signing out are always skipped.`, runsProjectCode: true }]
-      : [{ text: `Check that ${flows} on ${context.appUrl} can be reached and their links work. Nothing is sent (add --interact to run them fully)`, runsProjectCode: false }];
+      : [{ text: `Check that ${flows} on ${context.appUrl} can be reached and their links work. Nothing is sent (add --for-real to run them fully)`, runsProjectCode: false }];
   },
-  run: async (context): Promise<QaSuite> => {
+  run: async (given): Promise<QaSuite> => {
     const startedAt = new Date();
+    // A full run types data into forms: the project's OpenAPI file, when it has one, says what's valid.
+    const api = given.interact && !given.apiFields ? await readApiFields(given.root) : undefined;
+    if (api) given.log(`  Using ${api.file} for valid values (${api.fields.size} fields).`);
+    const context: QaContext = api ? { ...given, apiFields: api.fields } : given;
     const folder = join(context.root, '.codedna', 'qa', context.runId);
     await mkdir(folder, { recursive: true });
     const browser = await launchBrowser();

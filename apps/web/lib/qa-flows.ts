@@ -30,7 +30,8 @@ export function plannedSteps(plan: QaPlan, kind: QaCaseKind): { kind: QaStepKind
     { kind: 'find', label: `Find ${trigger}` },
   ];
   if (kind === 'reach') return steps;
-  if (plan.shape === 'form') steps.push({ kind: 'fill', label: 'Fill in the form' });
+  if (kind === 'duplicate') steps.push({ kind: 'press', label: 'Send the details a first time' });
+  if (plan.shape === 'form') steps.push({ kind: 'fill', label: kind === 'duplicate' ? 'Fill in the same details' : 'Fill in the form' });
   steps.push({ kind: 'press', label: `${plan.trigger?.verb === 'press' ? 'Press' : 'Click'} ${trigger}` });
   if (plan.expectations.sendsData || plan.expectations.request) steps.push({ kind: 'request', label: 'Send to the server' }, { kind: 'server', label: 'Server answers' });
   steps.push({ kind: 'result', label: 'What happens next' });

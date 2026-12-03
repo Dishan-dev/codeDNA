@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@codedna/learn-ui';
-import type { QaCaseKind, QaStepKind, QaStepResult } from '@codedna/shared';
+import { QA_FLOW_KIND_LABELS, bugLessonFor, playwrightTestFor, type QaCaseKind, type QaStepKind, type QaStepResult } from '@codedna/shared';
 import { partHue, partsOf } from '@/lib/flows';
 import { useLiveQa } from '@/lib/qa-live';
 import {
@@ -15,8 +15,9 @@ import {
 } from '@/lib/qa-flows';
 import { journeyViews, useJourneys } from '@/lib/qa-journeys';
 import { cn } from '@/lib/utils';
+import { BugLessonCard } from './bug-lessons';
 import { JourneysView } from './journeys-view';
-import { ConfirmSend, QaRunPanel, useRunSettings } from './qa-run-panel';
+import { ConfirmSend, QaRunPanel, useRunSettings, whyNoRun } from './qa-run-panel';
 import { useRepo } from './repo-shell';
 import { STATE, STEP_ICON } from './qa-state';
 import { Card, PageHeader, focus } from './ui';
@@ -147,6 +148,7 @@ function StepRow({ step, view }: { step: QaStepResult; view: FlowView }) {
       <div className="min-w-0 flex-1">
         <p className="text-[14px] font-medium text-ink">
           {step.label} <span className="sr-only">{`(${look.label})`}</span>
+          {step.decidedBy === 'ai' ? <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 align-middle text-[11px] font-semibold text-accent">AI chose this</span> : null}
         </p>
         {step.detail ? (
           <p className="mt-0.5 break-words text-[13px] leading-relaxed text-muted">
@@ -160,7 +162,7 @@ function StepRow({ step, view }: { step: QaStepResult; view: FlowView }) {
             <code className="font-mono text-[11.5px] text-muted">{`${traced.code.path}:${traced.code.highlightLine}`}</code>
             {slug ? (
               <Link
-                href={`${base}/story/${slug}`}
+                href={`${base}/flow/${slug}`}
                 className={cn('font-medium text-accent hover:underline', focus)}
               >
                 See this step →
@@ -171,6 +173,64 @@ function StepRow({ step, view }: { step: QaStepResult; view: FlowView }) {
       </div>
     </li>
   );
+}
+
+/** "Copy as Playwright test": the case as a test file to paste into the project. */
+function CopyPlaywright({ view, item }: { view: FlowView; item: CaseView }) {
+  const { qa } = useRepo();
+  const [copied, setCopied] = useState(false);
+  const [open, setOpen] = useState(false);
+  const code = useMemo(
+    () =>
+      playwrightTestFor({
+        feature: view.feature,
+        plan: view.plan,
+        caseKind: item.kind,
+        caseTitle: item.title,
+        expected: item.expected,
+        ...(item.check ? { check: item.check } : {}),
+        ...(qa.report?.appUrl ? { appUrl: qa.report.appUrl } : {}),
+      }),
+    [view, item, qa.report?.appUrl],
+  );
+  return (
+    <div className="rounded-2xl border border-line bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-[13.5px] font-semibold text-ink">Keep this as a test</p>
+          <p className="text-[12.5px] text-muted">{item.check?.inputs ? 'A Playwright test that types what this run typed and checks what the code says.' : 'A Playwright test for this case, with test values from the code’s rules.'}</p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn('inline-flex h-9 items-center rounded-xl border border-line px-3 text-[13px] font-medium text-ink hover:border-accent/50', focus)}>
+            {open ? 'Hide' : 'Show'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(code).then(() => {
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1800);
+              });
+            }}
+            className={cn('inline-flex h-9 items-center gap-1.5 rounded-xl bg-accent px-3 text-[13px] font-medium text-on-accent shadow-card hover:bg-accent/90', focus)}
+          >
+            <Icon name="code" className="h-3.5 w-3.5" />
+            <span aria-live="polite">{copied ? 'Copied' : 'Copy as Playwright test'}</span>
+          </button>
+        </div>
+      </div>
+      {open ? (
+        <pre className="mt-3 max-h-80 overflow-auto rounded-lg border border-line bg-code p-3 font-mono text-[12px] leading-5 text-ink" tabIndex={0}>
+          {code}
+        </pre>
+      ) : null}
+    </div>
+  );
+}
+
+function BugLessonFor({ view, item }: { view: FlowView; item: CaseView }) {
+  const lesson = item.check ? bugLessonFor(item.check, view.feature) : undefined;
+  return lesson ? <BugLessonCard lesson={lesson} /> : null;
 }
 
 function CaseDetail({
@@ -239,6 +299,8 @@ function CaseDetail({
           </p>
         </div>
       </div>
+      <CopyPlaywright view={view} item={item} />
+      {check ? <BugLessonFor view={view} item={item} /> : null}
       {check?.inputs ? (
         <div>
           <p className="text-[12px] font-semibold uppercase tracking-wider text-muted">
@@ -397,10 +459,10 @@ export function QaFlowsPage() {
       <PageHeader
         eyebrow={
           <span className="text-[12px] font-semibold uppercase tracking-wider text-accent">
-            Deliver
+            More
           </span>
         }
-        title="QA flows"
+        title="Testing"
       >
         Every user journey of the app, run live in a real browser the way a
         person would use it — and each feature on its own with empty, wrong,
@@ -648,6 +710,11 @@ export function QaFlowsPage() {
                         {[view.feature.page, view.feature.area]
                           .filter(Boolean)
                           .join(' · ')}
+                        {view.plan.expectations.flowKind !== 'other' ? (
+                          <span className="ml-2 rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[12px] font-medium text-ink">
+                            {QA_FLOW_KIND_LABELS[view.plan.expectations.flowKind]}
+                          </span>
+                        ) : null}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -685,6 +752,11 @@ export function QaFlowsPage() {
                             ? 'Test this flow'
                             : 'Look at this flow'}
                         </button>
+                      ) : null}
+                      {live.available && !view.plan.unavailable && whyNoRun(live.running, settings.target) ? (
+                        <span className="basis-full text-right text-[12.5px] text-muted">
+                          {whyNoRun(live.running, settings.target)}
+                        </span>
                       ) : null}
                     </div>
                   </div>

@@ -40,13 +40,13 @@ describe('progress', () => {
   const step = (stage: 'watch' | 'understand' | 'try' | 'test' | 'recap'): LearnerEvent => ({ type: 'lesson.step.completed', lessonId, featureKey: lesson.featureKey, contentHash: lesson.contentHash, stage });
   const run = (events: LearnerEvent[], start: Progress = emptyProgress('snackshop'), today = day) => events.reduce((progress, event) => applyEvent(progress, event, today), start);
 
-  it('saves where the learner is in a lesson and completes it after Try', () => {
+  it('saves where the learner is in a lesson and completes it after Understand', () => {
     const watched = run([step('watch')]);
     expect(watched.lessons[lessonId]).toMatchObject({ stage: 'understand', completed: false });
     expect(watched.xp).toBe(XP.stage);
-    const done = run([step('watch'), step('understand'), step('try')]);
-    expect(done.lessons[lessonId]).toMatchObject({ stage: 'test', completed: true });
-    expect(done.xp).toBe(3 * XP.stage + XP.lessonComplete);
+    const done = run([step('watch'), step('understand')]);
+    expect(done.lessons[lessonId]).toMatchObject({ stage: 'try', completed: true });
+    expect(done.xp).toBe(2 * XP.stage + XP.lessonComplete);
     expect(run([step('watch'), step('watch')]).xp).toBe(XP.stage);
   });
 

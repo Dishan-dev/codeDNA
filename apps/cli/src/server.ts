@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { JourneyEdits, QaLiveRun, RepoBundle } from '@codedna/shared';
+import type { AiHelper } from './ai.js';
 
 export type UiHandler = (request: IncomingMessage, response: ServerResponse) => unknown;
 export interface LocalServerOptions {
@@ -28,6 +29,8 @@ export interface LocalServerOptions {
     saveJourneys: (value: unknown) => Promise<string | undefined>;
     saveAccount: (value: unknown) => Promise<string | undefined>;
   };
+  /** The optional AI helper; it says by itself whether a key is set. */
+  ai?: AiHelper;
 }
 export interface LocalServer {
   url: string;
@@ -92,7 +95,7 @@ function listen(server: Server, port: number): Promise<number> {
  * A small server on 127.0.0.1 only: the learner's lesson bundle at /api/local/bundle/<id>, and
  * the learning UI for everything else. Nothing is uploaded, and repository code never runs.
  */
-export async function startLocalServer({ bundle, ui, port = 3737, qaReportPath, qaDir, qa, project }: LocalServerOptions): Promise<LocalServer> {
+export async function startLocalServer({ bundle, ui, port = 3737, qaReportPath, qaDir, qa, project, ai }: LocalServerOptions): Promise<LocalServer> {
   const json = JSON.stringify(bundle);
   let actualPort = port;
   // Starting a run acts on the learner's app, so it needs this page's token as well as the right
@@ -121,6 +124,38 @@ export async function startLocalServer({ bundle, ui, port = 3737, qaReportPath, 
         });
         return;
       }
+      // The AI helper sends code to Anthropic, so only this page (with its token) may ask, after consent.
+      if (ai && request.method === 'POST' && pathname === `/api/local/ai/${id}`) {
+        if (!fromPage()) return send(response, 403, JSON.stringify({ error: 'Only the CodeDNA page on this computer can ask the AI helper.' }));
+        if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return send(response, 415, JSON.stringify({ error: 'Send JSON.' }));
+        void readBody(request).then(async (body) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(body ?? '');
+          } catch {
+            return send(response, 400, JSON.stringify({ error: 'Send JSON.' }));
+          }
+          const answer = await ai.ask(value);
+          return 'problem' in answer ? send(response, 400, JSON.stringify({ error: answer.problem })) : send(response, 200, JSON.stringify(answer));
+        });
+        return;
+      }
+      // AI wording sends a small packet of code facts out (or to Ollama here), so only this page may ask.
+      if (ai && request.method === 'POST' && pathname === `/api/local/explain/${id}`) {
+        if (!fromPage()) return send(response, 403, JSON.stringify({ error: 'Only the CodeDNA page on this computer can ask for AI wording.' }));
+        if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return send(response, 415, JSON.stringify({ error: 'Send JSON.' }));
+        void readBody(request).then(async (body) => {
+          let value: unknown;
+          try {
+            value = JSON.parse(body ?? '');
+          } catch {
+            return send(response, 400, JSON.stringify({ error: 'Send JSON.' }));
+          }
+          const answer = await ai.explain(value);
+          return 'problem' in answer ? send(response, 400, JSON.stringify({ error: answer.problem })) : send(response, 200, JSON.stringify(answer));
+        });
+        return;
+      }
       if (qa && request.method === 'POST' && (pathname === `/api/local/qa-run/${id}` || pathname === `/api/local/qa-run/${id}/stop`)) {
         if (!fromPage()) return send(response, 403, JSON.stringify({ error: 'Only the CodeDNA page on this computer can start a run.' }));
         if (pathname.endsWith('/stop')) {
@@ -141,7 +176,8 @@ export async function startLocalServer({ bundle, ui, port = 3737, qaReportPath, 
         return;
       }
       if (request.method !== 'GET' && request.method !== 'HEAD') return send(response, 405, JSON.stringify({ error: 'Read only.' }));
-      if (pathname === `/api/local/qa-session/${id}`) return qa ? send(response, 200, JSON.stringify({ token })) : send(response, 404, JSON.stringify({ error: 'Runs start from the terminal here.' }));
+      if (pathname === `/api/local/qa-session/${id}`) return qa || ai ? send(response, 200, JSON.stringify({ token })) : send(response, 404, JSON.stringify({ error: 'Runs start from the terminal here.' }));
+      if (pathname === `/api/local/ai/${id}`) return ai ? send(response, 200, JSON.stringify(ai.status())) : send(response, 404, JSON.stringify({ error: 'No AI helper here.' }));
       if (pathname === `/api/local/journeys/${id}`) {
         if (!project) return send(response, 404, JSON.stringify({ error: 'No project here.' }));
         void project.read().then((value) => send(response, 200, JSON.stringify(value)));
@@ -166,7 +202,7 @@ export async function startLocalServer({ bundle, ui, port = 3737, qaReportPath, 
         if (!qaReportPath) return send(response, 404, JSON.stringify({ error: 'No QA report.' }));
         void readFile(qaReportPath, 'utf8').then(
           (text) => send(response, 200, text),
-          () => send(response, 404, JSON.stringify({ error: 'No QA report yet. Run “codedna qa”.' })),
+          () => send(response, 404, JSON.stringify({ error: 'No test report yet. Run “codedna test”.' })),
         );
         return;
       }

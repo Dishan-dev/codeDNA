@@ -5,7 +5,9 @@ import type { AnalysisDiagnostic, StableId } from './index.js';
  * from repository paths, names and source positions, so it is stable for a given commit.
  * `Feature.key` is additionally stable across commits so progress can survive code changes.
  */
-export const ANALYSIS_SCHEMA_VERSION = '2.0' as const;
+export const ANALYSIS_SCHEMA_VERSION = '2.1' as const;
+/** Bundles saved with 2.0 still load: every 2.1 field is optional. */
+export type AnalysisSchemaVersion = '2.0' | typeof ANALYSIS_SCHEMA_VERSION;
 
 /**
  * How CodeDNA knows a step or edge. Exactly one tier per step.
@@ -149,6 +151,61 @@ export interface Step {
   depth: number;
   /** Branch outcomes under which this step is reached; absent means always. */
   when?: { branchId: StableId; outcomeId: StableId }[];
+  /** What data goes into and out of this step, as far as reading the code can tell. (2.1) */
+  data?: StepData;
+}
+
+/** Where a piece of data comes from or goes to. */
+export type DataSource = 'form' | 'url' | 'body' | 'props' | 'args' | 'db';
+export interface DataItem {
+  /** The field or key name, e.g. "email". `…` stands for "and more CodeDNA couldn't follow". */
+  name: string;
+  from: DataSource;
+  confidence: Confidence;
+}
+export interface StepData {
+  in: DataItem[];
+  out: DataItem[];
+}
+
+/**
+ * A permission check on the way through a flow. `signed-in`: you must be signed in. `role`: you
+ * need a role such as admin. `owner`: it must be yours. `database`: the database may check too,
+ * which CodeDNA can't see (always `gap`).
+ */
+export type GateKind = 'signed-in' | 'role' | 'owner' | 'database';
+export interface Gate {
+  kind: GateKind;
+  /** For role gates, e.g. "admin". */
+  role?: string;
+  /** Where the check is: the flow itself, a layout or page around it, or the middleware. */
+  scope: 'flow' | 'page' | 'layout' | 'middleware' | 'database';
+  /** The exact check, e.g. `!session` or `user.role !== 'admin'`. */
+  condition?: string;
+  code: CodeRef;
+  /** The traced step it sits on, for gates inside the flow. */
+  stepId?: StableId;
+  /** What happens when the check fails. */
+  onFail: { redirect?: string; status?: number };
+  confidence: Confidence;
+}
+
+/** A file's place in the app, for the file card. (2.1) */
+export type FileLayer = 'screen' | 'server' | 'database' | 'shared';
+export interface FileRole {
+  path: string;
+  layer: FileLayer;
+  /** A template caption, e.g. "The /checkout page" or "Server code for orders". */
+  caption: string;
+  /** What it does, put together from the engine's facts (no AI). */
+  summary?: string;
+  /** The developer's own description: the file's leading comment or its main function's JSDoc. */
+  comment?: string;
+  /** Flows that pass through this file. */
+  featureIds: StableId[];
+  /** Data names the file receives and passes on, across its flows. */
+  receives: string[];
+  passes: string[];
 }
 
 export interface BranchOutcome {
@@ -162,6 +219,22 @@ export interface Branch {
   /** Exact condition source text, e.g. `if (!session)`. */
   condition: string;
   outcomes: BranchOutcome[];
+}
+
+/**
+ * A rule the code puts on the data, read from a schema (zod) or an `if` on a value. QA uses it to
+ * pick values just outside the rule and to say what should happen, in the code's own terms.
+ */
+export type ValidationRuleKind = 'required' | 'min-length' | 'max-length' | 'min' | 'max' | 'email' | 'url' | 'pattern' | 'integer';
+export interface ValidationRule {
+  /** The field it applies to, e.g. "email"; absent when the whole value is checked. */
+  field?: string;
+  kind: ValidationRuleKind;
+  /** The limit for length and number rules. */
+  value?: number;
+  /** The code that says so, e.g. "quantity: z.coerce.number().min(1)". Short. */
+  source: string;
+  code: CodeRef;
 }
 
 export type EntryKind = 'event-handler' | 'form-action' | 'server-action' | 'link' | 'route-handler';
@@ -193,6 +266,10 @@ export interface Feature {
   steps: Step[];
   branches: Branch[];
   effects: Effect[];
+  /** Rules the code puts on the data (schemas the flow validates with). Missing in older bundles. */
+  rules?: ValidationRule[];
+  /** Permission checks on the way, including ones in middleware and layouts. (2.1) */
+  gates?: Gate[];
   difficulty: 1 | 2 | 3;
   /** True when a limit stopped CodeDNA before the end of the feature. */
   partial: boolean;
@@ -214,7 +291,7 @@ export interface DuplicateCode {
 }
 
 export interface RepoAnalysis {
-  schemaVersion: typeof ANALYSIS_SCHEMA_VERSION;
+  schemaVersion: AnalysisSchemaVersion;
   snapshotId: StableId;
   revision?: string;
   /** App name from the root package.json, when it has one. */
@@ -226,6 +303,8 @@ export interface RepoAnalysis {
   imports: ImportEdge[];
   routes: PageRoute[];
   features: Feature[];
+  /** Each file's layer, caption and flows, for the file card. Missing before 2.1. */
+  fileRoles?: FileRole[];
   duplicates: DuplicateCode[];
   diagnostics: AnalysisDiagnostic[];
   /** True when a size, count or time limit was hit; lessons cover the rest. */

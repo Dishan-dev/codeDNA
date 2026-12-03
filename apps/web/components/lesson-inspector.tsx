@@ -74,7 +74,6 @@ export function LessonInspector({
             <Icon name="play" className="h-3.5 w-3.5" /> {`${lesson.minutes} min`}
           </span>
           <Difficulty level={lesson.difficulty} />
-          {lesson.challenges.length ? <span>{`${lesson.challenges.length} challenge${lesson.challenges.length === 1 ? '' : 's'}`}</span> : null}
         </p>
       </div>
 

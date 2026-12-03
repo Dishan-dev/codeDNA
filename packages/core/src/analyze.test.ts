@@ -21,7 +21,7 @@ const NEXT_APP = {
 describe('analyzeRepository', () => {
   it('summarises a Next.js App Router app', () => {
     const result = analyzeRepository(snap(NEXT_APP, { 'package.json': '{ "dependencies": { "next": "15.0.0", "react": "19.0.0" } }' }));
-    expect(result).toMatchObject({ schemaVersion: '2.0', snapshotId: 'demo@abc', revision: 'abc', supported: true, partial: false });
+    expect(result).toMatchObject({ schemaVersion: '2.1', snapshotId: 'demo@abc', revision: 'abc', supported: true, partial: false });
     expect(result.features.map((feature) => feature.title)).toEqual(['Place order']);
     expect(result.framework).toEqual({
       id: 'next-app-router',

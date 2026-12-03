@@ -1,4 +1,4 @@
-import type { AnalysisStats, CodeRef, ConceptId, Feature, FrameworkInfo, StableId, Step } from './index.js';
+import type { AnalysisDiagnostic, AnalysisStats, CodeRef, ConceptId, Feature, FileRole, FileSummary, FrameworkInfo, StableId, Step } from './index.js';
 
 /** Schema 2.0: lessons, challenges and progress. Everything here is deterministic for a commit. */
 export const LEARNING_SCHEMA_VERSION = '2.0' as const;
@@ -215,6 +215,12 @@ export interface RepoBundle {
   /** Code in languages CodeDNA can't read (PHP, Python…), most first. Set when the source knows it. */
   otherLanguages?: { language: string; files: number }[];
   features: Feature[];
+  /** Each file's layer, caption and flows, for the file card. Missing before 2.1. */
+  fileRoles?: FileRole[];
+  /** Every file CodeDNA read, for the code and developer views. Missing in older bundles. */
+  files?: FileSummary[];
+  /** What the analysis noticed while reading (skipped files, parse problems). Missing in older bundles. */
+  diagnostics?: AnalysisDiagnostic[];
   /** URL-safe slug per feature id, for `/r/[repo]/story/[feature]`. */
   slugs: Record<StableId, string>;
   plan: LearningPlan;

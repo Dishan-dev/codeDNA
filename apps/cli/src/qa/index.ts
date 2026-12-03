@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { QA_REPORT_VERSION, qaTotals, validateQaReport, worstStatus, type QaCheck, type QaReport, type QaSuite, type RepoBundle } from '@codedna/shared';
+import { exploreRunner } from './explore-runner.js';
 import { flowsRunner } from './flows-runner.js';
 import { journeysRunner } from './journeys-runner.js';
 import { testsRunner } from './tests-runner.js';
@@ -11,7 +12,7 @@ export { checkOwnership, isLocalUrl } from './browser.js';
 export type { QaContext, QaRunner } from './types.js';
 
 /** Every checker `codedna qa` knows. Add a runner here to add a kind of check. */
-export const RUNNERS: readonly QaRunner[] = [testsRunner, walkRunner, journeysRunner, flowsRunner];
+export const RUNNERS: readonly QaRunner[] = [testsRunner, walkRunner, journeysRunner, flowsRunner, exploreRunner];
 
 /** A run id that sorts by time, e.g. run-20261107-153012. */
 export const newRunId = (date = new Date()) => `run-${date.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}`;
@@ -74,12 +75,14 @@ export interface QaRunOptions {
   version: string;
   /** Asked once, after the plan is shown. Returning false stops before anything runs. */
   confirm: (question: string) => Promise<boolean>;
+  /** The one-sentence question, e.g. what a full run sends where. */
+  question?: string;
 }
 
 export type QaOutcome = { kind: 'done'; report: QaReport } | { kind: 'declined' } | { kind: 'nothing'; reasons: string[] };
 
 /** Plan, ask, run: nothing runs until the learner has seen the plan and said yes. */
-export async function runQa({ runners, context, version, confirm }: QaRunOptions): Promise<QaOutcome> {
+export async function runQa({ runners, context, version, confirm, question = 'Go ahead?' }: QaRunOptions): Promise<QaOutcome> {
   const ready: QaRunner[] = [];
   const skipped: QaSuite[] = [];
   const reasons: string[] = [];
@@ -93,9 +96,16 @@ export async function runQa({ runners, context, version, confirm }: QaRunOptions
   if (!ready.length) return { kind: 'nothing', reasons };
 
   context.log('CodeDNA will:');
-  for (const runner of ready) for (const action of await runner.plan(context)) context.log(`  • ${action.text}${action.runsProjectCode ? '  ⚠ runs your project’s code' : ''}`);
+  let runsCode = false;
+  for (const runner of ready)
+    for (const action of await runner.plan(context)) {
+      runsCode ||= !!action.runsProjectCode;
+      context.log(`  • ${action.text}${action.runsProjectCode ? '  ⚠ runs your project’s code' : ''}`);
+    }
   for (const reason of reasons) context.log(`  (skipped) ${reason}`);
-  if (!(await confirm('Go ahead?'))) return { kind: 'declined' };
+  // Looking only (pages opened, nothing sent, none of the project's code run) needs no yes.
+  if (!context.interact && !runsCode) context.log('Looking only: nothing is sent and none of your code runs.');
+  else if (!(await confirm(question))) return { kind: 'declined' };
 
   const suites: QaSuite[] = [];
   for (const runner of ready) {

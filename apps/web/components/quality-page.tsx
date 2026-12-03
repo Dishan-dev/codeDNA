@@ -61,7 +61,7 @@ export function QualityPage() {
   const totalCases = [...report.edgeCases.values()].reduce((sum, cases) => sum + cases.length, 0);
   const triedCount = [...report.edgeCases].reduce((sum, [id, cases]) => sum + cases.filter((item) => tried.has(`${id}|${item}`)).length, 0);
   const findings = report.findings.filter((finding) => severity === 'all' || finding.severity === severity);
-  const storyHref = (id: string) => (bundle.slugs[id] ? `${base}/story/${bundle.slugs[id]}` : undefined);
+  const storyHref = (id: string) => (bundle.slugs[id] ? `${base}/flow/${bundle.slugs[id]}` : undefined);
 
   return (
     <>

@@ -1,4 +1,4 @@
-import type { Feature, Step } from './analysis.js';
+import type { Feature, Step, ValidationRule } from './analysis.js';
 import type { QaCaseKind, QaStepKind } from './qa.js';
 
 /**
@@ -22,6 +22,19 @@ export interface QaCasePlan {
   acts: boolean;
 }
 
+/** What kind of flow it is, as a person would say it. Shapes which cases make sense. */
+export type QaFlowKind = 'signup' | 'login' | 'checkout' | 'contact' | 'profile' | 'search' | 'create' | 'other';
+export const QA_FLOW_KIND_LABELS: Record<QaFlowKind, string> = {
+  signup: 'Sign up',
+  login: 'Log in',
+  checkout: 'Checkout',
+  contact: 'Contact form',
+  profile: 'Profile',
+  search: 'Search',
+  create: 'Create something',
+  other: 'Other',
+};
+
 export interface QaExpectations {
   /** A request the flow should send, from a traced API call, e.g. POST /api/coupons. */
   request?: { method?: string; path?: string };
@@ -31,6 +44,11 @@ export interface QaExpectations {
   destinations: string[];
   /** Checks the code makes on the data, e.g. "if (!parsed.success)". */
   checks: string[];
+  /** Rules the code puts on the data (schemas and guards), with the line that says so. */
+  rules: ValidationRule[];
+  /** The flow checks who is signed in before it does its work. */
+  needsSignIn: boolean;
+  flowKind: QaFlowKind;
 }
 
 export interface QaPlan {
@@ -62,17 +80,69 @@ export const isDestructiveFlow = (feature: Pick<Feature, 'title'> & Partial<Pick
 /** "/orders/${…}" → "/orders/*": a destination with a value the code fills in. */
 const pattern = (target: string) => target.replace(/\$\{[^}]*\}|\[[^\]]+\]/g, '*').replace(/\s.*$/, '');
 
+const KINDS: [QaFlowKind, RegExp][] = [
+  ['signup', /\b(?:sign ?up|register|create (?:an )?account|join)\b/i],
+  ['login', /\b(?:log ?in|sign ?in)\b/i],
+  ['checkout', /\b(?:checkout|place order|pay|purchase)\b/i],
+  ['contact', /\b(?:contact|send (?:a )?message|feedback|enquir|inquir|support)\b/i],
+  ['profile', /\b(?:profile|account settings|settings)\b/i],
+  ['search', /\b(?:search|find|filter|look ?up)\b/i],
+];
+
+/** Sign up, log in, checkout…: read from the feature's name, its button and its page. */
+export function qaFlowKindOf(feature: Pick<Feature, 'title' | 'page' | 'steps' | 'effects'>): QaFlowKind {
+  const text = `${feature.title} ${qaTriggerOf({ steps: feature.steps, entryKind: 'event-handler' })?.label ?? ''} ${feature.page ?? ''}`;
+  for (const [kind, pattern] of KINDS) if (pattern.test(text)) return kind;
+  if (feature.effects.some((effect) => effect.kind === 'db-write')) return 'create';
+  return 'other';
+}
+
+/** "“quantity” must be at least 1": a rule in plain words. */
+export function ruleText(rule: ValidationRule): string {
+  const field = rule.field ? `“${rule.field}”` : 'the value';
+  switch (rule.kind) {
+    case 'required':
+      return `${field} is required`;
+    case 'min-length':
+      return `${field} needs at least ${rule.value} character${rule.value === 1 ? '' : 's'}`;
+    case 'max-length':
+      return `${field} can have at most ${rule.value} characters`;
+    case 'min':
+      return `${field} must be at least ${rule.value}`;
+    case 'max':
+      return `${field} must be at most ${rule.value}`;
+    case 'email':
+      return `${field} must be an email address`;
+    case 'url':
+      return `${field} must be a link`;
+    case 'pattern':
+      return `${field} must match a pattern`;
+    case 'integer':
+      return `${field} must be a whole number`;
+  }
+}
+
+/** Rules with a limit a test can step just past: lengths and number ranges. */
+export const boundaryRules = (rules: readonly ValidationRule[]) =>
+  rules.filter((rule) => rule.value !== undefined && (rule.kind === 'min-length' ? rule.value > 1 : rule.kind === 'max-length' || rule.kind === 'min' || rule.kind === 'max'));
+
+const listRules = (rules: readonly ValidationRule[], max = 2) => rules.slice(0, max).map(ruleText).join(' and ');
+
 export function expectationsOf(feature: Feature): QaExpectations {
   const api = feature.effects.find((effect) => effect.kind === 'api-call');
   const apiMatch = api ? /^(?:API\s+)?(GET|POST|PUT|PATCH|DELETE)\s+(\S+)/i.exec(api.label) : null;
   const sendsData = feature.entryKind === 'form-action' || feature.effects.some((effect) => effect.kind === 'db-write' || effect.kind === 'email' || effect.kind === 'payment' || (effect.kind === 'api-call' && !/^(?:API\s+)?GET\b/i.test(effect.label))) || feature.steps.some((step) => step.stage === 'request');
   const destinations = feature.effects.filter((effect) => effect.kind === 'redirect' || effect.kind === 'navigation').map((effect) => pattern(effect.label.replace(/^(?:redirects to|opens|goes to)\s+/i, '')));
   const checks = feature.branches.map((branch) => branch.condition.replace(/^if\s*\(|\)\s*$/g, '').trim()).filter((condition) => condition.length <= 80);
+  const needsSignIn = feature.steps.some((step) => step.stage === 'check' && step.concepts.includes('authentication')) || checks.some((check) => /^!/.test(check) && SIGN_IN.test(check));
   return {
     ...(apiMatch ? { request: { method: apiMatch[1]!.toUpperCase(), ...(apiMatch[2]!.startsWith('/') ? { path: pattern(apiMatch[2]!) } : {}) } } : {}),
     sendsData,
     destinations: [...new Set(destinations)],
     checks,
+    rules: feature.rules ?? [],
+    needsSignIn,
+    flowKind: qaFlowKindOf(feature),
   };
 }
 
@@ -105,12 +175,39 @@ export function qaPlanFor(feature: Feature): QaPlan {
       ? 'It sends the data to the server and the server answers without an error'
       : 'It runs without errors';
   const lands = expectations.destinations.length ? `, then shows ${expectations.destinations.join(' or ')}` : '';
-  if (trigger.verb !== 'press') return { ...base, shape: 'click', cases: [reach, { kind: 'happy-path', title: 'Clicking it works', expected: `${outcome}${lands}.`, acts: true }] };
+  // The sign-in check closest to the feature itself (`!session` in the action, not `!token` deep in a helper).
+  const depthOf = (branch: Feature['branches'][number]) => feature.steps.find((step) => step.id === branch.stepId)?.depth ?? 0;
+  const signIn = [...feature.branches]
+    .sort((a, b) => depthOf(a) - depthOf(b))
+    .map((branch) => branch.condition.replace(/^if\s*\(|\)\s*$/g, '').trim())
+    .find((check) => /^!/.test(check) && SIGN_IN.test(check));
+  const signedOut: QaCasePlan[] = expectations.needsSignIn
+    ? [{ kind: 'signed-out', title: 'Not signed in', expected: `Without signing in it should send you to sign in or refuse, never do the work.${signIn ? ` The code checks “${signIn}”.` : ''}`, acts: true }]
+    : [];
+  if (trigger.verb !== 'press') return { ...base, shape: 'click', cases: [reach, { kind: 'happy-path', title: 'Clicking it works', expected: `${outcome}${lands}.`, acts: true }, ...signedOut] };
 
-  // Prefer checks on the data itself; a bare "!value" counts only when it isn't about sign-in.
+  // Prefer the rules read from the code; then checks on the data; a bare "!value" counts only when it isn't about sign-in.
   const strong = expectations.checks.filter((check) => VALIDATES.test(check) && !/^!/.test(check));
   const checked = strong.length ? strong : expectations.checks.filter((check) => /^!/.test(check) && !SIGN_IN.test(check));
-  const because = checked.length ? ` The code checks ${checked.slice(0, 2).map((check) => `“${check}”`).join(' and ')}.` : '';
+  const rules = expectations.rules;
+  const required = rules.filter((rule) => rule.kind === 'required');
+  const formats = rules.filter((rule) => rule.kind === 'email' || rule.kind === 'url' || rule.kind === 'integer' || rule.kind === 'pattern');
+  const limits = boundaryRules(rules);
+  const because = required.length ? ` The code says ${listRules(required)}.` : checked.length ? ` The code checks ${checked.slice(0, 2).map((check) => `“${check}”`).join(' and ')}.` : '';
+  const savesSomething = expectations.flowKind === 'signup' || expectations.flowKind === 'contact' || feature.effects.some((effect) => effect.kind === 'db-write');
+  const duplicate: QaCasePlan[] = savesSomething
+    ? [
+        {
+          kind: 'duplicate',
+          title: 'Same details again',
+          expected:
+            expectations.flowKind === 'signup'
+              ? 'Signing up twice with the same email should be refused with a clear message (like “already registered”).'
+              : 'Sending exactly the same details a second time should be refused or handled, not saved twice by accident.',
+          acts: true,
+        },
+      ]
+    : [];
   return {
     ...base,
     shape: 'form',
@@ -118,10 +215,18 @@ export function qaPlanFor(feature: Feature): QaPlan {
       reach,
       { kind: 'happy-path', title: 'Filled in properly', expected: `${outcome}${lands}.`, acts: true },
       { kind: 'empty', title: 'Sent empty', expected: `It should stop and say what’s missing, not send empty data.${because}`, acts: true },
-      { kind: 'wrong-format', title: 'Wrong formats', expected: 'Fields like email or number should refuse a wrong format and say why.', acts: true },
+      { kind: 'wrong-format', title: 'Wrong formats', expected: formats.length ? `It should refuse a wrong format and say why: the code says ${listRules(formats)}.` : 'Fields like email or number should refuse a wrong format and say why.', acts: true },
+      {
+        kind: 'boundary',
+        title: 'Just past the limits',
+        expected: limits.length ? `A value just past the limit should be refused with a message: the code says ${listRules(limits)}.` : 'A value just past a field’s own limit (its min, max or max length) should be refused with a message.',
+        acts: true,
+      },
       { kind: 'too-long', title: 'Very long text', expected: 'Very long text should be refused or handled — never crash the page or the server.', acts: true },
       { kind: 'emoji-unicode', title: 'Emoji and other alphabets', expected: 'Emoji and non-English letters should be handled without errors.', acts: true },
       { kind: 'double-submit', title: 'Pressed twice', expected: 'Pressing twice quickly should send once.', acts: true },
+      ...duplicate,
+      ...signedOut,
     ],
   };
 }

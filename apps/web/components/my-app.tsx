@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } f
 import { Icon, continueTarget, pathStates, type IconName } from '@codedna/learn-ui';
 import type { Feature, LearningArea, Lesson } from '@codedna/shared';
 import { cn } from '@/lib/utils';
+import { BugLessonsSection } from './bug-lessons';
 import { partHue, partIcon, partsOf } from '@/lib/flows';
 import { DnaPath, type StrandEntry } from './dna-path';
 import { useReducedMotion } from './flow-strip';
@@ -431,12 +432,14 @@ export function MyApp() {
         </aside>
       </div>
 
+      <BugLessonsSection />
+
       {/* Phones: the chosen lesson as a bar above the tab bar, opening into a sheet. */}
       {current && currentItem ? (
         <div className="lg:hidden" style={{ '--part': partHue(parts, part.title) } as CSSProperties}>
           {sheet ? (
             <>
-              <div className="fixed inset-0 z-40 bg-ink/30" onClick={() => setSheet(false)} aria-hidden="true" />
+              <div className="fixed inset-0 z-40 bg-black/60" onClick={() => setSheet(false)} aria-hidden="true" />
               <div role="dialog" aria-modal="true" aria-label="Lesson details" className="codedna-sheet-up fixed inset-x-0 bottom-0 z-50 max-h-[82vh] overflow-y-auto rounded-t-3xl border-t border-line bg-surface p-5 pb-8 shadow-lift">
                 <div className="mb-3 flex items-center justify-between">
                   <span className="mx-auto h-1.5 w-10 rounded-full bg-line" aria-hidden="true" />
