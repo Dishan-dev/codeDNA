@@ -1,7 +1,9 @@
 'use client';
 import dynamic from 'next/dynamic';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { ConceptId, Step } from '@codedna/shared';
+import { storyCoverage } from '@/lib/coverage';
+import { AiAskButton } from './ai-helper';
 import { useRepo } from './repo-shell';
 import { ButtonLink, PageHeader, PageMessage } from './ui';
 
@@ -20,24 +22,25 @@ export function useSeenConcepts() {
 }
 
 export function StoryPage({ slug }: { slug: string }) {
-  const { bundle, base } = useRepo();
+  const { bundle, base, qa } = useRepo();
   const { onStepShown, onConceptOpen } = useSeenConcepts();
   const featureId = Object.keys(bundle.slugs).find((id) => bundle.slugs[id] === slug);
   const feature = bundle.features.find((item) => item.id === featureId);
+  const coverage = useMemo(() => (feature ? storyCoverage(feature, qa.report) : undefined), [feature, qa.report]);
   if (!feature)
     return (
       <PageMessage title="That feature isn’t here">
         <p>The code may have changed since this link was made.</p>
-        <ButtonLink href={`${base}/features`} className="mt-6">
-          See all features
+        <ButtonLink href={base} className="mt-6">
+          See all flows
         </ButtonLink>
       </PageMessage>
     );
   const lesson = Object.values(bundle.plan.lessons).find((item) => item.featureId === feature.id);
   return (
     <div>
-      <ButtonLink href={`${base}/features`} variant="quiet" icon="back" className="-ml-2 text-sm">
-        All features
+      <ButtonLink href={`${base}/flow/${slug}`} variant="quiet" icon="back" className="-ml-2 text-sm">
+        Back to the trip
       </ButtonLink>
       <div className="mb-6 mt-3">
         <PageHeader
@@ -54,7 +57,15 @@ export function StoryPage({ slug }: { slug: string }) {
           Watch what happens, step by step. Use ← → to move and space to play.
         </PageHeader>
       </div>
-      <StoryPlayer feature={feature} concepts={bundle.plan.concepts} onStepShown={onStepShown} onConceptOpen={onConceptOpen} inlineConcepts={false} />
+      <StoryPlayer
+        feature={feature}
+        concepts={bundle.plan.concepts}
+        onStepShown={onStepShown}
+        onConceptOpen={onConceptOpen}
+        inlineConcepts={false}
+        {...(coverage ? { coverage } : {})}
+        stepExtra={(step) => <AiAskButton key={step.id} label="Explain this more simply" makeAsk={() => ({ kind: 'explain-step', featureId: feature.id, stepId: step.id })} />}
+      />
     </div>
   );
 }

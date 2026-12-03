@@ -12,10 +12,8 @@ export const metadata: Metadata = {
   description: 'Understand real apps, including the one your AI built, through animated feature stories and hands-on challenges.',
 };
 export const viewport: Viewport = {
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f7f7f9' },
-    { media: '(prefers-color-scheme: dark)', color: '#0a0b0e' },
-  ],
+  themeColor: '#08080a',
+  colorScheme: 'dark',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "predev": "node scripts/build-starters.mjs",
-    "dev": "next dev",
+    "dev": "next dev --turbopack",
+    "dev:webpack": "next dev",
     "prebuild": "node scripts/build-starters.mjs",
     "build": "next build",
     "lint": "eslint app components lib scripts e2e",
@@ -19,9 +20,7 @@
     "@codedna/node": "workspace:*",
     "@codedna/shared": "workspace:*",
     "clsx": "2.1.1",
-    "mammoth": "1.13.0",
     "next": "15.5.28",
-    "pdfjs-dist": "6.4.299",
     "react": "19.0.0",
     "react-dom": "19.0.0",
     "tailwind-merge": "3.3.1"

@@ -57,7 +57,7 @@ export function DeveloperMode() {
           Developer mode
         </p>
         <h1 className="mt-5 text-balance text-[32px] font-bold leading-tight tracking-tight text-ink sm:text-[40px]">CodeDNA is being built</h1>
-        <p className="mt-3 max-w-lg text-pretty text-[16px] leading-relaxed text-muted">Learning from real apps, checking requirements and testing every user journey are almost ready. The full app opens here soon.</p>
+        <p className="mt-3 max-w-lg text-pretty text-[16px] leading-relaxed text-muted">Seeing what any app does and testing every user flow are almost ready. The full app opens here soon.</p>
         <div className="mt-8 w-full max-w-sm">
           <div className="h-1.5 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
             <div className="codedna-build-bar h-full w-1/3 rounded-full bg-accent" />

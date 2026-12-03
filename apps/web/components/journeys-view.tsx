@@ -343,7 +343,7 @@ function NodeDetail({
           <code className="font-mono text-[11.5px] text-muted">{`${traced.code.path}:${traced.code.highlightLine}`}</code>
           {slug ? (
             <Link
-              href={`${base}/story/${slug}`}
+              href={`${base}/flow/${slug}`}
               className={cn('font-medium text-accent hover:underline', focus)}
             >
               See this step →
@@ -1059,6 +1059,13 @@ export function JourneysView({
                       <Icon name="play" className="h-3.5 w-3.5" /> Test this
                       journey
                     </button>
+                  ) : null}
+                  {local && (live.running || !canRun) ? (
+                    <span className="basis-full text-right text-[12.5px] text-muted">
+                      {live.running
+                        ? 'A test is already running.'
+                        : 'Fix the app’s address in “Test in a browser” first.'}
+                    </span>
                   ) : null}
                 </div>
               </div>

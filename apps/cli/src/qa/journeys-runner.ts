@@ -173,7 +173,7 @@ async function runJourney(browser: Browser, context: QaContext, journey: Journey
   const signIn = async (prefix: string): Promise<string | undefined> => {
     const account = context.account;
     const node = (kind: QaStepResult['kind'], label: string) => ({ id: `${prefix}.signin-${kind}`, kind, label });
-    if (!account) return 'This page needs you to sign in. Add a test account on the QA flows page (or the CODEDNA_QA_EMAIL and CODEDNA_QA_PASSWORD secrets in CI).';
+    if (!account) return 'This page needs you to sign in. Add a test account on the Testing page (or the CODEDNA_QA_EMAIL and CODEDNA_QA_PASSWORD secrets in CI).';
     const form = await signInForm(page);
     if (!form) return `It went to ${pathOf(page.url())} but CodeDNA couldn’t find a sign-in form there.`;
     await form.user.fill(account.email, { timeout: 3_000 }).catch(() => undefined);
@@ -312,7 +312,7 @@ async function runJourney(browser: Browser, context: QaContext, journey: Journey
       if (trigger.verb === 'press') {
         if (signingIn) {
           const form = await signInForm(page);
-          if (!context.account) return await breakHere(nodeOf('fill'), 'warning', 'Add a test account on the QA flows page to sign in.', station.step, index('fill'));
+          if (!context.account) return await breakHere(nodeOf('fill'), 'warning', 'Add a test account on the Testing page to sign in.', station.step, index('fill'));
           if (!form) return await breakHere(nodeOf('fill'), 'failed', 'No email and password fields were found next to the button.', station.step, index('fill'));
           await form.user.fill(context.account.email).catch(() => undefined);
           await form.password.fill(context.account.password).catch(() => undefined);

@@ -12,10 +12,13 @@ export const QA_REPORT_VERSION = 1 as const;
 export type QaStatus = 'passed' | 'failed' | 'warning' | 'skipped';
 
 /** The kinds of test case a flow is put through. */
-export type QaCaseKind = 'reach' | 'happy-path' | 'empty' | 'too-long' | 'emoji-unicode' | 'wrong-format' | 'double-submit';
+export type QaCaseKind = 'reach' | 'happy-path' | 'empty' | 'too-long' | 'emoji-unicode' | 'wrong-format' | 'boundary' | 'double-submit' | 'duplicate' | 'signed-out' | 'explore';
 
 /** One step of a flow as the browser did it, in the order a person would. */
 export type QaStepKind = 'open' | 'find' | 'fill' | 'press' | 'request' | 'server' | 'result';
+
+/** Who decided a step: the fixed plan from the code, or the optional AI explorer. */
+export type QaDecider = 'plan' | 'ai';
 
 export interface QaStepResult {
   kind: QaStepKind;
@@ -32,6 +35,8 @@ export interface QaStepResult {
   http?: QaHttp;
   /** A screenshot taken at this point, relative to `.codedna/qa/`. */
   screenshot?: string;
+  /** Set to `ai` when the AI explorer chose this step; its reason is in `detail`. */
+  decidedBy?: QaDecider;
 }
 
 export interface QaHttp {
@@ -42,6 +47,8 @@ export interface QaHttp {
   durationMs?: number;
   /** Why there was no answer, e.g. "net::ERR_CONNECTION_REFUSED". */
   error?: string;
+  /** The field names the request carried, recorded during the test (never their values). */
+  sent?: string[];
 }
 
 export interface QaCheck {

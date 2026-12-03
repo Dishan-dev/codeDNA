@@ -49,13 +49,12 @@ async function* readEvents(response: Response): AsyncGenerator<ImportEvent> {
   }
 }
 
-function GithubForm() {
+/** Imports a public GitHub repo and opens its lessons, with progress messages on the way. */
+export function useGithubImport() {
   const router = useRouter();
-  const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'error' | 'progress'; text: string } | undefined>();
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const importRepo = async (url: string) => {
     if (busy) return;
     if (!GITHUB_URL.test(url.trim())) {
       setMessage({ kind: 'error', text: 'Paste a public repo link like https://github.com/owner/repo.' });
@@ -85,8 +84,18 @@ function GithubForm() {
       setBusy(false);
     }
   };
+  return { busy, message, importRepo };
+}
+
+function GithubForm() {
+  const [url, setUrl] = useState('');
+  const { busy, message, importRepo } = useGithubImport();
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void importRepo(url);
+  };
   return (
-    <form onSubmit={(event) => void submit(event)} className="mt-4 space-y-2" noValidate aria-busy={busy}>
+    <form onSubmit={submit} className="mt-4 space-y-2" noValidate aria-busy={busy}>
       <label htmlFor="github-url" className="sr-only">
         Public GitHub repo
       </label>
@@ -270,8 +279,8 @@ function StoryPreview() {
           <Icon name="done" className="h-4 w-4" />
         </span>
         <span className="text-[12px] leading-tight">
-          <span className="block font-semibold text-ink">Requirements</span>
-          <span className="text-muted">63% built</span>
+          <span className="block font-semibold text-ink">Place order</span>
+          <span className="text-muted">Works · tested</span>
         </span>
       </div>
       <div className="codedna-float-late absolute -right-10 top-[236px] hidden items-center gap-2.5 rounded-2xl border border-line bg-surface px-3.5 py-2.5 shadow-lift sm:flex">
@@ -283,22 +292,21 @@ function StoryPreview() {
           <span className="text-muted">Clicked twice?</span>
         </span>
       </div>
-      <div className="codedna-float absolute -top-4 right-10 hidden rounded-full bg-accent px-3 py-1 text-xs font-semibold text-on-accent shadow-lift sm:block">+10 XP</div>
     </div>
   );
 }
 
 const LOOP: { icon: IconName; title: string; text: string }[] = [
   { icon: 'play', title: 'Watch', text: 'Data travels from a button to the server, the database and back, one plain sentence per step.' },
-  { icon: 'lightbulb', title: 'Understand', text: 'Short cards explain each idea using lines from the real code.' },
-  { icon: 'star', title: 'Try', text: 'Predict, order the steps, spot the bug and fill the gap, all built from that code.' },
-  { icon: 'done', title: 'Recap', text: 'See what you learned, keep your streak and move on to the next part of the app.' },
+  { icon: 'branch', title: 'Follow', text: 'Each flow is a trip through its files: what data travels between them and where sign-in is checked.' },
+  { icon: 'check', title: 'Test', text: 'One button tests every flow in a real browser; each stop turns green or red.' },
+  { icon: 'done', title: 'Fix', text: 'A broken step names the file and line, in plain words, so you know where to look.' },
 ];
 
 const FEATURES: { icon: IconName; hue: string; title: string; text: string; wide?: boolean }[] = [
-  { icon: 'play', hue: '--hue-violet', title: 'Every feature becomes a lesson', text: 'CodeDNA traces each flow in the code — click, request, check, save, answer — and turns it into an animated story with the real lines beside it.', wide: true },
+  { icon: 'play', hue: '--hue-violet', title: 'Every flow, as a trip through files', text: 'CodeDNA traces each flow in the code — click, request, check, save, answer — and turns it into an animated story with the real lines beside it.', wide: true },
   { icon: 'branch', hue: '--hue-sky', title: 'A map of the whole app', text: 'Parts, pages and the main flows, so a newcomer sees how it is put together before reading a file.' },
-  { icon: 'check', hue: '--hue-emerald', title: 'Requirements coverage', text: 'Drop in an SRS or client brief and see how much is built, what is partly there and what is still missing.' },
+  { icon: 'check', hue: '--hue-emerald', title: 'Is anything broken?', text: 'Test my app walks every flow in a real browser and shows which step broke, with the line of code behind it.' },
   { icon: 'unknown', hue: '--hue-amber', title: 'Quality checks', text: 'Unhandled requests, unchecked sends and real edge cases from the code’s own conditions, as a checklist.' },
   { icon: 'lock', hue: '--hue-rose', title: 'Private by design', text: 'Code is only read, never run. No account, and your progress stays in your browser.' },
 ];
@@ -359,7 +367,7 @@ export function StartPage() {
               Finally understand <span className="text-accent">how your app works.</span>
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted sm:text-xl sm:leading-relaxed">
-              CodeDNA turns real code — including the app your AI built for you — into short animated stories, hands-on challenges and a clear picture of what’s built.
+              CodeDNA turns real code — including the app your AI built for you — into a clear picture of what each flow does, and whether it works.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
               <ButtonLink href="/r/snackshop" icon="play" size="lg" className="h-[52px] px-7 shadow-[0_10px_30px_-10px_rgb(var(--color-accent)/0.7)]">
@@ -383,7 +391,7 @@ export function StartPage() {
         {/* How it works */}
         <section id="how" aria-labelledby="how-heading" className="scroll-mt-20 border-y border-line/70 bg-surface/60 py-20 sm:py-24">
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <SectionHead id="how-heading" eyebrow="How it works" title="Four steps for every feature" text="Each lesson follows one real flow through the code, from the first click to what you see at the end." />
+            <SectionHead id="how-heading" eyebrow="How it works" title="Four steps for every feature" text="Every flow is read from the real code, from the first click to what you see at the end, then tested in a real browser." />
             <ol className="relative mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               <span aria-hidden="true" className="absolute left-[12%] right-[12%] top-7 hidden h-0.5 bg-gradient-to-r from-accent/10 via-accent/50 to-accent/10 lg:block" />
               {LOOP.map((item, index) => (

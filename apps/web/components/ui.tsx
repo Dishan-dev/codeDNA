@@ -7,7 +7,7 @@ export const focus = 'focus-visible:outline focus-visible:outline-2 focus-visibl
 
 export function Logo({ className }: { className?: string }) {
   return (
-    <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-gradient-to-br from-accent to-[#7c6cf6] text-white shadow-card', className)} aria-hidden="true">
+    <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-[10px] border border-white/10 bg-gradient-to-b from-surface-2 to-bg text-ink shadow-glow', className)} aria-hidden="true">
       <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
         <path d="M7 3c0 6 10 6 10 12s-10 3-10 6" />
         <path d="M17 3c0 6-10 6-10 12" opacity=".55" />
@@ -45,10 +45,10 @@ export function ButtonLink({
     <Link
       href={href}
       className={cn(
-        'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl text-[15px] font-medium transition-all',
+        'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full text-[15px] font-medium transition-all',
         size === 'lg' ? 'h-12 px-6' : 'px-4',
-        variant === 'primary' && 'bg-accent text-on-accent shadow-card hover:bg-accent/90 hover:shadow-lift',
-        variant === 'secondary' && 'border border-line bg-surface text-ink shadow-card hover:border-accent/50',
+        variant === 'primary' && 'bg-accent text-on-accent shadow-glow hover:bg-white',
+        variant === 'secondary' && 'codedna-sheen border border-line bg-surface-2 text-ink shadow-card hover:border-white/20 hover:bg-accent-soft',
         variant === 'quiet' && 'px-2 text-accent hover:underline',
         focus,
         className,
@@ -61,11 +61,11 @@ export function ButtonLink({
 }
 
 export function Card({ children, className, as: Tag = 'div' }: { children: ReactNode; className?: string; as?: 'div' | 'section' | 'article' | 'li' }) {
-  return <Tag className={cn('rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6', className)}>{children}</Tag>;
+  return <Tag className={cn('codedna-sheen rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6', className)}>{children}</Tag>;
 }
 
 export function Pill({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn('inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-[13px] font-medium text-ink', className)}>{children}</span>;
+  return <span className={cn('inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 text-[13px] font-medium text-ink shadow-card', className)}>{children}</span>;
 }
 
 export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {

@@ -1,6 +1,9 @@
 import { ANALYSIS_SCHEMA_VERSION, type RepoAnalysis, type RepositoryText } from '@codedna/shared';
 import { findNextRoutes } from './adapters/ui/next-app-router.js';
+import { attachGates } from './features/access.js';
+import { attachData } from './features/data.js';
 import { findDuplicates } from './features/duplicates.js';
+import { buildFileRoles } from './features/files.js';
 import { detectFeatures } from './features/index.js';
 import { detectFramework } from './framework.js';
 import { createResolution, matchesAlias } from './graph/host.js';
@@ -68,7 +71,8 @@ export function analyzeRepository(snapshot: unknown, options: AnalyzeOptions = {
     const isLocalModule = (specifier: string, from: string) => specifier.startsWith('.') || specifier.startsWith('/') || matchesAlias(specifier, resolution.optionsFor(from));
     const resolver = createResolver(program, { isLocalModule });
     const detected = detectFeatures({ program, resolver, routes: next.routes, imports: imports.edges }, { deadline, now });
-    features = detected.features;
+    // Data on each step, then the permission gates on the way (both read the code, never run it).
+    features = attachGates(attachData(detected.features, program.files), program.files, next.routes);
     partial ||= detected.partial;
     diagnostics.push(...detected.diagnostics);
   } else if (supported) {
@@ -81,6 +85,7 @@ export function analyzeRepository(snapshot: unknown, options: AnalyzeOptions = {
   if (partial) limitations.push('Some parts were too big to read — lessons cover the rest.');
 
   const files = parsed.map(summarize);
+  const fileRoles = buildFileRoles(features, files, program.files);
   const name = appName(checked.manifests, checked.documents);
   return {
     schemaVersion: ANALYSIS_SCHEMA_VERSION,
@@ -93,6 +98,7 @@ export function analyzeRepository(snapshot: unknown, options: AnalyzeOptions = {
     imports: imports.edges,
     routes: next.routes,
     features,
+    fileRoles,
     duplicates: supported ? findDuplicates(program.files) : [],
     diagnostics,
     partial,

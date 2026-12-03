@@ -30,11 +30,13 @@
     "**/*.ts",
     "**/*.tsx",
     ".next-dev/types/**/*.ts",
+    ".next-devmode/types/**/*.ts",
     ".next-e2e/types/**/*.ts",
+    ".next-perf-webpack/types/**/*.ts",
     ".next-verify/types/**/*.ts",
     ".next/types/**/*.ts",
     "next-env.d.ts",
-    ".next-devmode/types/**/*.ts"
+    ".next-perf-turbo/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

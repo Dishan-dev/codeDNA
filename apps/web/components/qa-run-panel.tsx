@@ -48,6 +48,16 @@ export function useRunSettings(): RunSettings {
   };
 }
 
+/** Why a Test button is greyed out, in a few words, or undefined when it can run. */
+export function whyNoRun(running: boolean, target: QaTarget): string | undefined {
+  if (running) return 'A test is already running.';
+  if ('problem' in target) return 'Fix the app’s address in “Test in a browser” first.';
+  return undefined;
+}
+
+/** GitHub’s machines can’t open an address that only exists on this computer. */
+export const GITHUB_CANT_REACH_LOCAL = 'GitHub’s machines can’t reach localhost on your computer. Put your deployed site’s address here (https://…), or test it from “On your computer”.';
+
 /** Asked before a full run: it sends test data to the app. A real modal, so focus stays in it. */
 export function ConfirmSend({ open, url, deployed, onCancel, onConfirm }: { open: boolean; url: string; deployed: boolean; onCancel: () => void; onConfirm: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -107,9 +117,11 @@ function ModeChoice({ settings }: { settings: RunSettings }) {
   );
 }
 
-function AddressField({ settings, hint }: { settings: RunSettings; hint?: ReactNode }) {
+function AddressField({ settings, hint, warning }: { settings: RunSettings; hint?: ReactNode; warning?: string }) {
   const id = useId();
   const problem = 'problem' in settings.target ? settings.target.problem : undefined;
+  // A warning is a valid address that won't work here (localhost for GitHub): amber, not red.
+  const note = problem ?? warning;
   return (
     <div>
       <label htmlFor={id} className={label}>
@@ -125,10 +137,10 @@ function AddressField({ settings, hint }: { settings: RunSettings; hint?: ReactN
         placeholder="http://localhost:3000 or https://my-app.vercel.app"
         aria-invalid={problem ? true : undefined}
         aria-describedby={`${id}-hint`}
-        className={cn('mt-2 h-11 w-full rounded-xl border bg-surface px-3 font-mono text-[14px] text-ink placeholder:text-muted/70', problem ? 'border-danger' : 'border-line', focus)}
+        className={cn('mt-2 h-11 w-full rounded-xl border bg-surface px-3 font-mono text-[14px] text-ink placeholder:text-muted/70', problem ? 'border-danger' : warning ? 'border-warning/70' : 'border-line', focus)}
       />
-      <p id={`${id}-hint`} className={cn('mt-1.5 text-[12.5px]', problem ? 'text-danger' : 'text-muted')}>
-        {problem ?? hint}
+      <p id={`${id}-hint`} className={cn('mt-1.5 text-[12.5px]', problem ? 'text-danger' : warning ? 'text-warning' : 'text-muted')}>
+        {note ?? hint}
       </p>
     </div>
   );
@@ -286,7 +298,10 @@ function GithubRunner({ repo, gh, settings, onRun, label: runLabel }: { repo: st
   }, []);
   const connectHref = () => `/api/github/auth/start?return=${encodeURIComponent(window.location.pathname)}`;
   const busy = gh.phase === 'starting' || gh.phase === 'queued' || gh.phase === 'running' || gh.phase === 'fetching';
-  const canRun = (gh.phase === 'ready' || gh.phase === 'done') && !('problem' in settings.target);
+  const local = 'kind' in settings.target && settings.target.kind === 'local';
+  const canRun = (gh.phase === 'ready' || gh.phase === 'done') && !('problem' in settings.target) && !local;
+  // When GitHub is ready, say why the button is still grey (the address); otherwise the phase says it.
+  const blocked = gh.phase === 'ready' || gh.phase === 'done' ? ('problem' in settings.target ? 'Fix the address above first.' : local ? 'Put your deployed site’s address above: GitHub can’t reach localhost.' : undefined) : undefined;
   const totals = gh.phase === 'done' && qa.report ? qaTotals(qa.report) : undefined;
   const status: Partial<Record<GithubQaState['phase'], string>> = {
     disconnected: 'Connect GitHub first (below).',
@@ -305,7 +320,7 @@ function GithubRunner({ repo, gh, settings, onRun, label: runLabel }: { repo: st
           <Icon name="play" className="h-4 w-4" /> {busy ? 'Testing on GitHub…' : runLabel}
         </button>
         <p className="min-w-0 flex-1 text-[13px] text-muted" role="status" aria-live="polite">
-          {status[gh.phase] ?? ''}
+          {blocked ?? status[gh.phase] ?? ''}
           {gh.runUrl ? (
             <>
               {' '}
@@ -388,7 +403,7 @@ function GithubRunner({ repo, gh, settings, onRun, label: runLabel }: { repo: st
 /** The command that tests this repo from a terminal, with the address filled in. */
 function commandFor(target: QaTarget, mode: QaMode, github?: string) {
   const url = 'url' in target ? target.url : 'https://my-app.vercel.app';
-  return `codedna qa path/to/app --url ${url} --only journeys,flows${mode === 'full' ? ' --interact' : ''}${github ? ` --github ${github}` : ''}`;
+  return `codedna test path/to/app --url ${url} --only journeys,flows${mode === 'full' ? ' --for-real' : ''}${github ? ` --github ${github}` : ''}`;
 }
 
 /**
@@ -485,7 +500,7 @@ export function QaRunPanel({ live, settings, onRun, runLabel = 'Test all flows',
         {tab === 'deployed' ? (
           <div className="space-y-4">
             <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
-              <AddressField settings={settings} hint="Your site, e.g. https://my-app.vercel.app." />
+              <AddressField settings={settings} hint="Your site, e.g. https://my-app.vercel.app." {...(github && 'kind' in settings.target && settings.target.kind === 'local' ? { warning: GITHUB_CANT_REACH_LOCAL } : {})} />
               <ModeChoice settings={settings} />
             </div>
             {settings.mode === 'full' ? <OwnerFile {...('origin' in settings.target ? { origin: settings.target.origin } : {})} /> : null}

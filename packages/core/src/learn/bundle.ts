@@ -29,6 +29,9 @@ export function buildRepoBundle(id: string, analysis: RepoAnalysis, source: Repo
     partial: analysis.partial,
     limitations: analysis.limitations,
     features: analysis.features,
+    ...(analysis.fileRoles ? { fileRoles: analysis.fileRoles } : {}),
+    files: analysis.files,
+    diagnostics: analysis.diagnostics.slice(0, 200),
     slugs: Object.fromEntries(analysis.features.map((feature) => [feature.id, featureSlug(feature.key)])),
     plan: buildLearningPlan(analysis),
   };

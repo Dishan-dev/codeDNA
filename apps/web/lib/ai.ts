@@ -1,0 +1,148 @@
+'use client';
+import { useCallback, useEffect, useState } from 'react';
+import type { AiAsk, ExplainAsk, ExplainResult, RepoBundle } from '@codedna/shared';
+
+/**
+ * The optional AI helper on the page. Off by default: the learner switches it on, and it only
+ * works when CodeDNA runs on their own computer with their own Anthropic key. The hosted site
+ * never sends code anywhere; there the helper only explains how to turn it on.
+ */
+export interface AiState {
+  /** The learner switched the helper on (kept in this browser). */
+  on: boolean;
+  setOn: (on: boolean) => void;
+  /** Where it stands: on this computer with a key, without a key, or on the hosted site. */
+  where: 'checking' | 'ready' | 'no-key' | 'hosted';
+  /** Why it isn't ready, from the CLI. */
+  reason?: string;
+  model?: string;
+  ask: (ask: AiAsk) => Promise<{ text: string } | { problem: string }>;
+  /**
+   * AI wording: file summaries and broken-report causes, reworded from engine facts. Its own
+   * switch (off by default); `provider` says where the facts go when it is on.
+   */
+  wording: { on: boolean; setOn: (on: boolean) => void; provider?: string; reason?: string };
+  /** Rewords one packet; undefined when wording is off or can't run here. */
+  explain: (ask: ExplainAsk) => Promise<ExplainResult | undefined>;
+}
+
+const WORDING_KEY = 'codedna:ai-wording';
+const wordingListeners = new Set<(on: boolean) => void>();
+/** Answers already fetched this visit, so opening a card again doesn't ask again. */
+const answers = new Map<string, Promise<ExplainResult | undefined>>();
+
+const ON_KEY = 'codedna:ai-on';
+const listeners = new Set<(on: boolean) => void>();
+
+function readOn(): boolean {
+  try {
+    return window.localStorage.getItem(ON_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function useAi(bundle: RepoBundle): AiState {
+  const [on, setOnState] = useState(false);
+  const [status, setStatus] = useState<{ where: AiState['where']; reason?: string; model?: string; wording?: { enabled: boolean; provider?: string; reason?: string } }>({ where: bundle.source === 'local' ? 'checking' : 'hosted' });
+  const [wordingOn, setWordingOn] = useState(false);
+  const [token, setToken] = useState<string>();
+
+  useEffect(() => {
+    setOnState(readOn());
+    try {
+      setWordingOn(window.localStorage.getItem(WORDING_KEY) === '1');
+    } catch {
+      // Off.
+    }
+    const listener = (value: boolean) => setOnState(value);
+    const wordingListener = (value: boolean) => setWordingOn(value);
+    listeners.add(listener);
+    wordingListeners.add(wordingListener);
+    return () => {
+      listeners.delete(listener);
+      wordingListeners.delete(wordingListener);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (bundle.source !== 'local') return setStatus({ where: 'hosted' });
+    let active = true;
+    const id = encodeURIComponent(bundle.id);
+    void (async () => {
+      const response = await fetch(`/api/local/ai/${id}`, { cache: 'no-store' }).catch(() => undefined);
+      if (!active) return;
+      if (!response?.ok) return setStatus({ where: 'no-key', reason: 'This version of CodeDNA has no AI helper. Update it and run “codedna” again.' });
+      const value = (await response.json().catch(() => ({}))) as { enabled?: boolean; reason?: string; model?: string; wording?: { enabled: boolean; provider?: string; reason?: string } };
+      const wording = value.wording ? { wording: value.wording } : {};
+      setStatus(value.enabled ? { where: 'ready', ...(value.model ? { model: value.model } : {}), ...wording } : { where: 'no-key', ...(value.reason ? { reason: value.reason } : {}), ...wording });
+      const session = await fetch(`/api/local/qa-session/${id}`, { cache: 'no-store' }).catch(() => undefined);
+      const body = session?.ok ? ((await session.json().catch(() => ({}))) as { token?: unknown }) : {};
+      if (active && typeof body.token === 'string') setToken(body.token);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [bundle.id, bundle.source]);
+
+  const setOn = useCallback((value: boolean) => {
+    try {
+      window.localStorage.setItem(ON_KEY, value ? '1' : '0');
+    } catch {
+      // Stays for this visit only.
+    }
+    listeners.forEach((listener) => listener(value));
+  }, []);
+
+  const ask = useCallback(
+    async (value: AiAsk) => {
+      if (status.where !== 'ready' || !token) return { problem: status.reason ?? 'The AI helper works when you run “codedna” on your computer with ANTHROPIC_API_KEY set.' };
+      const response = await fetch(`/api/local/ai/${encodeURIComponent(bundle.id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CodeDNA-Token': token },
+        body: JSON.stringify(value),
+      }).catch(() => undefined);
+      if (!response) return { problem: 'CodeDNA on your computer didn’t answer. Is it still running?' };
+      const body = (await response.json().catch(() => ({}))) as { text?: unknown; error?: unknown };
+      if (response.ok && typeof body.text === 'string') return { text: body.text };
+      return { problem: typeof body.error === 'string' ? body.error : 'The AI helper couldn’t answer.' };
+    },
+    [bundle.id, status.where, status.reason, token],
+  );
+
+  const setWording = useCallback((value: boolean) => {
+    try {
+      window.localStorage.setItem(WORDING_KEY, value ? '1' : '0');
+    } catch {
+      // Stays for this visit only.
+    }
+    wordingListeners.forEach((listener) => listener(value));
+  }, []);
+
+  const wordingReady = wordingOn && !!status.wording?.enabled && !!token;
+  const explain = useCallback(
+    (value: ExplainAsk): Promise<ExplainResult | undefined> => {
+      if (!wordingReady || !token) return Promise.resolve(undefined);
+      const key = `${bundle.id}:${JSON.stringify(value)}`;
+      let answer = answers.get(key);
+      if (!answer) {
+        answer = fetch(`/api/local/explain/${encodeURIComponent(bundle.id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CodeDNA-Token': token }, body: JSON.stringify(value) })
+          .then(async (response) => (response.ok ? ((await response.json()) as ExplainResult) : undefined))
+          .catch(() => undefined);
+        answers.set(key, answer);
+      }
+      return answer;
+    },
+    [bundle.id, token, wordingReady],
+  );
+
+  const { wording: wordingStatus, ...rest } = status;
+  return {
+    on,
+    setOn,
+    ...rest,
+    ask,
+    wording: { on: wordingOn, setOn: setWording, ...(wordingStatus?.provider ? { provider: wordingStatus.provider } : {}), ...(wordingStatus && !wordingStatus.enabled && wordingStatus.reason ? { reason: wordingStatus.reason } : {}) },
+    explain,
+  };
+}

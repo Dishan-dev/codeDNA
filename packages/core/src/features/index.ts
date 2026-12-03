@@ -8,6 +8,7 @@ import { code, EVENT_ATTRIBUTES, hash, humanize, short, triggerCaption } from '.
 import { nameFeatures } from './naming.js';
 import { pagesByFile } from './pages.js';
 import { isServerAction, TraceBuilder, type RouteHandler, type TraceContext, type TraceEnvironment } from './trace.js';
+import { uniqueRules } from './rules.js';
 
 export interface FeatureOptions {
   maxFeatures?: number;
@@ -362,6 +363,7 @@ export function detectFeatures(
       steps: trace.steps,
       branches: trace.branches,
       effects: trace.effects,
+      ...(trace.rules.length ? { rules: uniqueRules(trace.rules) } : {}),
       difficulty: difficultyOf(trace.steps, trace.branches.length),
       partial: trace.truncated,
     };

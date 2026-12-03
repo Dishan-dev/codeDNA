@@ -2,6 +2,7 @@ import type { Browser } from 'playwright-core';
 import type { Feature, QaCheck, QaStatus, QaSuite } from '@codedna/shared';
 import { worstStatus } from '@codedna/shared';
 import { launchBrowser, openSession, pause, watchPage } from './browser.js';
+import { readManifestPages } from './inputs.js';
 import type { QaContext, QaRunner } from './types.js';
 
 export { isLocalUrl } from './browser.js';
@@ -18,6 +19,16 @@ export function walkTargets(features: readonly Feature[]): string[] {
 }
 
 const MAX_PAGES = 60;
+
+/**
+ * The pages to open: every traced page, plus pages Next.js's own manifests list that the trace
+ * missed (only for an app on this computer, whose .next folder is the one running).
+ */
+export async function walkPages(context: Pick<QaContext, 'bundle' | 'root' | 'target'>): Promise<{ path: string; traced: boolean }[]> {
+  const traced = walkTargets(context.bundle.features);
+  const extra = context.target === 'deployed' ? [] : (await readManifestPages(context.root)).filter((path) => !traced.includes(path));
+  return [...traced.map((path) => ({ path, traced: true })), ...extra.map((path) => ({ path, traced: false }))].slice(0, MAX_PAGES);
+}
 
 async function checkPage(browser: Browser, context: QaContext, path: string): Promise<QaCheck> {
   // Opening a page never needs to send anything, so the walk always looks only.
@@ -51,12 +62,13 @@ export const walkRunner: QaRunner = {
   title: 'Pages',
   unavailable: async (context) => {
     if (!context.appUrl) return 'Give your running app’s address with --url, for example --url http://localhost:3000.';
-    if (!walkTargets(context.bundle.features).length) return 'CodeDNA found no pages it can open by itself.';
+    if (!(await walkPages(context)).length) return 'CodeDNA found no pages it can open by itself.';
     return undefined;
   },
   plan: async (context) => {
-    const pages = walkTargets(context.bundle.features).slice(0, MAX_PAGES);
-    return [{ text: `Open ${pages.length} page${pages.length === 1 ? '' : 's'} of ${context.appUrl} in a hidden browser and look for errors, sending nothing (${pages.slice(0, 4).join(', ')}${pages.length > 4 ? '…' : ''})`, runsProjectCode: false }];
+    const pages = await walkPages(context);
+    const extra = pages.filter((page) => !page.traced).length;
+    return [{ text: `Open ${pages.length} page${pages.length === 1 ? '' : 's'} of ${context.appUrl} in a hidden browser and look for errors, sending nothing (${pages.slice(0, 4).map((page) => page.path).join(', ')}${pages.length > 4 ? '…' : ''})${extra ? `, ${extra} of them listed by Next.js but not traced` : ''}`, runsProjectCode: false }];
   },
   run: async (context): Promise<QaSuite> => {
     const startedAt = new Date();
@@ -64,13 +76,14 @@ export const walkRunner: QaRunner = {
     const checks: QaCheck[] = [];
     const deadline = Date.now() + context.timeoutMs;
     try {
-      for (const path of walkTargets(context.bundle.features).slice(0, MAX_PAGES)) {
+      for (const { path, traced } of await walkPages(context)) {
         if (Date.now() > deadline) {
           checks.push({ id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'skipped', page: path, detail: 'Skipped: ran out of time.' });
           continue;
         }
-        context.log(`  Opening ${path}…`);
-        checks.push(await checkPage(browser, context, path));
+        context.log(`  Opening ${path}${traced ? '' : ' (from the Next.js manifest)'}…`);
+        const check = await checkPage(browser, context, path);
+        checks.push(traced ? check : { ...check, title: `${check.title} (not traced)` });
         await pause(context);
       }
     } finally {

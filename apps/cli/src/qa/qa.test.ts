@@ -8,7 +8,7 @@ import { JOURNEYS_FILE, buildJourneys, isDestructiveFlow, qaPlanFor, qaTriggerOf
 import { main, type Io } from '../main.js';
 import type { LocalServer } from '../server.js';
 import { checkOwnership } from './browser.js';
-import { valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
+import { boundaryValueFor, valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
 import { formatMarkdown, mergeFlowReport, newRunId } from './index.js';
 import { createProjectStore } from './live.js';
 import { parseTestOutput } from './tests-runner.js';
@@ -25,6 +25,12 @@ function project(testScript?: string) {
   return dir;
 }
 
+
+/** No app is running on localhost in tests, whatever runs on this machine. */
+const offline = (async () => {
+  throw new TypeError('fetch failed');
+}) as unknown as typeof fetch;
+
 async function run(argv: string[], confirm: boolean, extra: Partial<Io> = {}) {
   const out: string[] = [];
   const err: string[] = [];
@@ -39,6 +45,7 @@ async function run(argv: string[], confirm: boolean, extra: Partial<Io> = {}) {
       return confirm;
     },
     env: {},
+    fetch: offline,
     ...extra,
   });
   return { code, out: out.join('\n'), err: err.join('\n'), asked };
@@ -88,7 +95,7 @@ describe('QA safety and planning', () => {
       }),
     );
     expect(plan.shape).toBe('form');
-    expect(plan.cases.map((item) => item.kind)).toEqual(['reach', 'happy-path', 'empty', 'wrong-format', 'too-long', 'emoji-unicode', 'double-submit']);
+    expect(plan.cases.map((item) => item.kind)).toEqual(['reach', 'happy-path', 'empty', 'wrong-format', 'boundary', 'too-long', 'emoji-unicode', 'double-submit', 'duplicate']);
     expect(plan.expectations).toMatchObject({ sendsData: true, destinations: ['/orders/*'] });
     expect(plan.cases.find((item) => item.kind === 'empty')?.expected).toContain('“!parsed.success”');
     expect(qaPlanFor(feature('Show order', 'You click “Show”', { page: '/orders/[id]' })).unavailable).toContain('needs a value');
@@ -107,6 +114,19 @@ describe('QA safety and planning', () => {
     expect(valueFor(field({ label: 'Full name' }), 'wrong-format', 1)).toBe('QA Tester');
     expect(wrongFormatOf(field({ label: 'Coupon' }))).toBeUndefined();
     expect(valueFor(field({}), 'empty', 1)).toBe('');
+  });
+
+  it('steps just past the code’s own limits, and the field’s when the code sets none', () => {
+    const field = (name: string, extra: Partial<FormField> = {}): FormField => ({ index: 0, tag: 'input', type: 'text', name, label: '', required: false, ...extra });
+    const code = { path: 'lib/validation.ts', startLine: 3, endLine: 3, highlightLine: 3 };
+    const rules = [
+      { field: 'password', kind: 'min-length' as const, value: 8, source: 'password: z.string().min(8)', code },
+      { field: 'quantity', kind: 'min' as const, value: 1, source: 'quantity: z.number().min(1)', code },
+    ];
+    expect(boundaryValueFor(field('password'), rules)).toEqual({ value: 'xxxxxxx', because: 'the code says “password” needs at least 8 characters' });
+    expect(boundaryValueFor(field('quantity', { type: 'number' }), rules)?.value).toBe('0');
+    expect(boundaryValueFor(field('age', { max: '120' }), rules)).toEqual({ value: '121', because: '“age” has a maximum of 120' });
+    expect(boundaryValueFor(field('coupon'), rules)).toBeUndefined();
   });
 
   it('names runs so they sort by time', () => {
@@ -185,6 +205,7 @@ describe('codedna qa', () => {
         ['walk', 'skipped'],
         ['journeys', 'skipped'],
         ['flows', 'skipped'],
+        ['explore', 'skipped'],
       ]);
       expect(report.suites[0]!.checks[0]).toMatchObject({ status: 'failed', detail: '4 passed, 1 failed.' });
     } finally {
@@ -203,9 +224,19 @@ describe('codedna qa', () => {
     }
   }, 60_000);
 
-  it('refuses plain-http internet addresses, --interact without an address, and unagreed deployed sites', async () => {
+  it('refuses plain-http internet addresses, --for-real with no app running, and unagreed deployed sites', async () => {
     expect((await run(['qa', fixture, '--url', 'http://example.com'], true)).err).toContain('must use https');
-    expect((await run(['qa', fixture, '--interact'], true)).err).toContain('needs your app’s address');
+    expect((await run(['test', fixture, '--for-real'], true)).err).toContain('“--for-real” needs your app running');
+    // A full run on an address CodeDNA found by itself always asks first, even with --yes.
+    const found = (async (url: string) => {
+      if (url !== 'http://localhost:3000') throw new TypeError('fetch failed');
+      return new Response('ok');
+    }) as unknown as typeof fetch;
+    const careful = await run(['test', fixture, '--for-real', '--yes', '--only', 'flows'], false, { fetch: found });
+    expect(careful.asked).toEqual(['This fills in forms and presses buttons on http://localhost:3000 with test data. Go ahead?']);
+    expect(careful.out).toContain('Nothing ran.');
+    // The old flag still works the same.
+    expect((await run(['qa', fixture, '--interact'], true)).err).toContain('“--for-real” needs your app running');
     const notFound = (async () => ({ ok: false, status: 404, url: 'https://shop.example/.well-known/codedna.txt', text: async () => '' })) as unknown as typeof fetch;
     const denied = await run(['qa', fixture, '--url', 'https://shop.example', '--interact', '--only', 'flows'], true, { fetch: notFound });
     expect(denied.code).toBe(1);
@@ -218,7 +249,8 @@ describe('codedna qa', () => {
     expect((await run(['qa', fixture, '--only', 'walk,nope'], true)).err).toContain('a list like walk,flows');
     expect((await run(['qa', fixture, '--header', 'cookie: a=1'], true)).err).toContain('takes one header');
     expect((await run(['qa', fixture, '--github', 'not a repo'], true)).err).toContain('owner/name');
-    expect((await run(['analyze', fixture, '--header', 'x: y'], true)).err).toContain('go with “codedna qa”');
+    expect((await run(['analyze', fixture, '--header', 'x: y'], true)).err).toContain('go with “codedna test”');
+    expect((await run(['test', fixture, '--no-test'], true)).err).toContain('“--no-test” goes with plain “codedna”');
   });
 });
 
@@ -317,6 +349,16 @@ describe('running flows on a real browser', () => {
 
       // No field here has a format, so that case doesn't apply.
       expect(check('Place order — Wrong formats').status).toBe('skipped');
+      // The code's rules are on quantity, which this form doesn't have: no limit to step past.
+      expect(check('Place order — Just past the limits').status).toBe('skipped');
+      // Bug 3: the code checks sign-in, but the stand-in app took the order signed out.
+      const signedOut = check('Place order — Not signed in');
+      expect(signedOut.status).toBe('failed');
+      expect(signedOut.detail).toContain('without signing in');
+      // The same details twice are both accepted with no message: worth a look.
+      const twice = check('Place order — Same details again');
+      expect(twice.status).toBe('warning');
+      expect(twice.steps?.[2]).toMatchObject({ kind: 'press', label: 'Send the details a first time', status: 'passed' });
       // Emoji are handled; a click that calls the API passes; the link opens its page.
       expect(check('Place order — Emoji and other alphabets').status).toBe('passed');
       expect(check('Apply coupon — Clicking it works').status).toBe('passed');

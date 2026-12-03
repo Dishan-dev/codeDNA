@@ -72,6 +72,42 @@ export interface SentRequest {
   method: string;
   url: string;
   status?: number;
+  /** The field names the request carried (never their values). */
+  fields?: string[];
+}
+
+const MAX_FIELDS = 30;
+
+/**
+ * The field names in a request body: JSON keys, form fields (urlencoded or multipart), and the
+ * fields of a Next.js server action (multipart names like `1_email`; `$ACTION…` parts skipped).
+ * Only names are kept, never values.
+ */
+export function fieldNamesOf(body: string | null | undefined, contentType = ''): string[] {
+  if (!body) return [];
+  const names = new Set<string>();
+  const add = (name: string) => {
+    const clean = name.replace(/^\d+_/, '').trim();
+    if (clean && !clean.startsWith('$ACTION') && clean.length <= 60 && names.size < MAX_FIELDS) names.add(clean);
+  };
+  if (/multipart\/form-data/i.test(contentType) || /^--/.test(body)) {
+    for (const match of body.matchAll(/name="([^"]+)"/g)) add(match[1]!);
+    return [...names];
+  }
+  const text = body.trim();
+  if (/json/i.test(contentType) || text.startsWith('{') || text.startsWith('[')) {
+    try {
+      const value = JSON.parse(text) as unknown;
+      // A server action sends its arguments as an array; the first object in it holds the fields.
+      const object = Array.isArray(value) ? value.find((item) => item && typeof item === 'object' && !Array.isArray(item)) : value;
+      if (object && typeof object === 'object') for (const key of Object.keys(object as object)) add(key);
+      return [...names];
+    } catch {
+      return [];
+    }
+  }
+  if (/x-www-form-urlencoded/i.test(contentType) || /^[\w%.-]+=/.test(text)) for (const key of new URLSearchParams(text).keys()) add(key);
+  return [...names];
 }
 
 /** Problems a page shows while it runs, and the requests it sends. */
@@ -95,7 +131,9 @@ export function watchPage(page: Page) {
     if (!/abort|blocked_by_client/i.test(reason) && !noise(request.url())) seen.failedRequests.push(`${request.method()} ${request.url()} — ${reason}`.slice(0, 300));
   });
   page.on('request', (request) => {
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) seen.sent.push({ method: request.method(), url: request.url() });
+    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return;
+    const fields = fieldNamesOf(request.postData(), request.headers()['content-type'] ?? '');
+    seen.sent.push({ method: request.method(), url: request.url(), ...(fields.length ? { fields } : {}) });
   });
   return seen;
 }
