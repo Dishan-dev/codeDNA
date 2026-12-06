@@ -465,6 +465,14 @@ function TestsOnMap() {
   );
 }
 
+/** Why one flow can't be tested from here right now, said next to its (disabled) button. */
+function runBlocked(live: { available: boolean; running: boolean }, target: Parameters<typeof whyNoRun>[1], source: string | undefined): string | undefined {
+  if (live.available) return whyNoRun(live.running, target);
+  return source === 'github'
+    ? 'Testing one flow runs on your computer: open this project with “codedna”. Here, “Test all flows” above runs every flow on GitHub.'
+    : 'Testing runs on your computer: open this project with “codedna” to test it here.';
+}
+
 export function QaFlowsPage() {
   const { bundle, qa } = useRepo();
   const live = useLiveQa(bundle, qa.refresh);
@@ -825,12 +833,11 @@ export function QaFlowsPage() {
                         />
                         {STATE[view.state].label}
                       </span>
-                      {live.available && !view.plan.unavailable ? (
+                      {!view.plan.unavailable ? (
                         <button
                           type="button"
-                          disabled={
-                            live.running || 'problem' in settings.target
-                          }
+                          disabled={!live.available || live.running || 'problem' in settings.target}
+                          aria-describedby={runBlocked(live, settings.target, bundle.source) ? 'qa-flow-why' : undefined}
                           onClick={() =>
                             requestRun({
                               kind: 'flows',
@@ -838,7 +845,7 @@ export function QaFlowsPage() {
                             })
                           }
                           className={cn(
-                            'inline-flex h-9 items-center gap-1.5 rounded-xl bg-accent px-3.5 text-[13px] font-medium text-on-accent shadow-card hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-50',
+                            'inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-on-accent hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50',
                             focus,
                           )}
                         >
@@ -848,9 +855,9 @@ export function QaFlowsPage() {
                             : 'Look at this flow'}
                         </button>
                       ) : null}
-                      {live.available && !view.plan.unavailable && whyNoRun(live.running, settings.target) ? (
-                        <span className="basis-full text-right text-[12.5px] text-muted">
-                          {whyNoRun(live.running, settings.target)}
+                      {!view.plan.unavailable && runBlocked(live, settings.target, bundle.source) ? (
+                        <span id="qa-flow-why" className="basis-full text-right text-[12.5px] text-muted">
+                          {runBlocked(live, settings.target, bundle.source)}
                         </span>
                       ) : null}
                     </div>

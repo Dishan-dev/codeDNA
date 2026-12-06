@@ -269,7 +269,7 @@ export function FlowTrip({ slug }: { slug: string }) {
             </ButtonLink>
           ) : null}
           <ButtonLink href={`${base}/qa`} icon="check">
-            Test this flow
+            Go to its tests
           </ButtonLink>
         </div>
       </header>
