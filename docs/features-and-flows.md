@@ -144,6 +144,16 @@ flowchart LR
 
 **Progress** (XP, daily streak, mastery and "Updated" lessons after the code changes) is stored in this browser only (IndexedDB), with no telemetry.
 
+#### Flow explorer — `/r/<repo>/flow/<flow>`
+Each flow from Home opens as a map you can move around, built only from the traced steps:
+- **Three lanes**, Screen, Server and Database, each with its own node shape. One node per file the flow passes through, and one per permission check, left to right in the order the code runs.
+- **Arrows** join only steps that follow each other in the traced code; nothing is added to tidy the picture. Where the code shows the data names on an arrow (`productId`, `quantity`), they sit on it and move along it once as you walk across. Names the last test really sent are shown beside them, in green.
+- **Gates** are amber with their exit (`No → /login`). The database's own rules, and steps decided while the app runs, are dashed and marked unknown. A dashed end shows where a size or time limit stopped CodeDNA.
+- **Branches**: where the code can go another way (`if (!token)`), the node says so and the map can follow that way through the code's own steps, then come back (**Back to the usual way**).
+- **Overview** shows each stop and the data on the arrows; **Details** adds file paths, check conditions and step counts. The **inspector** beside the map shows the picked stop's plain-language explanation, its steps, the step's file and line, its code, what it receives and passes on, test results, and **Developer details** (stage, how CodeDNA knows, ids, raw data).
+- **Moving around**: drag to pan, Ctrl + scroll or the + / − buttons to zoom, **Fit** for the whole flow, ← → (Home / End) to walk from stop to stop. With reduced motion, nothing slides or travels.
+- **List** shows the same trip as an ordered list (the default on phones); the choice is remembered.
+
 #### Map — `/r/<repo>/map`
 The **App map**: the app's sections and areas, each with its pages and features, so a newcomer sees the shape of the whole repo at once.
 
