@@ -112,7 +112,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: codedna-qa
-          path: app/.codedna
+          # Only the report and its screenshots: never the rest of .codedna (a saved test account lives there).
+          path: |
+            app/.codedna/qa-report.json
+            app/.codedna/qa/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14
