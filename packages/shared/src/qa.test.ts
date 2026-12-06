@@ -58,5 +58,8 @@ describe('QA targets', () => {
     expect(ownerFileAllows('# hello\n  CodeDNA: allow-testing  \n')).toBe(true);
     expect(ownerFileAllows('codedna: allow-testing-please')).toBe(false);
     expect(qaWorkflowYaml()).toContain('repository: Dishan-dev/codeDNA');
+    // The artifact holds the report and screenshots only, never the rest of .codedna (a saved test account).
+    expect(qaWorkflowYaml()).toContain('app/.codedna/qa-report.json');
+    expect(qaWorkflowYaml()).not.toMatch(/path: app\/.codedna\s*$/m);
   });
 });
