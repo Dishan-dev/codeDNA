@@ -22,7 +22,7 @@ test('a possible problem leads from Home to the flow, explained in plain words w
   await expect(findings.getByText('app/actions/favorites.ts:6').first()).toBeVisible();
   // "Show the code" picks the step it points at.
   await findings.getByRole('button', { name: 'Show the code' }).first().click();
-  await expect(page.getByRole('complementary', { name: 'The code' })).toContainText('app/actions/favorites.ts');
+  await expect(page.getByRole('complementary', { name: 'Inspector' })).toContainText('app/actions/favorites.ts');
   // The key says how to read the trip.
   await expect(page.getByRole('list', { name: 'How to read this trip' })).toContainText('Unknown: decided while the app runs');
   await noSeriousAxe(page);

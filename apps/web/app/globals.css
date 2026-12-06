@@ -335,3 +335,24 @@ body {
 * {
   scrollbar-color: rgb(var(--color-line)) transparent;
 }
+
+/* The flow map: data names travel once along the arrow the walk just crossed (off with reduced motion). */
+@keyframes codedna-travel {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  12%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+.codedna-travel {
+  offset-rotate: 0deg;
+  offset-anchor: center;
+  animation: codedna-travel 1s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
