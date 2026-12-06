@@ -49,31 +49,51 @@ async function* readEvents(response: Response): AsyncGenerator<ImportEvent> {
   }
 }
 
+/** The steps of an import, in order, as the learner sees them. */
+export const IMPORT_STEPS = [
+  { id: 'connecting', label: 'Connect to GitHub' },
+  { id: 'downloading', label: 'Download the code (read, never run)' },
+  { id: 'analysing', label: 'Find the flows and build lessons' },
+  { id: 'opening', label: 'Open the app' },
+] as const;
+export type ImportStage = (typeof IMPORT_STEPS)[number]['id'];
+
 /** Imports a public GitHub repo and opens its lessons, with progress messages on the way. */
 export function useGithubImport() {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ kind: 'error' | 'progress'; text: string } | undefined>();
+  /** Where the import is, or where it stopped when `message` is an error. */
+  const [stage, setStage] = useState<ImportStage | undefined>();
   const importRepo = async (url: string) => {
     if (busy) return;
     if (!GITHUB_URL.test(url.trim())) {
+      setStage(undefined);
       setMessage({ kind: 'error', text: 'Paste a public repo link like https://github.com/owner/repo.' });
       return;
     }
     setBusy(true);
+    setStage('connecting');
     setMessage({ kind: 'progress', text: 'Connecting to GitHub…' });
     try {
-      const response = await fetch('/api/github/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim() }) });
+      const response = await fetch('/api/github/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: url.trim() }) }).catch(() => {
+        throw new Error('CodeDNA couldn’t be reached. Check your internet connection, then try again.');
+      });
       if (!response.ok || !response.body) {
         const body = (await response.json().catch(() => undefined)) as { error?: { message?: string } } | undefined;
-        throw new Error(body?.error?.message ?? 'Something went wrong while importing this repo.');
+        throw new Error(body?.error?.message ?? `Something went wrong while importing this repo (${response.status}). Try again in a moment.`);
       }
       for await (const update of readEvents(response)) {
-        if (update.stage === 'downloading') setMessage({ kind: 'progress', text: `Downloading ${update.repo}… (the code is only read, never run)` });
-        else if (update.stage === 'analysing') setMessage({ kind: 'progress', text: `Reading ${update.files} files… Finding features… Building lessons…` });
-        else if (update.stage === 'error') throw new Error(update.message);
+        if (update.stage === 'downloading') {
+          setStage('downloading');
+          setMessage({ kind: 'progress', text: `Downloading ${update.repo}…` });
+        } else if (update.stage === 'analysing') {
+          setStage('analysing');
+          setMessage({ kind: 'progress', text: `Reading ${update.files} files…` });
+        } else if (update.stage === 'error') throw new Error(update.message);
         else {
-          setMessage({ kind: 'progress', text: 'Ready! Opening your lessons…' });
+          setStage('opening');
+          setMessage({ kind: 'progress', text: update.cached ? 'Imported a few minutes ago: opening it…' : 'Ready! Opening your lessons…' });
           router.push(`/r/${update.id}`);
           return;
         }
@@ -84,12 +104,43 @@ export function useGithubImport() {
       setBusy(false);
     }
   };
-  return { busy, message, importRepo };
+  return { busy, message, stage, importRepo };
+}
+
+/** The import's steps as a short checklist: done, now, still to come, or where it stopped. */
+export function ImportProgress({ stage, failed }: { stage: ImportStage; failed: boolean }) {
+  const at = IMPORT_STEPS.findIndex((step) => step.id === stage);
+  return (
+    <ol className="space-y-1 text-[13px]" aria-label="Import progress">
+      {IMPORT_STEPS.map((step, index) => {
+        const state = index < at ? 'done' : index > at ? 'todo' : failed ? 'failed' : 'now';
+        return (
+          <li key={step.id} className={cn('flex items-center gap-2', state === 'todo' ? 'text-muted/70' : state === 'failed' ? 'text-danger' : state === 'now' ? 'text-ink' : 'text-muted')} aria-current={state === 'now' ? 'step' : undefined}>
+            <span className="grid h-4 w-4 shrink-0 place-items-center" aria-hidden="true">
+              {state === 'done' ? (
+                <Icon name="done" className="h-4 w-4 text-success" />
+              ) : state === 'now' ? (
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-accent-soft border-t-accent motion-reduce:animate-none" />
+              ) : state === 'failed' ? (
+                <span className="text-[13px] font-bold leading-none">×</span>
+              ) : (
+                <span className="h-1.5 w-1.5 rounded-full bg-line" />
+              )}
+            </span>
+            <span>
+              {step.label}
+              <span className="sr-only">{state === 'done' ? ' (done)' : state === 'now' ? ' (in progress)' : state === 'failed' ? ' (stopped here)' : ''}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
 }
 
 function GithubForm() {
   const [url, setUrl] = useState('');
-  const { busy, message, importRepo } = useGithubImport();
+  const { busy, message, stage, importRepo } = useGithubImport();
   const submit = (event: FormEvent) => {
     event.preventDefault();
     void importRepo(url);
@@ -119,6 +170,7 @@ function GithubForm() {
         {busy ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-accent-soft border-t-accent" aria-hidden="true" /> : null}
         {busy ? 'Importing…' : 'Learn this repo'}
       </button>
+      {stage ? <ImportProgress stage={stage} failed={message?.kind === 'error'} /> : null}
       {message ? (
         <p id="github-message" role={message.kind === 'error' ? 'alert' : 'status'} className={`text-sm ${message.kind === 'error' ? 'text-danger' : 'text-muted'}`}>
           {message.text}

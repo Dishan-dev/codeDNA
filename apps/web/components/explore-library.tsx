@@ -2,7 +2,7 @@
 import { CONCEPT_TINT, Icon } from '@codedna/learn-ui';
 import { LEVEL_LABEL, LIBRARY, type LibraryRepo } from '@/lib/library';
 import { cn } from '@/lib/utils';
-import { useGithubImport } from './start-page';
+import { ImportProgress, useGithubImport } from './start-page';
 import { Difficulty, focus } from './ui';
 
 const NAMES: Record<string, string> = {
@@ -21,7 +21,7 @@ const NAMES: Record<string, string> = {
 };
 
 function LibraryCard({ item }: { item: LibraryRepo }) {
-  const { busy, message, importRepo } = useGithubImport();
+  const { busy, message, stage, importRepo } = useGithubImport();
   const url = `https://github.com/${item.owner}/${item.repo}`;
   return (
     <li className="flex flex-col rounded-2xl border border-line bg-surface p-5 shadow-card">
@@ -63,6 +63,11 @@ function LibraryCard({ item }: { item: LibraryRepo }) {
           {busy ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-on-accent/40 border-t-on-accent" aria-hidden="true" /> : <Icon name="book" className="h-4 w-4" />}
           {busy ? 'Importing…' : 'Learn this repo'}
         </button>
+        {stage ? (
+          <div className="mt-3">
+            <ImportProgress stage={stage} failed={message?.kind === 'error'} />
+          </div>
+        ) : null}
         {message ? (
           <p role={message.kind === 'error' ? 'alert' : 'status'} className={cn('mt-2 text-[13px]', message.kind === 'error' ? 'text-danger' : 'text-muted')}>
             {message.text}

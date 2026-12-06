@@ -2,7 +2,9 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Icon } from '@codedna/learn-ui';
+import { qaTotals, qaVerdict } from '@codedna/shared';
 import { brokenReports, fixPrompt, type BrokenReport } from '@/lib/broken';
+import { scanQuality } from '@/lib/quality';
 import { cn } from '@/lib/utils';
 import { AiWording } from './ai-wording';
 import { Glossed } from './glossary';
@@ -132,6 +134,15 @@ export function BrokenCard({ item, onShow, showFlow }: { item: BrokenReport; onS
 export function BrokenPage() {
   const { bundle, base, qa } = useRepo();
   const reports = useMemo(() => brokenReports(qa.report, bundle.features), [qa.report, bundle.features]);
+  const findings = useMemo(() => scanQuality(bundle).findings.length, [bundle]);
+  // A run where every check was skipped tested nothing: never call it a clean result.
+  const verdict = qa.report ? qaVerdict(qaTotals(qa.report)) : undefined;
+  const empty =
+    verdict === 'nothing-ran'
+      ? { title: 'Nothing was actually checked', text: 'Every check in the last test was skipped, so it says nothing about whether the app works. The reasons are on the Testing page.' }
+      : verdict
+        ? { title: 'Nothing broke in the last test', text: 'Every flow the tester reached worked.' }
+        : { title: 'Not tested yet', text: 'Run a test, and any step that breaks shows up here with the file and line to look at.' };
   return (
     <>
       <ButtonLink href={base} variant="quiet" icon="back" className="-ml-2 text-sm text-muted">
@@ -148,8 +159,18 @@ export function BrokenPage() {
         </div>
       ) : (
         <Card className="mt-8 max-w-2xl">
-          <h2 className="text-lg font-semibold text-ink">{qa.report ? 'Nothing broke in the last test' : 'Not tested yet'}</h2>
-          <p className="mt-1 text-[15px] leading-relaxed text-muted">{qa.report ? 'Every flow the tester reached worked.' : 'Test your app from Home, and anything that breaks shows up here.'}</p>
+          <h2 className="text-lg font-semibold text-ink">{empty.title}</h2>
+          <p className="mt-1 text-[15px] leading-relaxed text-muted">{empty.text}</p>
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            <ButtonLink href={`${base}/qa`} icon="check">
+              {verdict && verdict !== 'nothing-ran' ? 'Test again' : 'Test your app'}
+            </ButtonLink>
+            {findings ? (
+              <ButtonLink href={`${base}/quality`} variant="secondary">
+                {`See ${findings} thing${findings === 1 ? '' : 's'} to check in the code`}
+              </ButtonLink>
+            ) : null}
+          </div>
         </Card>
       )}
     </>

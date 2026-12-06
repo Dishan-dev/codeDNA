@@ -26,6 +26,18 @@ export function Brand({ compact }: { compact?: boolean }) {
   );
 }
 
+/** The look of a button, for a real <button> that should match ButtonLink. */
+export function buttonClass(variant: 'primary' | 'secondary' | 'quiet' = 'primary', size: 'md' | 'lg' = 'md'): string {
+  return cn(
+    'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full text-[15px] font-medium transition-all',
+    size === 'lg' ? 'h-12 px-6' : 'px-4',
+    variant === 'primary' && 'bg-accent text-on-accent shadow-glow hover:bg-white',
+    variant === 'secondary' && 'codedna-sheen border border-line bg-surface-2 text-ink shadow-card hover:border-white/20 hover:bg-accent-soft',
+    variant === 'quiet' && 'px-2 text-accent hover:underline',
+    focus,
+  );
+}
+
 export function ButtonLink({
   href,
   children,
@@ -44,15 +56,7 @@ export function ButtonLink({
   return (
     <Link
       href={href}
-      className={cn(
-        'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full text-[15px] font-medium transition-all',
-        size === 'lg' ? 'h-12 px-6' : 'px-4',
-        variant === 'primary' && 'bg-accent text-on-accent shadow-glow hover:bg-white',
-        variant === 'secondary' && 'codedna-sheen border border-line bg-surface-2 text-ink shadow-card hover:border-white/20 hover:bg-accent-soft',
-        variant === 'quiet' && 'px-2 text-accent hover:underline',
-        focus,
-        className,
-      )}
+      className={cn(buttonClass(variant, size), className)}
     >
       {icon ? <Icon name={icon} className="h-4 w-4" /> : null}
       {children}

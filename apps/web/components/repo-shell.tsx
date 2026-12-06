@@ -11,7 +11,7 @@ import { flowCounts, flowViews } from '@/lib/qa-flows';
 import type { QaReportState } from '@/lib/qa-results';
 import { cn } from '@/lib/utils';
 import { ConceptDrawer } from './concept-drawer';
-import { Brand, ButtonLink, Logo, PageMessage, focus } from './ui';
+import { Brand, ButtonLink, Logo, PageMessage, buttonClass, focus } from './ui';
 
 interface RepoContextValue {
   bundle: RepoBundle;
@@ -308,8 +308,16 @@ export function RepoShell({ repo, children }: { repo: string; children: ReactNod
     );
   if (state.status === 'error')
     return (
-      <PageMessage title="Something went wrong">
+      <PageMessage title="This app couldn’t be opened">
         <p>{state.message}</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <button type="button" onClick={() => window.location.reload()} className={buttonClass()}>
+            Try again
+          </button>
+          <ButtonLink href="/projects" variant="secondary">
+            Your projects
+          </ButtonLink>
+        </div>
       </PageMessage>
     );
   return <ShellWithBundle bundle={state.value}>{children}</ShellWithBundle>;
