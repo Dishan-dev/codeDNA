@@ -22,7 +22,17 @@ pnpm --filter @codedna/web start
 
 ## Your own app
 
-Build once, then point CodeDNA at your project folder:
+With Node.js 20.19+, 22.13+ or 24+, run CodeDNA in your project folder:
+
+```sh
+npx codedna                  # read the app and open it at http://localhost:3737
+npx codedna test             # your own tests, then every page, flow and user journey
+npm install -g codedna       # or install the `codedna` command
+```
+
+Browser tests need Google Chrome or Microsoft Edge, or Playwright's Chromium (`npx playwright install chromium`). The npm package's own guide is [apps/cli/README.md](apps/cli/README.md).
+
+From a clone of this repo, build once, then point CodeDNA at your project folder:
 
 ```sh
 pnpm build
@@ -35,7 +45,7 @@ pnpm codedna help --advanced              # analyze, ci, --json, --plan, --heade
 
 `codedna` looks for your running app on ports 3000, 3001, 3002, 5173, 4321 and 8080 (`--no-test` skips the test). Looking only opens pages and follows links; it sends nothing and runs none of your code, so it doesn't ask. Anything that runs your project's test script, or sends data with `--for-real`, shows the plan and asks once first; an address CodeDNA found by itself always asks before a `--for-real` run, even with `--yes`. The old names still work: `codedna qa` is `codedna test`, and `--interact` is `--for-real`.
 
-Your code is read on your computer only: nothing is uploaded, and nothing in your project runs and nothing acts in your app except through `codedna test` (or the Test buttons on the local Testing page), after you say yes. CodeDNA reads TypeScript/JavaScript sources, tsconfig/jsconfig, package.json and READMEs; it skips `.env*` files, anything in `.gitignore`, build output and symlinks. The local page answers only on localhost. (`npx codedna` will work once the package is published.)
+Your code is read on your computer only: nothing is uploaded, and nothing in your project runs and nothing acts in your app except through `codedna test` (or the Test buttons on the local Testing page), after you say yes. CodeDNA reads TypeScript/JavaScript sources, tsconfig/jsconfig, package.json and READMEs; it skips `.env*` files, anything in `.gitignore`, build output and symlinks. The local page answers only on localhost.
 
 ## What you see
 
