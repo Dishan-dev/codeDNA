@@ -4,7 +4,7 @@ For whoever cuts the release. Each step says how to check it. Steps marked **own
 
 ## 1. Decisions (owner)
 
-- [ ] **Licence.** Add a `LICENSE` file at the repo root and set `"license"` in `apps/cli/package.json`. The pack script then copies `LICENSE` into the npm package and fills in the licence field. Until then the package says nothing about who may use it, and npm shows it as unlicensed.
+- [x] **Licence.** MIT, added 2026-12-07. Add a `LICENSE` file at the repo root and set `"license"` in `apps/cli/package.json`. The pack script then copies `LICENSE` into the npm package and fills in the licence field. Until then the package says nothing about who may use it, and npm shows it as unlicensed.
 - [ ] **npm name and account.** `codedna` was not registered on npm on 2026-12-06 (`npm view codedna` → 404). npm can still refuse a name that is too close to an existing one, and only the first publish claims it. Choose the npm account (or organization) that will own it and turn on two-factor authentication.
 - [ ] **Merge.** `chore/v1-release` is built on `fix/release-stability`, `feat/analysis-accuracy`, `feat/qa-reliability` and `feat/ux-polish`, so merging it into `main` brings all four. Review them, merge, and run the checks below on `main`.
 

@@ -133,3 +133,7 @@ pnpm --filter @codedna/web e2e   # Playwright + axe; first run: pnpm --filter @c
 ```
 
 No environment variables are required. See [architecture](docs/architecture.md) for boundaries and [roadmap](docs/roadmap.md) for planned phases.
+
+## Licence
+
+[MIT](LICENSE).

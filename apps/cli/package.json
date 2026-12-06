@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Understand how your app works, from its real code.",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "codedna": "./dist/cli.js"
