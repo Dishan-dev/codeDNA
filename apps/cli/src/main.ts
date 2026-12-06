@@ -1,4 +1,5 @@
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { buildLearningPlan, buildRepoBundle, githubRepoId, repoKey } from '@codedna/core';
@@ -12,7 +13,8 @@ import { startLocalServer, type LocalServer, type UiHandler } from './server.js'
 import { formatSummary } from './summary.js';
 import { CliError, loadWebUi, openBrowser } from './web-ui.js';
 
-export const VERSION = '0.0.0';
+/** The version in this package's package.json (one level up from dist/), so --version and reports match what was installed. */
+export const VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
 export interface Io {
   out: (text: string) => void;
   err: (text: string) => void;
