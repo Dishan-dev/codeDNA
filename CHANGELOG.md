@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to CodeDNA. Versions follow [Semantic Versioning](https://semver.org/); the npm package `codedna` and the hosted site are released together.
+
+## 1.0.0 — unreleased
+
+The first public release: the `codedna` command on npm and the hosted site.
+
+### Added
+
+- **`codedna` on npm.** `npx codedna` (or `npm install -g codedna`) reads the app in the current folder and opens it at `http://localhost:3737`. Needs Node.js 20.19+, 22.13+ or 24+. Browser tests use Chrome, Edge or Playwright's Chromium.
+- **Flows from real code.** Each flow is traced from the button a person presses, through the server, to the database and back. It is shown as a trip through the files, with the sign-in checks found and the line behind each step. Anything CodeDNA can't follow is marked as an unknown part.
+- **Who can do what.** A table of flows by visitor, signed-in user and role. It warns where data changes with no check in front.
+- **Lessons.** Short lessons built from the app's own flows, plus a glossary of developer words in plain English.
+- **Testing.**
+  - `codedna test` runs your own test script, then opens every page.
+  - It runs each flow and each user journey in a real browser and shows where each one broke.
+  - It only looks unless you pass `--for-real`, and it asks before sending data.
+  - Deployed sites need the owner's `/.well-known/codedna.txt` before any form is filled in.
+- **Automated QA.** `codedna ci` adds a GitHub Actions workflow that tests every deploy and every night. On the hosted site, the Testing page can start that workflow and load its results.
+- **Copy as Playwright test** for every tested case, and a bug lesson for every bug found.
+- **Hosted site.** Learn the starter apps, or import a public GitHub repo (when `CODEDNA_GITHUB_IMPORT=on`). The hosted site never runs the imported code.
+
+### Changed since the preview
+
+- Unexecuted checks are never counted as passing. A run that checked nothing says so.
+- Unreachable apps and browser failures are explained, and Stop ends a run and its browser promptly on Windows, macOS and Linux.
+- Findings from reading the code now link to the flows they affect. Unknown parts look different from errors.
+- GitHub import shows clearer progress, empty states and errors.
+
+### Known limitations
+
+- Best with Next.js (App Router). Other React and Node apps are read on a best-effort basis.
+- Single-feature runs report pages behind a sign-in instead of testing them. User journeys sign in with a test account, if one is set. Pages with `[id]` in the address are skipped.
+- The workflow `codedna ci` adds builds CodeDNA from the public GitHub repo on each run. It doesn't use the npm package yet.

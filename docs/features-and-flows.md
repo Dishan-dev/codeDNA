@@ -332,7 +332,7 @@ It only looks unless `CODEDNA_QA_INTERACT` is `true`. The report and screenshots
 
 ## 7. Command line reference
 
-Not on npm yet: run these from the CodeDNA folder with `pnpm codedna …`.
+Run these with `npx codedna …` (or `codedna …` after `npm install -g codedna`), or from a clone of the CodeDNA repo with `pnpm codedna …`.
 
 ```text
 codedna [folder] [--port <number>] [--no-open]
@@ -451,12 +451,12 @@ docs/         architecture, roadmap, this file
 - Pages with **`[id]`** in the address are skipped.
 - Test values are generic, not based on the code's own rules.
 - On the hosted site, runs are **all flows at once**. "Test this flow" for a single feature works only on your computer.
-- CI builds CodeDNA from `Dishan-dev/codeDNA` on each run (not on npm yet), so that repo must be public.
+- CI builds CodeDNA from `Dishan-dev/codeDNA` on each run, so that repo must be public. (Workflows can switch to the npm package once it is published.)
 - Screenshots from GitHub runs: only those of broken and "look at" cases are shown, within a size limit.
 
 **Not built yet**
 
-Generating test files and the full "Test it" stage, the opt-in AI helper, the Explore library, the VS Code extension, and publishing to npm. See [roadmap.md](roadmap.md).
+Generating test files and the full "Test it" stage, the opt-in AI helper, the Explore library, and the VS Code extension. See [roadmap.md](roadmap.md).
 
 ---
 
