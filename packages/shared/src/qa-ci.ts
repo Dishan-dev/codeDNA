@@ -62,7 +62,8 @@ concurrency:
 jobs:
   qa:
     if: github.event_name != 'deployment_status' || github.event.deployment_status.state == 'success'
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.58 has no Chromium for newer Ubuntu images that ubuntu-latest may point to.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       APP_URL: \${{ inputs.url || github.event.deployment_status.environment_url || github.event.deployment_status.target_url || vars.CODEDNA_QA_URL }}
