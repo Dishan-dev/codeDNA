@@ -19,6 +19,8 @@ test('the GitHub form checks the link and explains when importing is switched of
   await input.fill('https://github.com/acme/shop');
   await page.getByRole('button', { name: 'Learn this repo' }).click();
   await expect(message).toContainText('switched off on this server');
+  // The steps show where the import stopped.
+  await expect(page.getByRole('list', { name: 'Import progress' })).toContainText('Connect to GitHub (stopped here)');
   await expect(page.getByRole('button', { name: 'Learn this repo' })).toBeEnabled();
 });
 

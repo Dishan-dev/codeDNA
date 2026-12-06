@@ -36,7 +36,9 @@ export function ConceptSteps({ concept, check, uses, onChecked, onDone, doneLabe
   const answer = useRef<HTMLDivElement>(null);
   // Bring the answer into view: it can sit below the bar at the bottom of the window.
   useEffect(() => {
-    if (revealed) answer.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Smooth scrolling from script ignores the CSS motion setting, so ask the browser directly.
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (revealed) answer.current?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
   }, [revealed]);
   const at = phases.indexOf(phase);
   const go = (next: Phase) => {
