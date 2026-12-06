@@ -44,7 +44,7 @@ export function BrokenCard({ item, onShow, showFlow }: { item: BrokenReport; onS
   const shot = useShotUrl()(item.screenshot);
   const [cause, setCause] = useState<string>();
   return (
-    <article aria-label={`Broken: ${item.sentence}`} className="codedna-sheen rounded-2xl border border-danger/40 bg-surface p-4 shadow-card sm:p-5">
+    <article aria-label={`Broken: ${item.sentence}`} className="rounded-xl border border-danger/40 bg-surface p-4 shadow-card sm:p-5">
       <p className="flex flex-wrap items-center gap-2 text-[12.5px]">
         <span className="inline-flex items-center gap-1.5 font-medium text-danger">
           <span className="h-2 w-2 rounded-full bg-danger shadow-[0_0_8px_1px_rgb(var(--color-danger)/0.7)]" aria-hidden="true" />
@@ -105,7 +105,7 @@ export function BrokenCard({ item, onShow, showFlow }: { item: BrokenReport; onS
         ) : null}
       </div>
       {item.known ? (
-        <div className="mt-3 rounded-2xl border border-line bg-surface-2/50 p-4">
+        <div className="mt-3 rounded-xl border border-line bg-surface-2/50 p-4">
           <p className="text-[12px] font-semibold uppercase tracking-[0.1em] text-muted">Likely cause</p>
           <p className="mt-1 text-[15px] leading-relaxed text-ink"><Glossed text={item.known.cause} /></p>
           <p className="mt-2 text-[14px] leading-relaxed text-ink/85">
@@ -121,7 +121,7 @@ export function BrokenCard({ item, onShow, showFlow }: { item: BrokenReport; onS
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <CopyPrompt item={item} cause={cause} />
         {onShow && item.stepId ? (
-          <button type="button" onClick={onShow} className={cn('inline-flex h-9 items-center gap-2 rounded-full border border-line bg-surface-2 px-4 text-[13.5px] font-medium text-ink hover:border-white/20', focus)}>
+          <button type="button" onClick={onShow} className={cn('inline-flex h-9 items-center gap-2 rounded-full border border-line bg-surface-2 px-4 text-[13.5px] font-medium text-ink hover:border-accent/60', focus)}>
             <Icon name="code" className="h-4 w-4" /> Show the code
           </button>
         ) : null}

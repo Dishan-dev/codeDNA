@@ -16,7 +16,7 @@ export const SEVERITY: Record<Severity, { label: string; chip: string; dot: stri
 export function FindingCard({ finding, context, children, headingLevel = 3 }: { finding: Finding; context?: string | undefined; children?: ReactNode; headingLevel?: 2 | 3 }) {
   const Heading = headingLevel === 2 ? 'h2' : 'h3';
   return (
-    <li className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+    <li className="rounded-xl border border-line bg-surface p-4 sm:p-5">
       <div className="flex flex-wrap items-center gap-2">
         <span className={cn('rounded-full px-2.5 py-0.5 text-[12px] font-semibold', SEVERITY[finding.severity].chip)}>
           {SEVERITY[finding.severity].label}

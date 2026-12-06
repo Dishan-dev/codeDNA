@@ -276,7 +276,7 @@ function StoryPreview() {
   return (
     <div aria-hidden="true" className="relative mx-auto w-full max-w-[560px] lg:mx-0">
       <div className="absolute -inset-10 -z-10 rounded-[48px] bg-[radial-gradient(closest-side,rgb(var(--color-accent)/0.28),transparent)] blur-2xl" />
-      <div className="codedna-float-slow overflow-hidden rounded-3xl border border-line bg-surface/95 shadow-[0_30px_80px_-20px_rgb(var(--color-accent)/0.35)] backdrop-blur">
+      <div className="codedna-float-slow overflow-hidden rounded-xl border border-line bg-surface/95 shadow-[0_30px_80px_-20px_rgb(var(--color-accent)/0.35)] backdrop-blur">
         <div className="flex items-center gap-2 border-b border-line bg-surface-2/70 px-4 py-3">
           <span className="h-2.5 w-2.5 rounded-full bg-danger/70" />
           <span className="h-2.5 w-2.5 rounded-full bg-warning/70" />
@@ -326,7 +326,7 @@ function StoryPreview() {
         </div>
       </div>
       {/* Floating cards: what else CodeDNA tells you */}
-      <div className="codedna-float absolute -bottom-6 -left-10 hidden items-center gap-2.5 rounded-2xl border border-line bg-surface px-3.5 py-2.5 shadow-lift sm:flex">
+      <div className="codedna-float absolute -bottom-6 -left-10 hidden items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-lift sm:flex">
         <span className="grid h-8 w-8 place-items-center rounded-xl bg-success-soft text-success">
           <Icon name="done" className="h-4 w-4" />
         </span>
@@ -335,7 +335,7 @@ function StoryPreview() {
           <span className="text-muted">Works · tested</span>
         </span>
       </div>
-      <div className="codedna-float-late absolute -right-10 top-[236px] hidden items-center gap-2.5 rounded-2xl border border-line bg-surface px-3.5 py-2.5 shadow-lift sm:flex">
+      <div className="codedna-float-late absolute -right-10 top-[236px] hidden items-center gap-2.5 rounded-xl border border-line bg-surface px-3.5 py-2.5 shadow-lift sm:flex">
         <span className="grid h-8 w-8 place-items-center rounded-xl bg-warning-soft text-warning">
           <Icon name="branch" className="h-4 w-4" />
         </span>
@@ -447,8 +447,8 @@ export function StartPage() {
             <ol className="relative mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
               <span aria-hidden="true" className="absolute left-[12%] right-[12%] top-7 hidden h-0.5 bg-gradient-to-r from-accent/10 via-accent/50 to-accent/10 lg:block" />
               {LOOP.map((item, index) => (
-                <li key={item.title} className="group relative rounded-2xl border border-line bg-surface p-6 shadow-card transition-all hover:-translate-y-1 hover:border-accent/40 hover:shadow-lift">
-                  <span className="relative grid h-14 w-14 place-items-center rounded-2xl bg-accent text-on-accent shadow-[0_8px_24px_-8px_rgb(var(--color-accent)/0.8)]">
+                <li key={item.title} className="group relative rounded-xl border border-line bg-surface p-6 shadow-card transition-all hover:-translate-y-1 hover:border-accent/40 hover:shadow-lift">
+                  <span className="relative grid h-14 w-14 place-items-center rounded-xl bg-accent text-on-accent shadow-[0_8px_24px_-8px_rgb(var(--color-accent)/0.8)]">
                     <Icon name={item.icon} className="h-6 w-6" />
                   </span>
                   <p className="mt-5 font-mono text-xs text-muted">Step 0{index + 1}</p>
@@ -468,10 +468,10 @@ export function StartPage() {
               <li
                 key={item.title}
                 style={{ ['--tone' as string]: `var(${item.hue})` }}
-                className={cn('group relative overflow-hidden rounded-3xl border border-line bg-surface p-7 shadow-card transition-all hover:-translate-y-1 hover:shadow-lift', item.wide && 'md:col-span-2')}
+                className={cn('group relative overflow-hidden rounded-xl border border-line bg-surface p-7 shadow-card transition-all hover:-translate-y-1 hover:shadow-lift', item.wide && 'md:col-span-2')}
               >
                 <span aria-hidden="true" className="absolute -right-16 -top-16 h-48 w-48 rounded-full bg-[radial-gradient(closest-side,rgb(var(--tone)/0.18),transparent)] transition-transform duration-500 group-hover:scale-125" />
-                <span className="relative grid h-12 w-12 place-items-center rounded-2xl bg-[rgb(var(--tone)/0.12)] text-[rgb(var(--tone))] ring-1 ring-[rgb(var(--tone)/0.25)]">
+                <span className="relative grid h-12 w-12 place-items-center rounded-xl bg-[rgb(var(--tone)/0.12)] text-[rgb(var(--tone))] ring-1 ring-[rgb(var(--tone)/0.25)]">
                   <Icon name={item.icon} className="h-6 w-6" />
                 </span>
                 <h3 className="relative mt-5 text-xl font-semibold tracking-tight text-ink">{item.title}</h3>
@@ -486,10 +486,10 @@ export function StartPage() {
           <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <SectionHead id="start-heading" eyebrow="Get started" title="Three ways in" text="Learn your own project, any public GitHub repo, or a ready-made starter." />
             <div className="mt-14 grid gap-5 lg:grid-cols-3">
-              <div className="relative rounded-3xl bg-gradient-to-br from-accent via-accent/40 to-[rgb(var(--hue-violet)/0.6)] p-px shadow-lift">
+              <div className="relative rounded-xl bg-gradient-to-br from-accent via-accent/40 to-[rgb(var(--hue-violet)/0.6)] p-px shadow-lift">
                 <div className="h-full rounded-[23px] bg-surface p-6 sm:p-7">
                   <span className="absolute right-6 top-6 rounded-full bg-accent px-2.5 py-0.5 text-xs font-semibold text-on-accent">Recommended</span>
-                  <span className="grid h-12 w-12 place-items-center rounded-2xl bg-accent-soft text-accent">
+                  <span className="grid h-12 w-12 place-items-center rounded-xl bg-accent-soft text-accent">
                     <Icon name="terminal" className="h-6 w-6" />
                   </span>
                   <h3 className="mt-5 text-xl font-semibold text-ink">Learn my app</h3>
@@ -500,16 +500,16 @@ export function StartPage() {
                   </p>
                 </div>
               </div>
-              <Card className="rounded-3xl sm:p-7">
-                <span className="grid h-12 w-12 place-items-center rounded-2xl bg-surface-2 text-ink">
+              <Card className="rounded-xl sm:p-7">
+                <span className="grid h-12 w-12 place-items-center rounded-xl bg-surface-2 text-ink">
                   <Icon name="github" className="h-6 w-6" />
                 </span>
                 <h3 className="mt-5 text-xl font-semibold text-ink">Learn from a GitHub repo</h3>
                 <p className="mt-2 text-[15px] leading-relaxed text-muted">Paste a public repository and learn from real, working code.</p>
                 <GithubForm />
               </Card>
-              <Card className="flex flex-col rounded-3xl sm:p-7">
-                <span className="grid h-12 w-12 place-items-center rounded-2xl bg-surface-2 text-ink">
+              <Card className="flex flex-col rounded-xl sm:p-7">
+                <span className="grid h-12 w-12 place-items-center rounded-xl bg-surface-2 text-ink">
                   <Icon name="book" className="h-6 w-6" />
                 </span>
                 <h3 className="mt-5 text-xl font-semibold text-ink">Pick a starter repo</h3>

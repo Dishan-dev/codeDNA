@@ -13,7 +13,7 @@ export function BugLessonCard({ lesson, compact = false }: { lesson: BugLesson; 
   const [picked, setPicked] = useState<string>();
   const right = picked === lesson.question.answerId;
   return (
-    <article className={cn('rounded-2xl border p-4 sm:p-5', lesson.severity === 'failed' ? 'border-danger/30 bg-danger-soft/25' : 'border-warning/40 bg-warning-soft/25')}>
+    <article className={cn('rounded-xl border p-4 sm:p-5', lesson.severity === 'failed' ? 'border-danger/30 bg-danger-soft/25' : 'border-warning/40 bg-warning-soft/25')}>
       <p className="flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-wider text-muted">
         <Icon name="lightbulb" className="h-3.5 w-3.5" /> Bug lesson
       </p>

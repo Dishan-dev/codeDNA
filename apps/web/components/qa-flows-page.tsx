@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@codedna/learn-ui';
 import { QA_FLOW_KIND_LABELS, bugLessonFor, playwrightTestFor, type QaCaseKind, type QaStepKind, type QaStepResult } from '@codedna/shared';
 import { partHue, partsOf } from '@/lib/flows';
+import { buildNetwork } from '@/lib/network';
+import { replayableChecks } from '@/lib/qa-replay';
 import { useLiveQa } from '@/lib/qa-live';
 import {
   flowCounts,
@@ -18,10 +20,13 @@ import { cn } from '@/lib/utils';
 import { BugLessonCard } from './bug-lessons';
 import { JourneysView } from './journeys-view';
 import { ConfirmSend, QaRunPanel, useRunSettings, whyNoRun } from './qa-run-panel';
+import { StationInfo } from './network-panel';
 import { useRepo } from './repo-shell';
+import { TransitMap, type Lens } from './transit-map';
 import { STATE, STEP_ICON } from './qa-state';
 import { Card, PageHeader, focus } from './ui';
 
+const TESTS_LENS: Lens = { kind: 'tests' };
 const ORDER: FlowState[] = [
   'running',
   'failed',
@@ -78,7 +83,7 @@ function StepStrip({
           <span className="flex w-[78px] shrink-0 flex-col items-center text-center">
             <span
               className={cn(
-                'relative grid h-11 w-11 place-items-center rounded-2xl border-2',
+                'relative grid h-11 w-11 place-items-center rounded-xl border-2',
                 STATE[step.state].node,
                 step.state === 'failed' &&
                   'shadow-[0_0_0_5px_rgb(var(--color-danger)/0.15)]',
@@ -194,7 +199,7 @@ function CopyPlaywright({ view, item }: { view: FlowView; item: CaseView }) {
     [view, item, qa.report?.appUrl],
   );
   return (
-    <div className="rounded-2xl border border-line bg-surface p-4">
+    <div className="rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[13.5px] font-semibold text-ink">Keep this as a test</p>
@@ -259,10 +264,24 @@ function CaseDetail({
       ? `/api/local/qa-shot/${encodeURIComponent(bundle.id)}/${check.screenshot}`
       : qa.shots?.[check.screenshot]
     : undefined;
+  const { base } = useRepo();
+  const replayable = check?.featureId && check.steps?.length;
   return (
     <div className="space-y-5">
+      {replayable ? (
+        <Link href={`${base}/qa/run/${encodeURIComponent(check.id)}`} className={cn('flex items-center gap-3 rounded-xl border border-accent/60 bg-accent-soft px-4 py-3 hover:border-accent', focus)}>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-accent text-on-accent" aria-hidden="true">
+            <Icon name="play" className="h-4 w-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-extrabold text-ink">Replay this run on the map</span>
+            <span className="block text-[12.5px] text-muted">Watch each step the browser took go through the code, with the data it sent, to where it {check.status === 'failed' ? 'broke' : 'ended'}.</span>
+          </span>
+          <Icon name="next" className="h-4 w-4 text-muted" />
+        </Link>
+      ) : null}
       <div
-        className="relative overflow-x-auto rounded-2xl border border-line bg-bg/50 p-4 sm:p-5"
+        className="relative overflow-x-auto rounded-xl border border-line bg-bg/50 p-4 sm:p-5"
         tabIndex={0}
         role="region"
         aria-label="Steps of this case"
@@ -270,7 +289,7 @@ function CaseDetail({
         <StepStrip steps={steps} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-2xl border border-line bg-surface p-4">
+        <div className="rounded-xl border border-line bg-surface p-4">
           <p className="text-[12px] font-semibold uppercase tracking-wider text-muted">
             What should happen
           </p>
@@ -280,7 +299,7 @@ function CaseDetail({
         </div>
         <div
           className={cn(
-            'rounded-2xl border p-4',
+            'rounded-xl border p-4',
             item.state === 'failed'
               ? 'border-danger/40 bg-danger-soft/40'
               : 'border-line bg-surface',
@@ -353,7 +372,7 @@ function CaseDetail({
             <img
               src={shot}
               alt={`The page after “${item.title}” on ${view.feature.title}`}
-              className="w-full rounded-2xl border border-line"
+              className="w-full rounded-xl border border-line"
               loading="lazy"
             />
             <figcaption className="mt-1.5 text-[12px] text-muted">
@@ -372,6 +391,80 @@ function CaseDetail({
  * QA flows: every feature of the app, grouped by part, tested as a person would use it. Pick a
  * feature, pick a case, and the step strip shows exactly where it broke.
  */
+/** The last test's results painted on the map of the app: each station as the test left it. */
+function TestsOnMap() {
+  const { bundle, base, qa } = useRepo();
+  const runs = useMemo(() => replayableChecks(qa.report), [qa.report]);
+  const network = useMemo(() => buildNetwork(bundle, qa.report), [bundle, qa.report]);
+  const [station, setStation] = useState<string>();
+  const selected = station ? network.stations.find((item) => item.id === station) : undefined;
+  const states = useMemo(() => flowViews(bundle.features, qa.report), [bundle.features, qa.report]);
+  return (
+    <section aria-labelledby="tests-map-heading" className="mt-8">
+      <h2 id="tests-map-heading" className="text-[22px] font-extrabold tracking-tight text-ink">
+        What the last test saw
+      </h2>
+      <p className="mt-1 max-w-3xl text-[14px] text-muted">
+        {qa.report
+          ? 'Each station shows how the steps in that file did: a tick where they worked, a cross where something broke. Pick one to see each flow that goes through it.'
+          : 'No test has run yet, so every station is grey. Run one below and the map fills in where things worked and where they broke.'}
+      </p>
+      <div className="mt-4 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0">
+          <TransitMap network={network} label="Test results on the map of the app" lens={TESTS_LENS} selected={station} onSelect={(id) => setStation(id === station ? undefined : id)} height={Math.min(600, Math.max(320, network.height * 0.62 + 56))} />
+        </div>
+        <aside aria-label="Test results here" className="min-w-0 rounded-xl border border-line bg-surface p-4 xl:self-start">
+          {selected ? (
+            <StationInfo
+              network={network}
+              station={selected}
+              lineExtra={(line) => {
+                const state = states.get(line.feature.id)?.state;
+                return <span className={cn('rounded px-1.5 py-0.5 text-[11.5px] font-bold', STATE[state ?? 'untested'].chip)}>{STATE[state ?? 'untested'].label}</span>;
+              }}
+            />
+          ) : (
+            <ul className="space-y-2.5 text-[13px] text-muted">
+              <li className="flex items-center gap-2.5">
+                <span className="grid h-[18px] w-[18px] place-items-center rounded-full bg-success text-[11px] font-extrabold text-on-accent" aria-hidden="true">✓</span>
+                Worked in the last test
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="grid h-[18px] w-[18px] place-items-center rounded-full bg-danger text-[11px] font-extrabold text-on-accent" aria-hidden="true">✕</span>
+                Broke in the last test
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="grid h-[18px] w-[18px] place-items-center rounded-full bg-warning text-[11px] font-extrabold text-on-accent" aria-hidden="true">!</span>
+                Worked, with something to look at
+              </li>
+              <li className="flex items-center gap-2.5">
+                <span className="h-[18px] w-[18px] rounded-full border-[3px] border-line" aria-hidden="true" />
+                Not tested
+              </li>
+            </ul>
+          )}
+          {runs.length ? (
+            <div className="mt-5 border-t border-line pt-4">
+              <h3 className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-muted">Replay a run</h3>
+              <ul className="mt-2 space-y-1">
+                {runs.map(({ check }) => (
+                  <li key={check.id}>
+                    <Link href={`${base}/qa/run/${encodeURIComponent(check.id)}`} className={cn('flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] font-semibold text-ink hover:bg-surface-2', focus)}>
+                      <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', check.status === 'failed' ? 'bg-danger' : check.status === 'passed' ? 'bg-success' : 'bg-warning')} aria-hidden="true" />
+                      <span className="min-w-0 flex-1 truncate">{check.title}</span>
+                      <Icon name="play" className="h-3.5 w-3.5 text-muted" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </aside>
+      </div>
+    </section>
+  );
+}
+
 export function QaFlowsPage() {
   const { bundle, qa } = useRepo();
   const live = useLiveQa(bundle, qa.refresh);
@@ -471,7 +564,7 @@ export function QaFlowsPage() {
       </PageHeader>
 
       <div
-        className="mt-8 inline-flex flex-wrap gap-1 rounded-2xl border border-line bg-surface p-1"
+        className="mt-8 inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1"
         role="group"
         aria-label="What to test"
       >
@@ -540,6 +633,8 @@ export function QaFlowsPage() {
         }}
       />
 
+      <TestsOnMap />
+
       {tab === 'journeys' ? (
         <div className="mt-6">
           <JourneysView
@@ -573,7 +668,7 @@ export function QaFlowsPage() {
                   aria-pressed={filter === id}
                   onClick={() => setFilter(filter === id ? 'all' : id)}
                   className={cn(
-                    'rounded-2xl border bg-surface p-4 text-left shadow-card transition-colors',
+                    'rounded-xl border bg-surface p-4 text-left shadow-card transition-colors',
                     filter === id
                       ? 'border-accent'
                       : 'border-line hover:border-accent/40',

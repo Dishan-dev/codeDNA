@@ -168,7 +168,7 @@ function JourneyMap({
   return (
     <div
       ref={box}
-      className="relative overflow-x-auto rounded-2xl border border-line bg-bg/50 p-4 sm:p-5"
+      className="relative overflow-x-auto rounded-xl border border-line bg-bg/50 p-4 sm:p-5"
       role="region"
       aria-label="Journey map"
       tabIndex={0}
@@ -208,7 +208,7 @@ function JourneyMap({
               </div>
               <ol
                 className={cn(
-                  'flex items-start rounded-2xl border px-2 py-3',
+                  'flex items-start rounded-xl border px-2 py-3',
                   station.state === 'failed'
                     ? 'border-danger/40 bg-danger-soft/20'
                     : 'border-line/80 bg-surface/70',
@@ -275,7 +275,7 @@ function NodeDetail({
     <section
       aria-label="This point"
       className={cn(
-        'rounded-2xl border p-4 sm:p-5',
+        'rounded-xl border p-4 sm:p-5',
         node.state === 'failed'
           ? 'border-danger/40 bg-danger-soft/30'
           : 'border-line bg-surface',
@@ -452,7 +452,7 @@ function JourneyEditor({
     setProblem(reason);
   };
   return (
-    <div className="space-y-4 rounded-2xl border border-accent/40 bg-surface p-4 sm:p-5">
+    <div className="space-y-4 rounded-xl border border-accent/40 bg-surface p-4 sm:p-5">
       <div>
         <label htmlFor={titleId} className={label}>
           Journey name
@@ -854,7 +854,7 @@ export function JourneysView({
             aria-pressed={filter === id}
             onClick={() => setFilter(filter === id ? 'all' : id)}
             className={cn(
-              'rounded-2xl border bg-surface p-4 text-left shadow-card transition-colors',
+              'rounded-xl border bg-surface p-4 text-left shadow-card transition-colors',
               filter === id
                 ? 'border-accent'
                 : 'border-line hover:border-accent/40',

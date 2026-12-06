@@ -144,18 +144,34 @@ flowchart LR
 
 **Progress** (XP, daily streak, mastery and "Updated" lessons after the code changes) is stored in this browser only (IndexedDB), with no telemetry.
 
+#### The look: a transit map at night
+The whole app is drawn as a transit map. Every flow is a **line** with its own colour and letter (its badge, like a metro roundel) and keeps them on every page. Every file it runs through, and every kind of data it reads or saves, is a **station**: round for a screen, square for server code, a drum for data. A file several flows share is an **interchange**. Checks sit on the track where they run, as orange **barriers**. Signal yellow marks what you can press and where you are; green and red are kept for test results; dashed means unknown. The sidebar is itself a line, each page a station, the one you're on lit up. The type is Overpass, from road-sign lettering.
+
+#### Home — `/r/<repo>` (the old `/map` lands here)
+- **The app as a map**: every main flow on one transit map, in Screen, Server and Database zones. Tracks join only stations that follow each other in a traced flow, so the map never draws a connection the code doesn't show; long jumps run in a channel between zones instead of crossing stations they don't stop at. Pick a station for its file, what it does and every line that stops there; pick a line's badge (or **Show on the map** in the list) to bring it forward and read it station by station. Drag, Ctrl + scroll, + / −, **Fit**; Tab to a station, then ← → to walk.
+- **Lines**: every flow by part of the app, broken first, with its badge, health, unknown parts, sign-in and findings, one click from its explorer.
+
 #### Flow explorer — `/r/<repo>/flow/<flow>`
-Each flow from Home opens as a map you can move around, built only from the traced steps:
+Each flow from Home opens as a map you can move around, built only from the traced steps, in its line's colour:
 - **Three lanes**, Screen, Server and Database, each with its own node shape. One node per file the flow passes through, and one per permission check, left to right in the order the code runs.
 - **Arrows** join only steps that follow each other in the traced code; nothing is added to tidy the picture. Where the code shows the data names on an arrow (`productId`, `quantity`), they sit on it and move along it once as you walk across. Names the last test really sent are shown beside them, in green.
-- **Gates** are amber with their exit (`No → /login`). The database's own rules, and steps decided while the app runs, are dashed and marked unknown. A dashed end shows where a size or time limit stopped CodeDNA.
+- **Gates** are orange with their exit (`No → /login`). The database's own rules, and steps decided while the app runs, are dashed and marked unknown. A dashed end shows where a size or time limit stopped CodeDNA.
 - **Branches**: where the code can go another way (`if (!token)`), the node says so and the map can follow that way through the code's own steps, then come back (**Back to the usual way**).
 - **Overview** shows each stop and the data on the arrows; **Details** adds file paths, check conditions and step counts. The **inspector** beside the map shows the picked stop's plain-language explanation, its steps, the step's file and line, its code, what it receives and passes on, test results, and **Developer details** (stage, how CodeDNA knows, ids, raw data).
 - **Moving around**: drag to pan, Ctrl + scroll or the + / − buttons to zoom, **Fit** for the whole flow, ← → (Home / End) to walk from stop to stop. With reduced motion, nothing slides or travels.
-- **List** shows the same trip as an ordered list (the default on phones); the choice is remembered.
+- **List** shows the same trip as an ordered list; the map is the default at every width and the choice is remembered.
 
-#### Map — `/r/<repo>/map`
-The **App map**: the app's sections and areas, each with its pages and features, so a newcomer sees the shape of the whole repo at once.
+#### Watch it — `/r/<repo>/story/<flow>`
+The flow's map, played: **Play** rides the line step by step, each real step told in plain words above the map, with its file and line, the ideas in it (they open the Concept Card) and, where the code decides which way to go, **The code asks:** with each way to follow. The step rail jumps to any step and shows the last test on each; ← → and space work on the story. Lessons keep the classic Feature Story player.
+
+#### Who can do what — `/r/<repo>/access`
+Pick a person (**Visitor**, **Signed in**, or a role the code checks for) and the map draws each line as far as the code lets them go, fading after the check that turns them away; the panel says what they can do and where each flow stops them. Checks CodeDNA can't see (database rules) never count as stopping anyone. The table and the warnings stay underneath.
+
+#### Quality and Testing on the map
+**Quality** pins each finding to the station of the file it is about, filtered by risk level; picking a station lists its findings. **Testing** paints each station as the last test left it (a tick, a cross, or grey) and lists each flow through a picked station with its result.
+
+#### Test run replay — `/r/<repo>/qa/run/<case>`
+One tested case, replayed on its flow's map from the last report. Each step is a step the browser really took; it is placed on the map only when the run recorded which traced step it was, so nothing is guessed. Where the run went one way at a check (an empty form refused), the map follows that way. **Play the run** moves on every couple of seconds: stops the run reached light up, stops ahead are faded with dashed arrows, the fields it sent travel along the arrows, and each step shows its HTTP request, answer, time and line of code. Playing stops at the step that broke (**This is where the run broke.**, with **What to fix →**). Open it from **Replay a run** on the Testing map, or **Replay this run on the map** on a case. Only the latest report is kept, so each case has one run to replay, not a history.
 
 #### Features — `/r/<repo>/features` and `/r/<repo>/story/<feature>`
 Every feature, grouped by section and area. Opening one plays its **Feature Story** on its own, outside a lesson.

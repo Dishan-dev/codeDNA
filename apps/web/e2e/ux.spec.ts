@@ -9,11 +9,12 @@ async function noSeriousAxe(page: Page) {
 test('a possible problem leads from Home to the flow, explained in plain words with the line of code', async ({ page }) => {
   await page.goto('/r/snackshop');
   // Home marks what reading the code found, apart from test results.
-  const favorites = page.getByRole('link', { name: /Save to favorites/ });
-  await expect(favorites).toContainText('Not tested');
-  await expect(favorites).toContainText(/\d+ to check in the code/);
-  await expect(page.getByRole('link', { name: /Place order/ })).toContainText('1 unknown part');
-  await favorites.click();
+  const lines = page.getByRole('region', { name: 'Lines' });
+  const row = (title: string) => lines.getByRole('listitem').filter({ has: page.getByRole('link', { name: title, exact: true }) });
+  await expect(row('Save to favorites')).toContainText('Not tested');
+  await expect(row('Save to favorites')).toContainText(/\d+ to check in the code/);
+  await expect(row('Place order')).toContainText('1 unknown part');
+  await row('Save to favorites').getByRole('link', { name: 'Save to favorites' }).click();
 
   await expect(page.getByRole('heading', { level: 1, name: 'Save to favorites' })).toBeVisible();
   const findings = page.getByRole('region', { name: /Worth a look in the code/ });

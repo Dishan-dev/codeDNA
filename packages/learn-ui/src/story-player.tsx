@@ -221,7 +221,7 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
   const progress = ((position + 1) / steps.length) * 100;
 
   return (
-    <section aria-label={`Story: ${feature.title}`} tabIndex={0} onKeyDown={onKeyDown} className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card outline-none focus-visible:ring-2 focus-visible:ring-accent">
+    <section aria-label={`Story: ${feature.title}`} tabIndex={0} onKeyDown={onKeyDown} className="overflow-hidden rounded-xl border border-line bg-surface shadow-card outline-none focus-visible:ring-2 focus-visible:ring-accent">
       {/* Where it is happening */}
       <div className="border-b border-line bg-gradient-to-b from-surface-2/80 to-surface">
         <div className="h-1 bg-line/60" aria-hidden="true">

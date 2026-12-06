@@ -78,7 +78,7 @@ export function LessonInspector({
       </div>
 
       {hops.length > 1 ? (
-        <div className="rounded-2xl border border-[rgb(var(--part,var(--color-accent))/0.25)] bg-[rgb(var(--part,var(--color-accent))/0.05)] p-4">
+        <div className="rounded-xl border border-[rgb(var(--part,var(--color-accent))/0.25)] bg-[rgb(var(--part,var(--color-accent))/0.05)] p-4">
           <div className="mb-2.5 flex items-center justify-between gap-2">
             <p className="text-[12px] font-semibold uppercase tracking-wider text-muted">What happens</p>
             <button type="button" onClick={onReplay} disabled={playing} className={cn('inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] font-medium text-accent hover:bg-accent-soft disabled:opacity-50', focus)}>

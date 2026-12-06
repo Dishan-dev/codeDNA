@@ -27,6 +27,8 @@ export default function config(phase) {
       return [
         { source: '/r/:repo/overview', destination: '/r/:repo', permanent: false },
         { source: '/r/:repo/features', destination: '/r/:repo', permanent: false },
+        // The app map is Home now: the whole app drawn as a transit map.
+        { source: '/r/:repo/map', destination: '/r/:repo', permanent: false },
         // Removed: requirements upload and the skill map.
         { source: '/r/:repo/requirements', destination: '/r/:repo', permanent: false },
         { source: '/r/:repo/skills', destination: '/r/:repo', permanent: false },

@@ -3,32 +3,33 @@
 @tailwind utilities;
 
 /*
- * Theme tokens (RGB channels, so Tailwind can add opacity). One dark "graphite" theme: near-black
- * canvas, charcoal surfaces, hairline borders, a soft white for actions and selected things, and a
- * green signal light for "active / live / correct". Meaning colours: accent = action/selection ·
- * success = correct/active · warning = hint/likely · danger (dashed) = unknown part/bug.
- * Colour is always paired with text or an icon. Contrast (WCAG AA): ink/bg ≈ 18:1,
- * muted/surface ≈ 6:1, on-accent/accent ≈ 16:1, success/success-soft ≈ 9:1.
+ * Theme tokens (RGB channels, so Tailwind can add opacity). "Night transit": the app is drawn as a
+ * transit map at night. A deep blue-black canvas, panels like station signage, a signal yellow for
+ * actions, selection and focus (as on wayfinding signs), and one bright colour per flow, its line.
+ * Meaning colours: accent = action/selection · success = test worked · warning (orange) = a check
+ * or something to look at · danger = broken · dashed = unknown. Colour always comes with text or
+ * an icon. Contrast (WCAG AA): ink/bg ≈ 17:1, muted/surface ≈ 6.8:1, on-accent/accent ≈ 13:1,
+ * warning/surface ≈ 7.5:1, accent/bg ≈ 13:1.
  */
 :root {
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: var(--font-overpass), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
-  --color-bg: 8 8 10;
-  --color-surface: 22 22 25;
-  --color-surface-2: 33 33 37;
-  --color-code: 12 12 14;
-  --color-ink: 240 240 243;
-  --color-muted: 150 150 158;
-  --color-line: 44 44 50;
-  --color-accent: 232 232 237;
-  --color-accent-soft: 40 40 45;
-  --color-on-accent: 12 12 14;
+  --color-bg: 9 12 21;
+  --color-surface: 16 21 34;
+  --color-surface-2: 25 31 48;
+  --color-code: 7 10 18;
+  --color-ink: 236 240 247;
+  --color-muted: 151 162 186;
+  --color-line: 40 49 72;
+  --color-accent: 255 210 31;
+  --color-accent-soft: 46 41 17;
+  --color-on-accent: 12 14 20;
   --color-success: 74 222 128;
-  --color-success-soft: 17 42 28;
-  --color-warning: 251 191 36;
-  --color-warning-soft: 50 38 12;
+  --color-success-soft: 14 42 30;
+  --color-warning: 251 146 60;
+  --color-warning-soft: 54 31 14;
   --color-danger: 248 113 113;
-  --color-danger-soft: 54 22 24;
+  --color-danger-soft: 56 21 28;
   /* Part colours: each part of an app gets one, so you always know where you are. */
   --hue-teal: 45 212 191;
   --hue-sky: 125 211 252;
@@ -37,6 +38,8 @@
   --hue-rose: 253 164 175;
   --hue-emerald: 110 231 183;
   --hue-slate: 203 213 225;
+  /* The line a flow is drawn in; set per flow. */
+  --line: 56 189 248;
   color-scheme: dark;
 }
 
@@ -45,11 +48,7 @@ html {
 }
 body {
   margin: 0;
-  /* A soft spotlight from the top, like light falling on a dark desk. */
-  background:
-    radial-gradient(ellipse 80% 50% at 50% -10%, rgb(255 255 255 / 0.07), transparent 70%),
-    rgb(var(--color-bg));
-  background-attachment: fixed;
+  background: rgb(var(--color-bg));
   color: rgb(var(--color-ink));
   font-family: var(--font-sans);
   font-size: 16px;
@@ -321,10 +320,7 @@ body {
   100% { transform: translateX(310%); }
 }
 
-/* Graphite details: a faint top highlight on raised things, and the green "live" signal light. */
-.codedna-sheen {
-  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.045), transparent 60%);
-}
+/* The green "live" signal light. */
 .codedna-signal {
   background: rgb(var(--color-success));
   box-shadow: 0 0 6px 1px rgb(var(--color-success) / 0.7), 0 0 18px 4px rgb(var(--color-success) / 0.25);
@@ -355,4 +351,28 @@ body {
   offset-rotate: 0deg;
   offset-anchor: center;
   animation: codedna-travel 1s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* Transit map pieces. */
+.codedna-map-grid {
+  background-color: rgb(var(--color-code));
+  background-image: radial-gradient(rgb(var(--color-line) / 0.7) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+/* The line strip: a flow's colour down the edge of whatever belongs to it. */
+.codedna-strip {
+  box-shadow: inset 4px 0 0 rgb(var(--line));
+}
+/* A line drawing itself along its track (off with reduced motion). */
+@keyframes codedna-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.codedna-draw {
+  stroke-dasharray: 1;
+  animation: codedna-draw 900ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
 }

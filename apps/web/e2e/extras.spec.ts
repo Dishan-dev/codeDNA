@@ -112,16 +112,39 @@ test('a QA case can be copied as a Playwright test, and a bug becomes a lesson',
   await noSeriousAxe(page);
 });
 
-test('the story shows QA coverage and example data', async ({ page }) => {
+test('the story and the Testing map show what the last test saw', async ({ page }) => {
   const { order } = report();
   await loadReport(page);
   await page.goto(`/r/snackshop/story/${bundle().slugs[order.id]}`);
-  await expect(page.getByText('Show QA test coverage')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Step 1: .*tested and worked/ })).toBeVisible();
-  await expect(page.getByText('not tested', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Example data' }).click();
-  await page.getByRole('button', { name: /^Step 2:/ }).click();
-  await expect(page.getByText('{ productId: "pro_42", quantity: 2 }')).toBeVisible();
+  const story = page.getByRole('region', { name: 'Story: Place order' });
+  await expect(story.getByRole('button', { name: /^Step 1: .*tested and worked/ })).toBeVisible();
+  await expect(story.getByRole('button', { name: /not tested$/ }).first()).toBeVisible();
+  await noSeriousAxe(page);
+  // The Testing page paints each station as the test left it.
+  await page.goto('/r/snackshop/qa');
+  const map = page.getByRole('group', { name: 'Test results on the map of the app' });
+  await expect(map.getByRole('button', { name: /^Screen: The order form\..*Worked in the last test\./ })).toBeAttached();
+  await map.getByRole('button', { name: /^Screen: The order form\./ }).click();
+  await expect(page.getByRole('complementary', { name: 'Test results here' }).getByRole('link', { name: /Place order/ }).first()).toBeVisible();
+});
+
+test('each test run replays on the flow map, step by step, to where it broke', async ({ page }) => {
+  await loadReport(page);
+  await page.goto('/r/snackshop/qa');
+  await page.getByRole('complementary', { name: 'Test results here' }).getByRole('link', { name: /Place order — Sent empty/ }).click();
+  const run = page.getByRole('region', { name: 'Test run: Place order — Sent empty' });
+  await expect(run.getByText('Run step 1 of 2')).toBeVisible();
+  // Opening the page isn't a line of code, so it isn't put on the map.
+  await expect(run.getByText('Not tied to a line of code')).toBeVisible();
+  await run.getByRole('button', { name: 'Play the run' }).click();
+  // Playing moves on by itself and stops where the run broke, on the line of code it points at.
+  await expect(run.getByText('This is where the run broke.')).toBeVisible({ timeout: 10_000 });
+  await expect(run.getByRole('button', { name: /^Run step 2: What happens next, broke/ })).toHaveAttribute('aria-current', 'step');
+  await expect(run.getByRole('group', { name: 'Flow map: Place order' }).locator('[aria-current="step"]')).toHaveAccessibleName(/Broken/);
+  await expect(run.getByRole('button', { name: 'Replay the run' })).toBeVisible();
+  // Back steps through the run by hand.
+  await run.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(run.getByText('Run step 1 of 2')).toBeVisible();
   await noSeriousAxe(page);
 });
 
