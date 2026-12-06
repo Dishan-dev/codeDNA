@@ -21,7 +21,7 @@ const TONES: Record<ActionTone, string> = {
 export function ActionBar({ status, tone = 'neutral', children }: { status?: ReactNode; tone?: ActionTone; children: ReactNode }) {
   return (
     <div className="sticky bottom-4 z-20 mt-8">
-      <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border p-3.5 pl-5 shadow-lift backdrop-blur transition-colors ${TONES[tone]}`}>
+      <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border p-3.5 pl-5 shadow-lift backdrop-blur transition-colors ${TONES[tone]}`}>
         <div className="min-w-0 flex-1 text-[15px] text-ink" aria-live="polite">
           {status}
         </div>

@@ -58,7 +58,7 @@ function HopCard({ hop, id, onEnter, onLeave }: { hop: Hop; id: string; onEnter:
   const scrolls = hop.details.length * 30 + groups.length * 28 > LIST_MAX;
   const files = groups.length;
   return (
-    <div id={id} role="tooltip" onMouseEnter={onEnter} onMouseLeave={onLeave} className="codedna-slide-in rounded-2xl border border-line bg-surface p-4 text-left shadow-lift">
+    <div id={id} role="tooltip" onMouseEnter={onEnter} onMouseLeave={onLeave} className="codedna-slide-in rounded-xl border border-line bg-surface p-4 text-left shadow-lift">
       <div className="flex items-center gap-2.5">
         <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-lg border', HOP_STYLE[hop.kind])} aria-hidden="true">
           <Icon name={hop.icon} className="h-4 w-4" />

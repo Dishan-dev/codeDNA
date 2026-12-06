@@ -340,7 +340,7 @@ export function MyApp() {
                   tabIndex={active ? 0 : -1}
                   onClick={() => pickPart(itemIndex)}
                   style={{ '--part': partHue(parts, item.title) } as CSSProperties}
-                  className={cn('relative flex min-h-[60px] shrink-0 items-center gap-3 rounded-2xl border px-2 pr-4 text-left transition-colors', active ? 'border-[rgb(var(--part)/0.45)] bg-[rgb(var(--part)/0.08)] shadow-card' : 'border-transparent bg-surface/60 hover:bg-surface xl:bg-transparent', focus)}
+                  className={cn('relative flex min-h-[60px] shrink-0 items-center gap-3 rounded-xl border px-2 pr-4 text-left transition-colors', active ? 'border-[rgb(var(--part)/0.45)] bg-[rgb(var(--part)/0.08)] shadow-card' : 'border-transparent bg-surface/60 hover:bg-surface xl:bg-transparent', focus)}
                 >
                   <PartRing value={itemDone} total={lessons} icon={partIcon(item.title)} active={active} />
                   <span className="min-w-0">
@@ -377,7 +377,7 @@ export function MyApp() {
           id="part-panel"
           aria-labelledby={`part-tab-${index}`}
           key={part.title}
-          className="codedna-slide-in relative min-w-0 overflow-hidden rounded-3xl border border-line bg-surface/70 bg-[radial-gradient(rgb(var(--color-line))_1px,transparent_1px)] p-5 [background-size:20px_20px] sm:p-8"
+          className="codedna-slide-in relative min-w-0 overflow-hidden rounded-xl border border-line bg-surface/70 bg-[radial-gradient(rgb(var(--color-line))_1px,transparent_1px)] p-5 [background-size:20px_20px] sm:p-8"
         >
           <div className="pointer-events-none absolute -top-24 left-1/2 h-64 w-[80%] -translate-x-1/2 rounded-full bg-[rgb(var(--part)/0.16)] blur-3xl" aria-hidden="true" />
           <div className="relative flex flex-wrap items-start justify-between gap-4">
@@ -402,7 +402,7 @@ export function MyApp() {
               <DnaPath entries={entries} selectedId={current?.lesson.id} playingId={play?.id} onSelect={select} label={`Lessons in ${part.title}`} reduced={reduced} />
             </div>
           ) : (
-            <p className="relative mt-6 rounded-2xl border border-dashed border-line bg-surface p-4 text-[14px] text-muted">No lessons here: this part only has small details, like typing or opening a link.</p>
+            <p className="relative mt-6 rounded-xl border border-dashed border-line bg-surface p-4 text-[14px] text-muted">No lessons here: this part only has small details, like typing or opening a link.</p>
           )}
 
           {quiet.length || (!order.length && part.areas.length === 1) ? (
@@ -415,7 +415,7 @@ export function MyApp() {
           ) : null}
 
           {nextPart ? (
-            <button type="button" onClick={() => pickPart(index + 1)} className={cn('relative mt-6 flex w-full items-center justify-between gap-3 rounded-2xl border border-line bg-surface px-4 py-3 text-left text-[14px] text-muted shadow-card hover:border-accent/50 hover:text-ink', focus)}>
+            <button type="button" onClick={() => pickPart(index + 1)} className={cn('relative mt-6 flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left text-[14px] text-muted shadow-card hover:border-accent/50 hover:text-ink', focus)}>
               <span>
                 Next part: <span className="font-semibold text-ink">{nextPart.title}</span>
               </span>
@@ -425,7 +425,7 @@ export function MyApp() {
         </section>
 
         {/* 3 · The chosen lesson */}
-        <aside aria-label="Lesson details" className="relative hidden overflow-hidden rounded-3xl border border-line bg-surface p-6 shadow-card lg:sticky lg:top-8 lg:block lg:max-h-[calc(100vh-4rem)] lg:self-start lg:overflow-y-auto xl:p-7">
+        <aside aria-label="Lesson details" className="relative hidden overflow-hidden rounded-xl border border-line bg-surface p-6 shadow-card lg:sticky lg:top-8 lg:block lg:max-h-[calc(100vh-4rem)] lg:self-start lg:overflow-y-auto xl:p-7">
           <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[rgb(var(--part)/0.14)] to-transparent" aria-hidden="true" />
           <div className="absolute inset-x-0 top-0 h-1 bg-[rgb(var(--part))]" aria-hidden="true" />
           <div className="relative">{inspector ?? <p className="text-[14px] text-muted">Pick a lesson on the strand to see it here.</p>}</div>
@@ -451,7 +451,7 @@ export function MyApp() {
               </div>
             </>
           ) : (
-            <div className="fixed inset-x-3 bottom-3 z-20 flex items-center gap-3 rounded-2xl border border-line bg-surface/95 p-2.5 pl-3 shadow-lift backdrop-blur-md">
+            <div className="fixed inset-x-3 bottom-3 z-20 flex items-center gap-3 rounded-xl border border-line bg-surface/95 p-2.5 pl-3 shadow-lift backdrop-blur-md">
               <button type="button" onClick={() => setSheet(true)} className={cn('min-w-0 flex-1 text-left', focus)}>
                 <span className="block text-[11.5px] font-semibold uppercase tracking-wider text-[rgb(var(--part))]">{currentItem.state === 'next' ? 'Up next' : currentItem.state === 'done' ? 'Done' : 'Locked'}</span>
                 <span className="block truncate text-[14px] font-semibold text-ink">{current.lesson.title}</span>

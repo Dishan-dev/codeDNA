@@ -19,7 +19,7 @@ const STOP_HEALTH = { passed: 'works', failed: 'broken', warning: 'look', untest
 const SOURCE_TEXT: Record<DataSource, string> = { form: 'from the form', url: 'from the address', body: 'in the request', props: 'from props', args: 'passed in', db: 'from the database' };
 /** Each layer keeps one shape, so Screen, Server and Database read apart without colour. */
 const LAYER_SHAPE: Record<Layer, string> = {
-  screen: 'rounded-2xl',
+  screen: 'rounded-xl',
   server: 'rounded-md',
   database: '[border-radius:50%/16px]',
 };
@@ -104,14 +104,14 @@ function ForkStub({ node, forks, onChoose, onSelect }: { node: MapNode; forks: F
       );
   } else if (others.length > 1)
     content = (
-      <button type="button" tabIndex={-1} onClick={onSelect} className={cn(pill, 'border-line text-muted hover:border-white/30 hover:text-ink', focus)}>
+      <button type="button" tabIndex={-1} onClick={onSelect} className={cn(pill, 'border-line text-muted hover:border-accent/60 hover:text-ink', focus)}>
         {`${others.length} other ways the code can go`}
       </button>
     );
   else {
     const { fork: only, way } = others[0]!;
     content = (
-      <button type="button" tabIndex={-1} onClick={() => onChoose(only, way.outcomeId)} title={`If ${only.condition} is ${way.label.toLowerCase()}: ${way.next?.title ?? 'it carries on'}`} className={cn(pill, 'border-line text-muted hover:border-white/30 hover:text-ink', focus)}>
+      <button type="button" tabIndex={-1} onClick={() => onChoose(only, way.outcomeId)} title={`If ${only.condition} is ${way.label.toLowerCase()}: ${way.next?.title ?? 'it carries on'}`} className={cn(pill, 'border-line text-muted hover:border-accent/60 hover:text-ink', focus)}>
         {`Other way: ${way.next?.title ?? way.label}`}
       </button>
     );
@@ -135,7 +135,7 @@ function NodeBody({ node, detail, forks }: { node: MapNode; detail: Detail; fork
           </span>
           <span className={cn('text-[10.5px] font-semibold uppercase tracking-[0.1em]', item.unknown ? 'text-muted' : 'text-warning')}>{item.unknown ? 'Can’t see' : 'Check'}</span>
         </span>
-        <span className="mt-1.5 block truncate text-[14px] font-semibold text-ink">{item.label}</span>
+        <span className="mt-1.5 block truncate text-[14.5px] font-bold text-ink">{item.label}</span>
         {detail === 'detail' ? item.unknown ? <span className="mt-0.5 block text-[11.5px] leading-snug text-muted">The database may check too</span> : item.condition ? <code className="mt-0.5 block truncate font-mono text-[11.5px] text-muted">{`if (${item.condition})`}</code> : null : null}
         {detail === 'detail' && item.where ? <span className="block truncate text-[11px] text-muted">{item.where}</span> : null}
       </>
@@ -144,17 +144,17 @@ function NodeBody({ node, detail, forks }: { node: MapNode; detail: Detail; fork
   return (
     <>
       <span className="flex items-center gap-2">
-        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md border border-line bg-surface-2 text-ink" aria-hidden="true">
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full border-[3px] border-[rgb(var(--line))] bg-code text-ink" aria-hidden="true">
           <Icon name={item.returning ? 'back' : LAYER_ICON[item.layer]} className="h-3.5 w-3.5" />
         </span>
-        <span className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-muted">{LAYER_TEXT[item.layer].label}</span>
+        <span className="text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-muted">{LAYER_TEXT[item.layer].label}</span>
         <span className="ml-auto flex items-center gap-1.5">
           {item.unknown ? <Icon name="unknown" className="h-3.5 w-3.5 text-muted" /> : null}
           {forks?.length ? <Icon name="branch" className="h-3.5 w-3.5 text-muted" /> : null}
           <HealthLight health={health} />
         </span>
       </span>
-      <span className={cn('mt-1.5 block text-[14px] font-semibold leading-snug text-ink', detail === 'detail' ? 'line-clamp-2' : 'truncate')}>{item.purpose}</span>
+      <span className={cn('mt-1.5 block text-[14.5px] font-bold leading-snug text-ink', detail === 'detail' ? 'line-clamp-2' : 'truncate')}>{item.purpose}</span>
       {detail === 'detail' ? (
         <>
           <span className="mt-0.5 block truncate font-mono text-[11px] text-muted">{item.path}</span>
@@ -178,17 +178,17 @@ function nodeLabel(node: MapNode, count: number, forks: Fork[] | undefined) {
 }
 
 /** One stop or gate on the map. */
-function MapNodeView({ node, count, detail, selected, forks, onSelect, onKey, buttonRef }: { node: MapNode; count: number; detail: Detail; selected: boolean; forks: Fork[] | undefined; onSelect: () => void; onKey: (event: KeyboardEvent<HTMLButtonElement>) => void; buttonRef: (element: HTMLButtonElement | null) => void }) {
+function MapNodeView({ node, count, detail, selected, forks, onSelect, onKey, buttonRef, ahead = false }: { node: MapNode; count: number; detail: Detail; selected: boolean; forks: Fork[] | undefined; ahead?: boolean; onSelect: () => void; onKey: (event: KeyboardEvent<HTMLButtonElement>) => void; buttonRef: (element: HTMLButtonElement | null) => void }) {
   const item = node.item;
   const tone =
     item.type === 'gate'
       ? item.unknown
-        ? 'border-dashed border-white/25 bg-bg'
-        : 'border-warning/50 bg-warning-soft/70'
+        ? 'border-dashed border-muted/60 bg-code'
+        : 'border-warning bg-warning-soft'
       : cn(
-          'bg-surface',
-          item.state === 'failed' ? 'border-danger/70' : item.state === 'passed' ? 'border-success/40' : item.state === 'warning' ? 'border-warning/50' : 'border-line',
-          item.unknown && item.state === 'untested' && 'border-dashed border-white/25',
+          'codedna-strip bg-surface',
+          item.state === 'failed' ? 'border-danger' : item.state === 'passed' ? 'border-success/60' : item.state === 'warning' ? 'border-warning/70' : 'border-line',
+          item.unknown && item.state === 'untested' && 'border-dashed border-muted/60',
         );
   return (
     <button
@@ -197,15 +197,16 @@ function MapNodeView({ node, count, detail, selected, forks, onSelect, onKey, bu
       id={`map-${item.id}`}
       tabIndex={selected ? 0 : -1}
       aria-current={selected ? 'step' : undefined}
-      aria-label={nodeLabel(node, count, forks)}
+      aria-label={`${nodeLabel(node, count, forks)}${ahead ? ' The run hasn’t reached it.' : ''}`}
       onClick={onSelect}
       onKeyDown={onKey}
       className={cn(
-        'absolute border px-3 py-2.5 text-left shadow-card transition-[box-shadow,border-color,transform] duration-200',
+        'absolute border-2 py-2.5 pl-4 pr-3 text-left transition-[box-shadow,border-color,transform] duration-200',
         item.type === 'gate' ? 'rounded-[18px]' : LAYER_SHAPE[item.layer],
         item.type === 'stop' && item.layer === 'database' && 'px-5 py-3',
         tone,
-        selected ? 'z-10 shadow-lift ring-2 ring-accent/80 ring-offset-2 ring-offset-bg' : 'hover:-translate-y-0.5 hover:border-white/30',
+        selected ? 'z-10 shadow-lift ring-[3px] ring-accent ring-offset-2 ring-offset-code' : 'hover:-translate-y-0.5 hover:border-muted',
+        ahead && !selected && 'opacity-40',
         focus,
       )}
       style={{ left: node.x, top: node.y, width: node.w, height: node.h }}
@@ -236,9 +237,9 @@ function ZoomButton({ label, onClick, children }: { label: string; onClick: () =
 
 function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; hint: string }[]; onChange: (value: T) => void }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex rounded-xl border border-line bg-surface p-0.5">
+    <div role="group" aria-label={label} className="inline-flex rounded-lg border border-line bg-surface p-0.5">
       {options.map((option) => (
-        <button key={option.id} type="button" aria-pressed={value === option.id} title={option.hint} onClick={() => onChange(option.id)} className={cn('rounded-[10px] px-3 py-1.5 text-[13px] font-medium transition-colors', value === option.id ? 'bg-surface-2 text-ink shadow-card' : 'text-muted hover:text-ink', focus)}>
+        <button key={option.id} type="button" aria-pressed={value === option.id} title={option.hint} onClick={() => onChange(option.id)} className={cn('rounded-md px-3 py-1.5 text-[13px] font-bold transition-colors', value === option.id ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink', focus)}>
           {option.label}
         </button>
       ))}
@@ -353,7 +354,7 @@ function DeveloperFacts({ shown, base }: { shown: Shown; base: string }) {
 }
 
 /** The inspector: what the picked stop or gate is, its steps, and the picked step's code. */
-function Inspector({ item, index, count, shown, forks, feature, base, onPick, onChoose, onMove }: { item: TripItem; index: number; count: number; shown: Shown; forks: Fork[]; feature: Feature; base: string; onPick: (step: Shown) => void; onChoose: (fork: Fork, outcomeId: string) => void; onMove: (delta: number) => void }) {
+function Inspector({ item, index, count, shown, forks, feature, base, onPick, onChoose, onMove }: { item: TripItem; index: number; count: number; shown: Shown; forks: Fork[]; feature: Feature; base: string; onPick: (step: Shown) => void; onChoose: (fork: Fork, outcomeId: string) => void; onMove: ((delta: number) => void) | undefined }) {
   const steps = stepsOf(item);
   const stepFork = forks.find((fork) => fork.branch.stepId === shown.id);
   const otherForks = forks.filter((fork) => fork !== stepFork);
@@ -376,17 +377,19 @@ function Inspector({ item, index, count, shown, forks, feature, base, onPick, on
           )}
           <span className="font-normal normal-case tracking-normal">{`· ${index + 1} of ${count}`}</span>
         </p>
-        <div className="flex gap-1">
-          <ZoomButton label="Previous stop" onClick={() => onMove(-1)}>
-            <Icon name="back" className="h-4 w-4" />
-          </ZoomButton>
-          <ZoomButton label="Next stop" onClick={() => onMove(1)}>
-            <Icon name="next" className="h-4 w-4" />
-          </ZoomButton>
-        </div>
+        {onMove ? (
+          <div className="flex gap-1">
+            <ZoomButton label="Previous stop" onClick={() => onMove(-1)}>
+              <Icon name="back" className="h-4 w-4" />
+            </ZoomButton>
+            <ZoomButton label="Next stop" onClick={() => onMove(1)}>
+              <Icon name="next" className="h-4 w-4" />
+            </ZoomButton>
+          </div>
+        ) : null}
       </div>
       <div>
-        <h2 className="text-[20px] font-semibold leading-tight text-ink">{itemName(item)}</h2>
+        <h2 className="text-[22px] font-extrabold leading-tight text-ink">{itemName(item)}</h2>
         {item.type === 'stop' ? (
           <p className="mt-1 text-[13px] text-muted">
             {item.layer === 'database' ? `Through ${item.path}` : <span className="font-mono">{item.path}</span>}
@@ -485,7 +488,7 @@ function Inspector({ item, index, count, shown, forks, feature, base, onPick, on
  * last test) shows travelling there. Pan by dragging, zoom with the buttons or Ctrl + scroll, walk
  * with the arrow keys. The list view next to it says the same in order, for every reader.
  */
-export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onChoose }: { feature: Feature; trip: FlowTrip; choices: Choices; shown: Shown; base: string; onPick: (step: Shown) => void; onChoose: (branchId: string, outcomeId: string, next?: string) => void }) {
+export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onChoose, walkButtons = true, reached }: { feature: Feature; trip: FlowTrip; choices: Choices; shown: Shown; base: string; onPick: (step: Shown) => void; onChoose: (branchId: string, outcomeId: string, next?: string) => void; /** False where the page has its own step controls (Watch it). */ walkButtons?: boolean; /** For a test replay: how far along the trip the run has got; stops after it stay dim. */ reached?: number }) {
   const reduced = useReducedMotion();
   const [detail, setDetail] = useStored<Detail>('codedna:flow-detail', 'overview', ['overview', 'detail']);
   const map: FlowMap = useMemo(() => layoutFlow(trip, detail, feature.partial), [trip, detail, feature.partial]);
@@ -538,7 +541,8 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
       setView((current) => revealView(current, node, box));
     }
     if (lastSelected.current !== selected) {
-      const edge = map.edges.find((item) => item.to === selected && selected === lastSelected.current + 1);
+      // Moving on along the trip sends the data along the arrow into the new stop.
+      const edge = map.edges.find((item) => item.to === selected && selected > lastSelected.current);
       if (edge?.data && !reduced) setPlay((current) => ({ edge: edge.from, key: (current?.key ?? 0) + 1 }));
       lastSelected.current = selected;
     }
@@ -644,7 +648,7 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
               { id: 'detail', label: 'Details', hint: 'Also file paths, checks in the code, steps and unknown parts' },
             ]}
           />
-          <div className="flex items-center gap-0.5 rounded-xl border border-line bg-surface p-0.5" role="group" aria-label="Zoom">
+          <div className="flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5" role="group" aria-label="Zoom">
             <ZoomButton label="Zoom out" onClick={() => zoomBy(1 / 1.2)}>
               −
             </ZoomButton>
@@ -668,24 +672,27 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
           onPointerMove={pointerMove}
           onPointerUp={pointerUp}
           onPointerCancel={pointerUp}
-          className="relative mt-3 cursor-grab touch-pan-y select-none overflow-hidden rounded-2xl border border-line bg-[radial-gradient(rgb(var(--color-line))_1px,transparent_1px)] [background-size:22px_22px] active:cursor-grabbing"
+          className="codedna-map-grid relative mt-3 cursor-grab touch-pan-y select-none overflow-hidden rounded-xl border border-line active:cursor-grabbing"
           style={{ height }}
         >
           <div className={cn('absolute left-0 top-0 origin-top-left', smooth && 'transition-transform duration-500 ease-[cubic-bezier(.22,.8,.3,1)]')} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, width: map.width, height: map.height }} onTransitionEnd={() => setSmooth(false)}>
             {map.lanes.map((lane) => (
-              <div key={lane.layer} className={cn('absolute -left-[4000px] border-t border-line/70', lane.layer === 'server' ? 'bg-white/[0.015]' : 'bg-transparent')} style={{ top: lane.top, height: lane.height, width: map.width + 8000 }} aria-hidden="true">
+              <div key={lane.layer} className={cn('absolute -left-[4000px] border-t border-dashed border-line', lane.layer === 'server' ? 'bg-white/[0.018]' : 'bg-transparent')} style={{ top: lane.top, height: lane.height, width: map.width + 8000 }} aria-hidden="true">
               </div>
             ))}
             <svg className="absolute left-0 top-0 overflow-visible" width={map.width} height={map.height} aria-hidden="true">
               <defs>
-                <marker id="flow-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-                  <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" />
+                <marker id="flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+                  <path d="M 0 0 L 10 5 L 0 10 z" fill="rgb(var(--line))" stroke="rgb(var(--color-code))" strokeWidth="1.5" />
                 </marker>
               </defs>
               {map.edges.map((edge) => (
-                <path key={edge.from} d={edge.d} fill="none" strokeWidth={touching.has(edge.from) ? 2 : 1.5} className={cn('transition-colors duration-300', touching.has(edge.from) ? 'text-ink/70' : 'text-white/20')} stroke="currentColor" markerEnd="url(#flow-arrow)" />
+                <g key={edge.from}>
+                  <path d={edge.d} fill="none" strokeWidth={touching.has(edge.from) ? 7 : 5.5} strokeLinecap="round" stroke="rgb(var(--line))" strokeDasharray={reached !== undefined && edge.to > reached ? '2 10' : undefined} opacity={reached !== undefined && edge.to > reached ? 0.3 : touching.has(edge.from) ? 1 : 0.55} className="transition-[opacity,stroke-width] duration-300" />
+                  <path d={edge.d} fill="none" strokeWidth={1.25} stroke="rgb(var(--color-code))" strokeDasharray="1 9" strokeLinecap="round" markerEnd="url(#flow-arrow)" className="text-[rgb(var(--line))]" />
+                </g>
               ))}
-              {map.end ? <path d={map.end.d} fill="none" strokeWidth={1.5} strokeDasharray="5 5" className="text-white/20" stroke="currentColor" /> : null}
+              {map.end ? <path d={map.end.d} fill="none" strokeWidth={4} strokeDasharray="2 10" strokeLinecap="round" stroke="rgb(var(--line))" opacity={0.6} /> : null}
             </svg>
             {map.edges.map((edge) => (
               <EdgeLabel key={edge.from} edge={edge} detail={detail} />
@@ -700,6 +707,7 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
                 count={count}
                 detail={detail}
                 selected={node.index === selected}
+                ahead={reached !== undefined && node.index > reached}
                 forks={forks.get(node.index)}
                 onSelect={() => pick(node.index)}
                 onKey={onNodeKey}
@@ -722,7 +730,7 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
             <span
               key={lane.layer}
               aria-hidden="true"
-              className={cn('pointer-events-none absolute left-3 flex items-center gap-1.5 whitespace-nowrap rounded-md bg-bg/80 px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted backdrop-blur-sm', smooth && 'transition-[top] duration-500 ease-[cubic-bezier(.22,.8,.3,1)]')}
+              className={cn('pointer-events-none absolute left-3 flex items-center gap-1.5 whitespace-nowrap rounded bg-code/85 px-1.5 py-0.5 text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-muted', smooth && 'transition-[top] duration-500 ease-[cubic-bezier(.22,.8,.3,1)]')}
               style={{ top: view.y + lane.top * view.k + 4 }}
             >
               <Icon name={LAYER_ICON[lane.layer]} className="h-3 w-3" />
@@ -737,7 +745,7 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
         <p className="sr-only" aria-live="polite">{`${selected + 1} of ${count}: ${itemName(item)}`}</p>
       </div>
       <aside aria-label="Inspector" className="min-w-0 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:self-start xl:overflow-y-auto xl:pr-1">
-        <Inspector item={item} index={selected} count={count} shown={shown} forks={forks.get(selected) ?? []} feature={feature} base={base} onPick={onPick} onChoose={choose} onMove={(delta) => pick(selected + delta)} />
+        <Inspector item={item} index={selected} count={count} shown={shown} forks={forks.get(selected) ?? []} feature={feature} base={base} onPick={onPick} onChoose={choose} onMove={walkButtons ? (delta) => pick(selected + delta) : undefined} />
       </aside>
     </div>
   );

@@ -1,12 +1,13 @@
 'use client';
 import NextLink from 'next/link';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { CodePanel, Icon, type Choices, type IconName } from '@codedna/learn-ui';
 import type { Step } from '@codedna/shared';
 import { brokenReports } from '@/lib/broken';
 import { holderOf } from '@/lib/flow-explorer';
 import { flowTrip, LAYER_TEXT, type Layer, type TripGate, type TripStop } from '@/lib/flow-model';
 import { pageText } from '@/lib/flows';
+import { lineColors } from '@/lib/network';
 import { scanQuality, SEVERITY_ORDER } from '@/lib/quality';
 import { flowViews } from '@/lib/qa-flows';
 import { cn } from '@/lib/utils';
@@ -16,6 +17,7 @@ import { FlowExplorer, useStored, type Shown } from './flow-explorer';
 import { HEALTH, HealthLight, healthOf, type Health } from './home';
 import { Glossed } from './glossary';
 import { useRepo } from './repo-shell';
+import { LineBadge } from './transit-map';
 import { ButtonLink, PageMessage, focus } from './ui';
 
 const LAYER_ICON: Record<Layer, IconName> = { screen: 'screen', server: 'server', database: 'database' };
@@ -39,7 +41,7 @@ function Gate({ gate, selected, onSelect, inline }: { gate: TripGate; selected: 
           type="button"
           onClick={() => onSelect(gate.step)}
           aria-pressed={selected}
-          className={cn('flex w-full flex-wrap items-center gap-3 rounded-2xl border border-dashed border-line p-3 text-left text-muted transition-colors hover:border-white/25', selected && 'border-white/40', focus)}
+          className={cn('flex w-full flex-wrap items-center gap-3 rounded-xl border border-dashed border-line p-3 text-left text-muted transition-colors hover:border-white/25', selected && 'border-white/40', focus)}
         >
           <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-xl border border-dashed border-line" aria-hidden="true">
             <Icon name="unknown" className="h-4 w-4" />
@@ -59,7 +61,7 @@ function Gate({ gate, selected, onSelect, inline }: { gate: TripGate; selected: 
         type="button"
         onClick={() => onSelect(gate.step)}
         aria-pressed={selected}
-        className={cn('flex w-full flex-wrap items-center gap-3 rounded-2xl border border-warning/40 bg-warning-soft/60 p-3 text-left transition-colors hover:border-warning/70', selected && 'border-warning', focus)}
+        className={cn('flex w-full flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning-soft/60 p-3 text-left transition-colors hover:border-warning/70', selected && 'border-warning', focus)}
       >
         <span className="grid h-[38px] w-[38px] shrink-0 rotate-45 place-items-center rounded-lg border border-warning/50 bg-bg text-warning" aria-hidden="true">
           <Icon name="lock" className="h-4 w-4 -rotate-45" />
@@ -85,8 +87,8 @@ function Stop({ stop, selected, onSelect, base, slugPath, inline }: { stop: Trip
   const health = STOP_HEALTH[stop.state];
   const [open, setOpen] = useState(stop.state === 'failed');
   return (
-    <li id={`stop-${stop.id}`} className={cn('codedna-sheen scroll-mt-20 rounded-2xl lg:scroll-mt-6 border bg-surface shadow-card', stop.state === 'failed' ? 'border-danger/50' : stop.state === 'passed' ? 'border-success/30' : 'border-line')}>
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn('flex w-full items-center gap-3 rounded-2xl text-left', stop.returning ? 'px-3 py-2' : 'p-3', focus)}>
+    <li id={`stop-${stop.id}`} className={cn('scroll-mt-20 rounded-xl lg:scroll-mt-6 border bg-surface shadow-card', stop.state === 'failed' ? 'border-danger/50' : stop.state === 'passed' ? 'border-success/30' : 'border-line')}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn('flex w-full items-center gap-3 rounded-xl text-left', stop.returning ? 'px-3 py-2' : 'p-3', focus)}>
         <span className={cn('grid shrink-0 place-items-center rounded-xl border border-line bg-surface-2', stop.returning ? 'h-7 w-7' : 'h-[38px] w-[38px]', stop.state === 'failed' ? 'text-danger' : 'text-ink')} aria-hidden="true">
           <Icon name={stop.returning ? 'back' : LAYER_ICON[stop.layer]} className={stop.returning ? 'h-3.5 w-3.5' : 'h-[18px] w-[18px]'} />
         </span>
@@ -179,6 +181,7 @@ export function FlowTrip({ slug }: { slug: string }) {
   // Map or list: the map unless the learner picked the list, which is remembered.
   const [view, setView] = useStored<'map' | 'list'>('codedna:flow-view', 'map', ['map', 'list']);
   const state = useMemo(() => (feature ? flowViews([feature], qa.report).get(feature.id)?.state : undefined), [feature, qa.report]);
+  const line = useMemo(() => (feature ? lineColors(bundle).get(feature.id) : undefined), [bundle, feature]);
   const firstBroken = trip?.items.find((item): item is TripStop => item.type === 'stop' && item.state === 'failed');
   const broken = useMemo(() => (feature ? brokenReports(qa.report, [feature]) : []), [feature, qa.report]);
   const [picked, setPicked] = useState<Shown | undefined>(firstBroken?.steps[0]);
@@ -233,7 +236,7 @@ export function FlowTrip({ slug }: { slug: string }) {
   ) : null;
 
   return (
-    <div>
+    <div style={line ? ({ '--line': line.color } as CSSProperties) : undefined}>
       <ButtonLink href={base} variant="quiet" icon="back" className="-ml-2 text-sm text-muted">
         All flows
       </ButtonLink>
@@ -248,7 +251,10 @@ export function FlowTrip({ slug }: { slug: string }) {
               </span>
             ) : null}
           </p>
-          <h1 className="mt-1.5 text-3xl font-semibold tracking-tight text-ink sm:text-[34px]">{feature.title}</h1>
+          <h1 className="mt-1.5 flex items-center gap-3 text-3xl font-extrabold tracking-tight text-ink sm:text-[36px]">
+            {line ? <LineBadge line={line} size="lg" /> : null}
+            {feature.title}
+          </h1>
           <p className="mt-2 max-w-2xl text-[15px] leading-relaxed text-muted">
             {[where, `goes through ${files} file${files === 1 ? '' : 's'}`, saves ? 'saves or reads data' : undefined].filter(Boolean).join(' · ')}
           </p>
@@ -287,7 +293,7 @@ export function FlowTrip({ slug }: { slug: string }) {
           </div>
         </section>
       ) : trip.failure ? (
-        <p className="mt-6 rounded-2xl border border-danger/40 bg-danger-soft px-4 py-3 text-[14px] text-danger">{`The last test broke: ${trip.failure}`}</p>
+        <p className="mt-6 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-[14px] text-danger">{`The last test broke: ${trip.failure}`}</p>
       ) : null}
 
       <ul aria-label="How to read this trip" className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-muted">
@@ -319,14 +325,14 @@ export function FlowTrip({ slug }: { slug: string }) {
 
       <div id="trip" className="mt-4 scroll-mt-6">
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div role="group" aria-label="Show the flow as" className="inline-flex rounded-xl border border-line bg-surface p-0.5">
+          <div role="group" aria-label="Show the flow as" className="inline-flex rounded-lg border border-line bg-surface p-0.5">
             {(
               [
                 ['map', 'Map', 'The flow as a map you can move around'],
                 ['list', 'List', 'The same flow as a list, in order'],
               ] as const
             ).map(([id, label, hint]) => (
-              <button key={id} type="button" aria-pressed={mapShown === (id === 'map')} title={hint} onClick={() => setView(id)} className={cn('rounded-[10px] px-3 py-1.5 text-[13px] font-medium transition-colors', mapShown === (id === 'map') ? 'bg-surface-2 text-ink shadow-card' : 'text-muted hover:text-ink', focus)}>
+              <button key={id} type="button" aria-pressed={mapShown === (id === 'map')} title={hint} onClick={() => setView(id)} className={cn('rounded-md px-3 py-1.5 text-[13px] font-bold transition-colors', mapShown === (id === 'map') ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink', focus)}>
                 {label}
               </button>
             ))}

@@ -69,8 +69,10 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
     {
       title: 'Your app',
       items: [
-        { href: base, label: 'Home', icon: 'screen', active: pathname === base || at('/flow') || at('/story') || at('/file'), badge: flowsBroken ? `${flowsBroken} broken` : undefined, badgeTone: 'warning' },
+        { href: base, label: 'Home', icon: 'branch', active: pathname === base || at('/flow') || at('/story') || at('/file') || at('/map'), badge: flowsBroken ? `${flowsBroken} broken` : undefined, badgeTone: 'warning' },
         { href: `${base}/access`, label: 'Who can do what', icon: 'lock', active: at('/access') },
+        { href: `${base}/qa`, label: 'Testing', icon: 'play', active: at('/qa') },
+        { href: `${base}/quality`, label: 'Quality', icon: 'check', active: at('/quality'), badge: risky ? String(risky) : undefined, badgeTone: 'warning' },
       ],
     },
     {
@@ -78,9 +80,6 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
       href: `${base}/more`,
       items: [
         { href: `${base}/learn`, label: 'Learn', icon: 'book', active: at('/learn'), badge: bundle.plan.path.length ? `${done}/${bundle.plan.path.length}` : undefined, badgeTone: 'accent' },
-        { href: `${base}/qa`, label: 'Testing', icon: 'play', active: at('/qa') },
-        { href: `${base}/quality`, label: 'Quality', icon: 'check', active: at('/quality'), badge: risky ? String(risky) : undefined, badgeTone: 'warning' },
-        { href: `${base}/map`, label: 'Map', icon: 'branch', active: at('/map') },
         { href: `${base}/code`, label: 'Code', icon: 'code', active: at('/code') },
         { href: `${base}/glossary`, label: 'Glossary', icon: 'lightbulb', active: at('/glossary') },
         { href: `${base}/developer`, label: 'Developer', icon: 'terminal', active: at('/developer') },
@@ -97,7 +96,7 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
       <nav
         aria-label="Repository"
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col border-r border-line bg-surface/95 backdrop-blur-xl transition-[transform,width] duration-300 ease-out',
+          'fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col border-r border-line bg-surface transition-[transform,width] duration-300 ease-out',
           open ? 'translate-x-0 shadow-lift' : '-translate-x-full max-lg:invisible',
           'lg:translate-x-0 lg:shadow-none',
           wide ? 'lg:w-[264px]' : 'lg:w-[76px]',
@@ -106,8 +105,8 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
         {/* Brand and fold */}
         <div className={cn('flex h-16 shrink-0 items-center gap-2 px-4', !wide && 'lg:justify-center lg:px-0')}>
           <Link href="/" aria-label="CodeDNA home" className={cn('flex min-w-0 items-center gap-2.5 rounded-xl', focus)}>
-            <Logo className="h-9 w-9 rounded-xl" />
-            <span className={cn('text-[16px] font-semibold tracking-tight text-ink', !wide && 'lg:sr-only')}>CodeDNA</span>
+            <Logo className="h-9 w-9" />
+            <span className={cn('text-[17px] font-extrabold tracking-tight text-ink', !wide && 'lg:sr-only')}>CodeDNA</span>
           </Link>
           <button type="button" onClick={onClose} aria-label="Close menu" className={cn('ml-auto grid h-9 w-9 place-items-center rounded-lg text-muted hover:bg-surface-2 hover:text-ink lg:hidden', focus)}>
             <Icon name="back" className="h-4 w-4" />
@@ -125,8 +124,8 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
 
         {/* The project */}
         <div className={cn('px-3', !wide && 'lg:px-2')}>
-          <div className={cn('flex items-center gap-3 rounded-2xl border border-line bg-bg/60 p-2.5', !wide && 'lg:justify-center lg:border-transparent lg:bg-transparent lg:p-1')} title={bundle.name}>
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-white/10 bg-gradient-to-b from-surface-2 to-bg text-[14px] font-bold uppercase text-ink shadow-card" aria-hidden="true">
+          <div className={cn('flex items-center gap-3 rounded-xl border border-line bg-bg/60 p-2.5', !wide && 'lg:justify-center lg:border-transparent lg:bg-transparent lg:p-1')} title={bundle.name}>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-ink text-[15px] font-extrabold uppercase text-bg" aria-hidden="true">
               {bundle.name.replace(/^.*\//, '').charAt(0)}
             </span>
             <span className={cn('min-w-0 flex-1', !wide && 'lg:sr-only')}>
@@ -152,7 +151,9 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
                 <p className={cn('mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted', !wide && 'lg:sr-only')}>{group.title}</p>
               )}
               {!wide ? <span className="mx-auto mb-2 hidden h-px w-8 bg-line lg:block" aria-hidden="true" /> : null}
-              <ul className="space-y-0.5">
+              <ul className="relative space-y-0.5">
+                {/* The group is a line on a transit map: every page a station, the one you're on lit up. */}
+                <span className={cn('absolute bottom-5 top-5 w-[3px] rounded-full bg-line', wide ? 'left-[24.5px]' : 'left-[24.5px] lg:left-[28.5px]')} aria-hidden="true" />
                 {group.items.map((item) => (
                   <li key={item.href}>
                     <Link
@@ -160,14 +161,15 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
                       aria-current={item.active ? 'page' : undefined}
                       title={!wide ? item.label : undefined}
                       className={cn(
-                        'group relative flex h-10 items-center gap-3 rounded-xl px-3 text-[14px] font-medium transition-colors',
-                        item.active ? 'codedna-sheen bg-accent-soft text-ink shadow-card' : 'text-muted hover:bg-surface-2/70 hover:text-ink',
+                        'group relative flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-semibold transition-colors',
+                        item.active ? 'bg-surface-2 text-ink' : 'text-muted hover:bg-surface-2/60 hover:text-ink',
                         !wide && 'lg:justify-center lg:px-0',
                         focus,
                       )}
                     >
-                      <span className={cn('codedna-signal absolute -left-3 top-2.5 h-5 w-[3px] rounded-r-full transition-opacity', item.active ? 'opacity-100' : 'opacity-0', !wide && 'lg:-left-2')} aria-hidden="true" />
-                      <Icon name={item.icon} className={cn('h-[18px] w-[18px] shrink-0', item.active ? 'text-ink' : 'text-muted group-hover:text-ink')} />
+                      <span className={cn('relative grid h-7 w-7 shrink-0 place-items-center rounded-full border-[3px] transition-colors', item.active ? 'border-accent bg-accent text-on-accent' : 'border-line bg-surface text-muted group-hover:border-muted group-hover:text-ink')} aria-hidden="true">
+                        <Icon name={item.icon} className="h-3.5 w-3.5" />
+                      </span>
                       <span className={cn('flex-1 truncate', !wide && 'lg:sr-only')}>{item.label}</span>
                       {item.badge ? (
                         <span

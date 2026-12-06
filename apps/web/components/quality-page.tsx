@@ -4,11 +4,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '@codedna/learn-ui';
 import type { Feature } from '@codedna/shared';
 import { pageText } from '@/lib/flows';
-import { SEVERITY_ORDER, scanQuality, type Severity } from '@/lib/quality';
+import { buildNetwork, stationsAt } from '@/lib/network';
+import { SEVERITY_ORDER, scanQuality, type Finding, type Severity } from '@/lib/quality';
 import { cn } from '@/lib/utils';
 import { FindingCard, SEVERITY } from './finding-card';
 import { QaResults, RunQaHelp } from './qa-results';
+import { StationInfo } from './network-panel';
 import { useRepo } from './repo-shell';
+import { TransitMap, type Lens } from './transit-map';
 import { Card, PageHeader, focus } from './ui';
 
 const TRIED_KEY = (id: string) => `codedna:qa-tried:${id}`;
@@ -50,6 +53,18 @@ export function QualityPage() {
   const triedCount = [...report.edgeCases].reduce((sum, [id, cases]) => sum + cases.filter((item) => tried.has(`${id}|${item}`)).length, 0);
   const findings = report.findings.filter((finding) => severity === 'all' || finding.severity === severity);
   const storyHref = (id: string) => (bundle.slugs[id] ? `${base}/flow/${bundle.slugs[id]}` : undefined);
+  const network = useMemo(() => buildNetwork(bundle), [bundle]);
+  const [station, setStation] = useState<string>();
+  // Each finding pinned to the station of the file it points at.
+  const pinned = useMemo(() => {
+    const map = new Map<string, Finding[]>();
+    for (const finding of findings) for (const item of stationsAt(network, finding.where)) map.set(item.id, [...(map.get(item.id) ?? []), finding]);
+    return map;
+  }, [findings, network]);
+  const lens: Lens = useMemo(() => ({ kind: 'quality', findings: pinned }), [pinned]);
+  const loose = findings.filter((finding) => !stationsAt(network, finding.where).length).length;
+  const selected = station ? network.stations.find((item) => item.id === station) : undefined;
+  const shown = selected ? (pinned.get(selected.id) ?? []) : findings;
 
   return (
     <>
@@ -57,45 +72,55 @@ export function QualityPage() {
         Where flows are risky and the edge cases worth trying, read from the code — and, when you run the QA agent on your computer, what your tests and a real browser found.
       </PageHeader>
 
-      <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {SEVERITY_ORDER.map((level) => (
-          <button
-            key={level}
-            type="button"
-            aria-pressed={tab === 'findings' && severity === level}
-            onClick={() => {
+      <section aria-labelledby="risk-map-heading" className="mt-8">
+        <h2 id="risk-map-heading" className="text-[22px] font-extrabold tracking-tight text-ink">
+          Where to look
+        </h2>
+        <p className="mt-1 max-w-3xl text-[14px] text-muted">
+          {`${report.findings.length} finding${report.findings.length === 1 ? '' : 's'} across ${report.scanned} flow${report.scanned === 1 ? '' : 's'}, pinned to the file each one is about. Pick a station to see its findings.`}
+          {loose ? ` ${loose} ${loose === 1 ? 'isn’t' : 'aren’t'} tied to one file and ${loose === 1 ? 'is' : 'are'} only in the list.` : ''}
+        </p>
+        <div className="mt-4">
+          <TransitMap
+            network={network}
+            label="Findings on the map of the app"
+            lens={lens}
+            selected={station}
+            onSelect={(id) => {
+              setStation(id === station ? undefined : id);
               setTab('findings');
-              setSeverity(severity === level ? 'all' : level);
             }}
-            className={cn('rounded-2xl border bg-surface p-4 text-left shadow-card transition-colors', tab === 'findings' && severity === level ? 'border-accent' : 'border-line hover:border-accent/40', focus)}
-          >
-            <span className="flex items-center gap-2 text-[13px] text-muted">
-              <span className={cn('h-2.5 w-2.5 rounded-full', SEVERITY[level].dot)} aria-hidden="true" />
-              {`${SEVERITY[level].label} risk`}
-            </span>
-            <span className="mt-1 block text-[30px] font-semibold tabular-nums leading-tight text-ink">{report.counts[level]}</span>
-          </button>
-        ))}
-        <div className="rounded-2xl border border-line bg-surface p-4 shadow-card">
-          <span className="text-[13px] text-muted">Flows scanned</span>
-          <span className="mt-1 block text-[30px] font-semibold tabular-nums leading-tight text-ink">{report.scanned}</span>
+            height={Math.min(640, Math.max(340, network.height * 0.66 + 56))}
+            toolbar={
+              <div role="group" aria-label="Risk level" className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-0.5">
+                {(['all', ...SEVERITY_ORDER] as const).map((level) => (
+                  <button
+                    key={level}
+                    type="button"
+                    aria-pressed={severity === level}
+                    onClick={() => {
+                      setSeverity(level);
+                      setTab('findings');
+                    }}
+                    className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-bold', severity === level ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink', focus)}
+                  >
+                    {level === 'all' ? null : <span className={cn('h-2 w-2 rounded-full', SEVERITY[level].dot)} aria-hidden="true" />}
+                    {level === 'all' ? `All · ${report.findings.length}` : `${SEVERITY[level].label} · ${report.counts[level]}`}
+                  </button>
+                ))}
+              </div>
+            }
+          />
         </div>
-        <div className="rounded-2xl border border-line bg-surface p-4 shadow-card">
-          <span className="text-[13px] text-muted">Edge cases tried</span>
-          <span className="mt-1 block text-[30px] font-semibold tabular-nums leading-tight text-ink">
-            {triedCount}
-            <span className="text-[18px] font-medium text-muted">{` / ${totalCases}`}</span>
-          </span>
-        </div>
-      </div>
+      </section>
 
       <div className="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0">
-          <div role="tablist" aria-label="Quality views" className="inline-flex gap-1 rounded-xl border border-line bg-surface-2 p-1">
+          <div role="tablist" aria-label="Quality views" className="inline-flex gap-1 rounded-lg border border-line bg-surface p-0.5">
             {(
               [
                 ['findings', `Findings · ${report.findings.length}`],
-                ['edge', `Edge cases · ${totalCases}`],
+                ['edge', `Edge cases · ${triedCount}/${totalCases} tried`],
                 ['runs', qa.report ? `Test runs · ${runs}` : 'Test runs'],
               ] as const
             ).map(([id, label]) => (
@@ -106,7 +131,7 @@ export function QualityPage() {
                 aria-selected={tab === id}
                 aria-controls="quality-panel"
                 onClick={() => setTab(id)}
-                className={cn('h-9 rounded-lg px-4 text-[14px] font-medium', tab === id ? 'bg-surface text-ink shadow-card' : 'text-muted hover:text-ink', focus)}
+                className={cn('h-9 rounded-md px-4 text-[14px] font-bold', tab === id ? 'bg-surface-2 text-ink shadow-[inset_0_-3px_0_rgb(var(--color-accent))]' : 'text-muted hover:text-ink', focus)}
               >
                 {label}
               </button>
@@ -117,9 +142,18 @@ export function QualityPage() {
             {tab === 'runs' ? (
               <QaResults qa={qa} />
             ) : tab === 'findings' ? (
-              findings.length ? (
+              shown.length ? (
+                <>
+                {selected ? (
+                  <div className="mb-3 rounded-xl border border-line bg-surface p-4">
+                    <StationInfo network={network} station={selected} />
+                    <button type="button" onClick={() => setStation(undefined)} className={cn('mt-3 text-[13px] font-semibold text-accent hover:underline', focus)}>
+                      Show every finding
+                    </button>
+                  </div>
+                ) : null}
                 <ul className="space-y-2.5">
-                  {findings.map((finding) => {
+                  {shown.map((finding) => {
                     const feature = finding.featureId ? byId.get(finding.featureId) : undefined;
                     const href = finding.featureId ? storyHref(finding.featureId) : undefined;
                     const cases = finding.featureId ? (report.edgeCases.get(finding.featureId) ?? []) : [];
@@ -139,8 +173,9 @@ export function QualityPage() {
                     );
                   })}
                 </ul>
+                </>
               ) : (
-                <Card className="p-6 text-[14px] text-muted">No findings at this level. That means nothing stood out when reading the code, not that it’s tested.</Card>
+                <Card className="p-6 text-[14px] text-muted">{selected ? `Nothing stood out in ${selected.label.toLowerCase()} at this level. ` : ''}No findings at this level. That means nothing stood out when reading the code, not that it’s tested.</Card>
               )
             ) : totalCases ? (
               <ul className="space-y-3">
@@ -149,7 +184,7 @@ export function QualityPage() {
                   if (!feature) return null;
                   const done = cases.filter((item) => tried.has(`${id}|${item}`)).length;
                   return (
-                    <li key={id} className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
+                    <li key={id} className="rounded-xl border border-line bg-surface p-4 sm:p-5">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <h3 className="text-[16px] font-semibold text-ink">{feature.title}</h3>
                         <span className="text-[12.5px] tabular-nums text-muted">{`${done} of ${cases.length} tried`}</span>
@@ -163,7 +198,7 @@ export function QualityPage() {
                             <li key={item}>
                               <label
                                 className={cn(
-                                  'flex min-h-[40px] cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-[13.5px] transition-colors',
+                                  'flex min-h-[40px] cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-[13.5px] transition-colors',
                                   checked ? 'border-success/40 bg-success-soft/50 text-ink' : 'border-line hover:border-accent/40',
                                 )}
                               >

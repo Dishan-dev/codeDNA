@@ -69,7 +69,7 @@ export function ConfirmSend({ open, url, deployed, onCancel, onConfirm }: { open
     if (!open && element.open) element.close();
   }, [open]);
   return (
-    <dialog ref={dialog} aria-labelledby={titleId} onCancel={onCancel} className="w-[min(92vw,520px)] rounded-2xl border border-line bg-surface p-0 text-ink shadow-lift backdrop:bg-black/40">
+    <dialog ref={dialog} aria-labelledby={titleId} onCancel={onCancel} className="w-[min(92vw,520px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-lift backdrop:bg-black/40">
       <div className="p-6">
         <h2 id={titleId} className="flex items-center gap-2 text-[18px] font-semibold">
           <Icon name="logic" className="h-5 w-5 text-warning" /> Send test data to {url}?

@@ -24,7 +24,7 @@ function LibraryCard({ item }: { item: LibraryRepo }) {
   const { busy, message, stage, importRepo } = useGithubImport();
   const url = `https://github.com/${item.owner}/${item.repo}`;
   return (
-    <li className="flex flex-col rounded-2xl border border-line bg-surface p-5 shadow-card">
+    <li className="flex flex-col rounded-xl border border-line bg-surface p-5 shadow-card">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-[17px] font-semibold text-ink">{item.title}</h3>

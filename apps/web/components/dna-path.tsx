@@ -132,7 +132,7 @@ export function DnaPath({ entries, selectedId, playingId, onSelect, label, reduc
               <div
                 onClick={choose}
                 aria-hidden="true"
-                className={cn('absolute top-1/2 max-w-[44%] -translate-y-1/2 cursor-pointer rounded-2xl px-3.5 py-2 transition-colors', left ? 'text-left' : 'text-right', selected ? 'bg-[rgb(var(--part)/0.14)] shadow-[0_0_0_1px_rgb(var(--part)/0.4)]' : 'bg-surface/90 shadow-[0_0_0_1px_rgb(var(--color-line)/0.6)] backdrop-blur-sm hover:bg-surface')}
+                className={cn('absolute top-1/2 max-w-[44%] -translate-y-1/2 cursor-pointer rounded-xl px-3.5 py-2 transition-colors', left ? 'text-left' : 'text-right', selected ? 'bg-[rgb(var(--part)/0.14)] shadow-[0_0_0_1px_rgb(var(--part)/0.4)]' : 'bg-surface/90 shadow-[0_0_0_1px_rgb(var(--color-line)/0.6)] backdrop-blur-sm hover:bg-surface')}
                 style={left ? { left: `calc(${x}% + 46px)` } : { right: `calc(${100 - x}% + 46px)` }}
               >
                 <p className={cn('text-[16px] font-semibold leading-snug', item.state === 'locked' && !selected ? 'text-ink/85' : 'text-ink')}>{lesson.title}</p>

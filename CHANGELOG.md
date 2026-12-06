@@ -11,6 +11,8 @@ The first public release: the `codedna` command on npm and the hosted site.
 - **`codedna` on npm.** `npx codedna` (or `npm install -g codedna`) reads the app in the current folder and opens it at `http://localhost:3737`. Needs Node.js 20.19+, 22.13+ or 24+. Browser tests use Chrome, Edge or Playwright's Chromium.
 - **Flows from real code.** Each flow is traced from the button a person presses, through the server, to the database and back. It is shown as a trip through the files, with the sign-in checks found and the line behind each step. Anything CodeDNA can't follow is marked as an unknown part.
 - **Flow explorer.** Each flow is a map in Screen, Server and Database lanes that you can pan, zoom, fit and walk with the keyboard. It shows the data on each arrow, gates and their exits, unknown parts, and branches you can follow. An inspector shows each step's explanation, file, line and code. A list view gives the same trip in order.
+- **The app as a transit map.** Home draws every flow as a coloured line through the files it runs in, with shared files as interchanges and checks where they run. Who can do what shows how far a visitor, a signed-in user or a role gets along each line; Quality pins findings to files; Testing paints each file with the last test's result. Watch it plays the flow's map step by step.
+- **Test run replay.** Every tested flow case can be replayed on the flow's map: the stops it reached light up in order, the fields it sent travel along the arrows, and it stops where the run broke.
 - **Who can do what.** A table of flows by visitor, signed-in user and role. It warns where data changes with no check in front.
 - **Lessons.** Short lessons built from the app's own flows, plus a glossary of developer words in plain English.
 - **Testing.**
@@ -23,6 +25,8 @@ The first public release: the `codedna` command on npm and the hosted site.
 - **Hosted site.** Learn the starter apps, or import a public GitHub repo (when `CODEDNA_GITHUB_IMPORT=on`). The hosted site never runs the imported code.
 
 ### Changed since the preview
+
+- A new look: the night transit map, with a signal-yellow accent, the Overpass typeface and the sidebar drawn as a line. The separate App map page is now part of Home.
 
 - Unexecuted checks are never counted as passing. A run that checked nothing says so.
 - Unreachable apps and browser failures are explained, and Stop ends a run and its browser promptly on Windows, macOS and Linux.
