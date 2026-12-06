@@ -93,8 +93,12 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
     <>
       {/* Phones: a scrim behind the open drawer. */}
       <div className={cn('fixed inset-0 z-40 bg-black/60 backdrop-blur-[2px] transition-opacity lg:hidden', open ? 'opacity-100' : 'pointer-events-none opacity-0')} onClick={onClose} aria-hidden="true" />
+      {/* Any link closes the drawer, even one to the page already open (no page change). */}
       <nav
         aria-label="Repository"
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest('a')) onClose();
+        }}
         className={cn(
           'fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col border-r border-line bg-surface transition-[transform,width] duration-300 ease-out',
           open ? 'translate-x-0 shadow-lift' : '-translate-x-full max-lg:invisible',
