@@ -8,10 +8,10 @@ import { JOURNEYS_FILE, buildJourneys, isDestructiveFlow, qaPlanFor, qaTriggerOf
 import { main, type Io } from '../main.js';
 import type { LocalServer } from '../server.js';
 import { checkOwnership } from './browser.js';
-import { boundaryValueFor, valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
+import { boundaryValueFor, refusalOf, valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
 import { formatMarkdown, mergeFlowReport, newRunId } from './index.js';
 import { createProjectStore } from './live.js';
-import { parseTestOutput } from './tests-runner.js';
+import { parseTestOutput, runCommand, STOP_GRACE_MS } from './tests-runner.js';
 import { isLocalUrl, walkTargets } from './walk-runner.js';
 
 const fixture = fileURLToPath(new URL('../../../../packages/core/fixtures/shop-app', import.meta.url));
@@ -63,6 +63,66 @@ describe('reading test output', () => {
     expect(parseTestOutput('\u001b[32mTests  5 passed (5)\u001b[39m')).toMatchObject({ passed: 5, failed: 0 });
     expect(parseTestOutput('done')).toBeUndefined();
   });
+
+  it('reads a summary where every test was skipped', () => {
+    expect(parseTestOutput('      Tests  3 skipped (3)')).toMatchObject({ passed: 0, failed: 0, skipped: 3 });
+  });
+});
+
+describe('running test commands', () => {
+  // A test script whose own child keeps running (and holding the output pipes) after the time limit.
+  function hanging() {
+    const dir = mkdtempSync(join(tmpdir(), 'codedna-hang-'));
+    writeFileSync(
+      join(dir, 'hang.js'),
+      `const { spawn } = require('child_process');
+const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'inherit' });
+require('fs').writeFileSync(${JSON.stringify(join(dir, 'pid.txt'))}, String(child.pid));
+console.log('started');
+setTimeout(() => {}, 60000);`,
+    );
+    return dir;
+  }
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const gone = async (pid: number) => {
+    for (let i = 0; i < 40 && alive(pid); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    return !alive(pid);
+  };
+
+  it('stops a run that goes past its time limit, with everything it started', async () => {
+    const dir = hanging();
+    try {
+      const started = Date.now();
+      const result = await runCommand('node', ['hang.js'], dir, 1_500);
+      expect(result.timedOut).toBe(true);
+      expect(result.stopped).toBeUndefined();
+      expect(result.output).toContain('started');
+      expect(Date.now() - started).toBeLessThan(1_500 + STOP_GRACE_MS + 3_000);
+      expect(await gone(Number(readFileSync(join(dir, 'pid.txt'), 'utf8')))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  it('stops at once when the person stops the run', async () => {
+    const dir = hanging();
+    try {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 1_000);
+      const result = await runCommand('node', ['hang.js'], dir, 60_000, controller.signal);
+      expect(result).toMatchObject({ stopped: true, timedOut: false });
+      expect(await gone(Number(readFileSync(join(dir, 'pid.txt'), 'utf8')))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 });
 
 describe('QA safety and planning', () => {
@@ -143,6 +203,13 @@ describe('QA safety and planning', () => {
 });
 
 describe('reports', () => {
+  it('explains why good test data was refused, instead of calling it a pass', () => {
+    expect(refusalOf([{ status: 401 }], 0)).toContain('needs you to be signed in');
+    expect(refusalOf([{ status: 403 }], 0)).toContain('isn’t allowed');
+    expect(refusalOf([{ status: 422 }], 0)).toContain('refused the test data (422)');
+    expect(refusalOf([{}], 1)).toContain('no answer came back');
+  });
+
   const report = (checks: QaCheck[]): QaReport => ({ version: 1, repoId: 'r', repoName: 'Shop', createdAt: '2026-11-08T00:00:00Z', tool: { name: 'codedna', version: '0' }, appUrl: 'https://shop.example', mode: 'look', suites: [{ runner: 'flows', title: 'Flows', status: 'passed', checks, startedAt: '', durationMs: 0 }] });
   const check = (featureId: string, status: QaCheck['status'], extra: Partial<QaCheck> = {}): QaCheck => ({ id: `flow:${featureId}:reach`, title: `${featureId} — It can be reached`, status, featureId, ...extra });
 
@@ -168,6 +235,13 @@ describe('reports', () => {
     expect(text).toContain('| a — It can be reached <br><sub>/checkout</sub> | Server answers | The server answered with an error: 500 POST /order \\| x |');
     expect(text).toContain('<summary>Passed (1)</summary>');
     expect(text).toContain('[this run](https://github.com/acme/shop/actions/runs/1)');
+  });
+
+  it('never shows a run where nothing ran as a pass', () => {
+    const text = formatMarkdown(report([check('a', 'skipped', { detail: 'Skipped: the run was stopped.' }), check('b', 'skipped', { detail: 'Skipped: the run was stopped.' })]), { features: [] } as never);
+    expect(text).toContain('## ⏭️ CodeDNA QA — Shop');
+    expect(text).toContain('Nothing was actually checked');
+    expect(text).not.toContain('✅');
   });
 });
 
@@ -210,6 +284,24 @@ describe('codedna qa', () => {
       expect(report.suites[0]!.checks[0]).toMatchObject({ status: 'failed', detail: '4 passed, 1 failed.' });
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('fails the run when every test was skipped or none were found, instead of passing it', async () => {
+    for (const output of ['Tests  3 skipped (3)', 'No test files found']) {
+      const dir = project(`node -e "console.log('${output}')"`);
+      try {
+        const result = await run(['qa', dir, '--only', 'tests'], true);
+        expect(result.code, result.out + result.err).toBe(1);
+        expect(result.out).toMatch(/not run: (All 3 tests were skipped|The test script found no tests)/);
+        expect(result.out).toContain('None of its 1 checks ran.');
+        expect(result.err).toContain('Nothing was actually checked');
+        const report = JSON.parse(readFileSync(join(dir, '.codedna', 'qa-report.json'), 'utf8')) as QaReport;
+        expect(report.suites[0]).toMatchObject({ runner: 'tests', status: 'skipped' });
+        expect(report.suites[0]!.checks[0]!.status).toBe('skipped');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     }
   }, 120_000);
 
@@ -289,7 +381,9 @@ describe('running flows on a real browser', () => {
         request.on('data', (chunk) => (body += chunk));
         request.on('end', () => {
           posts.push(`${path} ${body.length}`);
-          if (path === '/api/coupons' || path === '/api/favorites') return void response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+          if (path === '/api/coupons') return void response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+          // Saving favorites needs a session this stand-in never has.
+          if (path === '/api/favorites') return void response.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"sign in"}');
           if (body.length > 1000) return void response.writeHead(500).end('boom');
           if (/coupon=QA/.test(body)) return void response.writeHead(303, { Location: '/orders/123' }).end();
           response.writeHead(200, { 'Content-Type': 'text/html' }).end(html('<p>Thanks!</p>'));
@@ -311,11 +405,11 @@ describe('running flows on a real browser', () => {
   });
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
-  it('runs each flow step by step, finds the planted bugs at the right step, and keeps screenshots', async () => {
+  it('runs each flow step by step, finds the planted bugs at the right step, and keeps screenshots', async ({ skip }) => {
     const dir = project();
     try {
       const result = await run(['qa', dir, '--url', url, '--interact', '--only', 'flows'], true);
-      if (/No browser found/.test(result.out + result.err)) return; // No browser on this machine.
+      if (/No browser found/.test(result.out + result.err)) return skip(); // No browser on this machine.
       const report = JSON.parse(readFileSync(join(dir, '.codedna', 'qa-report.json'), 'utf8')) as QaReport;
       const checks = report.suites[0]!.checks;
       const check = (title: string) => checks.find((item) => item.title === title) as QaCheck;
@@ -362,6 +456,11 @@ describe('running flows on a real browser', () => {
       // Emoji are handled; a click that calls the API passes; the link opens its page.
       expect(check('Place order — Emoji and other alphabets').status).toBe('passed');
       expect(check('Apply coupon — Clicking it works').status).toBe('passed');
+      // A send the server refuses (401) is not a pass, and says what to do.
+      const favorite = checks.find((item) => item.title.startsWith('Save to favorites — ') && item.caseKind === 'happy-path')!;
+      expect(favorite.status, JSON.stringify(favorite)).toBe('warning');
+      expect(favorite.detail).toContain('needs you to be signed in');
+      expect(favorite.steps?.find((step) => step.kind === 'server')).toMatchObject({ status: 'warning', http: { status: 401 } });
       expect(check('Open “Go to checkout” — The link works').status).toBe('passed');
       // A broken page stops the flow at its first step.
       const broken = check('Export orders — It can be reached');
@@ -378,12 +477,12 @@ describe('running flows on a real browser', () => {
     }
   }, 300_000);
 
-  it('without --interact only checks each flow can be reached, and sends nothing', async () => {
+  it('without --interact only checks each flow can be reached, and sends nothing', async ({ skip }) => {
     const dir = project();
     const before = posts.length;
     try {
       const result = await run(['qa', dir, '--url', url, '--only', 'flows'], true);
-      if (/No browser found/.test(result.out + result.err)) return;
+      if (/No browser found/.test(result.out + result.err)) return skip();
       const report = JSON.parse(readFileSync(join(dir, '.codedna', 'qa-report.json'), 'utf8')) as QaReport;
       const checks = report.suites[0]!.checks;
       // It only looks: each flow is reached, and links are followed, but nothing is pressed or sent.
@@ -396,7 +495,7 @@ describe('running flows on a real browser', () => {
     }
   }, 300_000);
 
-  it('runs one flow from the QA flows page through the local server, live, keeping the other results', async () => {
+  it('runs one flow from the QA flows page through the local server, live, keeping the other results', async ({ skip }) => {
     const dir = project();
     let server: LocalServer | undefined;
     try {
@@ -420,7 +519,7 @@ describe('running flows on a real browser', () => {
         await new Promise((resolve) => setTimeout(resolve, 500));
         status = (await (await fetch(`${base}/api/local/qa-run/${id}`)).json()) as QaLiveRun;
       }
-      if (status.state === 'failed' && /No browser found/.test(status.error ?? '')) return;
+      if (status.state === 'failed' && /No browser found/.test(status.error ?? '')) return skip();
       expect(status.state, status.error).toBe('done');
       expect(status.checks.every((item) => item.featureId === placeOrder.id)).toBe(true);
       expect(status.checks.find((item) => item.caseKind === 'empty')?.status).toBe('failed');
@@ -481,11 +580,11 @@ describe('user journeys on a real browser', () => {
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
   const account = { CODEDNA_QA_EMAIL: 'qa@test.dev', CODEDNA_QA_PASSWORD: 'secret' };
 
-  it('runs each journey end to end, signs in when asked, and names the broken point with its HTTP answer', async () => {
+  it('runs each journey end to end, signs in when asked, and names the broken point with its HTTP answer', async ({ skip }) => {
     const dir = project();
     try {
       const result = await run(['qa', dir, '--url', url, '--interact', '--only', 'journeys'], true, { env: account });
-      if (/No browser found/.test(result.out + result.err)) return;
+      if (/No browser found/.test(result.out + result.err)) return skip();
       expect(result.out).toContain('Signs in as qa@test.dev');
       expect(result.out).not.toContain('secret');
       const report = JSON.parse(readFileSync(join(dir, '.codedna', 'qa-report.json'), 'utf8')) as QaReport;
@@ -520,12 +619,30 @@ describe('user journeys on a real browser', () => {
     }
   }, 300_000);
 
-  it('looking only, it stops at sign-in without an account and sends nothing', async () => {
+  it('says to check the test account when its password is wrong, and never writes the password down', async ({ skip }) => {
+    const dir = project();
+    try {
+      const result = await run(['qa', dir, '--url', url, '--interact', '--only', 'journeys'], true, { env: { CODEDNA_QA_EMAIL: 'qa@test.dev', CODEDNA_QA_PASSWORD: 'not-the-Pa55word' } });
+      if (/No browser found/.test(result.out + result.err)) return skip();
+      const saved = readFileSync(join(dir, '.codedna', 'qa-report.json'), 'utf8');
+      const order = (JSON.parse(saved) as QaReport).suites[0]!.checks.find((item) => item.title === 'Place order')!;
+      expect(order.status).toBe('failed');
+      expect(order.detail).toContain('Wrong password');
+      expect(order.detail).toContain('Check the test account’s email and password');
+      expect(saved).not.toContain('not-the-Pa55word');
+      expect(result.out + result.err).not.toContain('not-the-Pa55word');
+      expect(result.code).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
+  it('looking only, it stops at sign-in without an account and sends nothing', async ({ skip }) => {
     const dir = project();
     const before = posts.length;
     try {
       const result = await run(['qa', dir, '--url', url, '--only', 'journeys'], true);
-      if (/No browser found/.test(result.out + result.err)) return;
+      if (/No browser found/.test(result.out + result.err)) return skip();
       const report = JSON.parse(readFileSync(join(dir, '.codedna', 'qa-report.json'), 'utf8')) as QaReport;
       const order = report.suites[0]!.checks.find((item) => item.title === 'Place order')!;
       expect(order.status).toBe('warning');

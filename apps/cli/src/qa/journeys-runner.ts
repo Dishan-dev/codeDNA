@@ -138,6 +138,21 @@ interface JourneyRun {
 }
 
 /** Runs one journey end to end in one browser session, point by point. */
+/** Type the test account into a sign-in form; says what went wrong when a box won't take it. The password is never echoed. */
+async function fillAccount(form: { user: Locator; password: Locator }, account: QaAccount): Promise<string | undefined> {
+  try {
+    await form.user.fill(account.email, { timeout: 3_000 });
+  } catch {
+    return 'The email box on the sign-in form couldn’t be filled in (it may be hidden or read-only).';
+  }
+  try {
+    await form.password.fill(account.password, { timeout: 3_000 });
+  } catch {
+    return 'The password box on the sign-in form couldn’t be filled in (it may be hidden or read-only).';
+  }
+  return undefined;
+}
+
 async function runJourney(browser: Browser, context: QaContext, journey: Journey, stations: JourneyStation[], folder: string): Promise<JourneyRun> {
   const features = new Map(context.bundle.features.map((feature) => [feature.id, feature]));
   const steps: QaStepResult[] = [];
@@ -176,8 +191,8 @@ async function runJourney(browser: Browser, context: QaContext, journey: Journey
     if (!account) return 'This page needs you to sign in. Add a test account on the Testing page (or the CODEDNA_QA_EMAIL and CODEDNA_QA_PASSWORD secrets in CI).';
     const form = await signInForm(page);
     if (!form) return `It went to ${pathOf(page.url())} but CodeDNA couldn’t find a sign-in form there.`;
-    await form.user.fill(account.email, { timeout: 3_000 }).catch(() => undefined);
-    await form.password.fill(account.password, { timeout: 3_000 }).catch(() => undefined);
+    const unfilled = await fillAccount(form, account);
+    if (unfilled) return unfilled;
     add(node('fill', 'Fill in the test account'), 'passed', account.email);
     const mark = since();
     const before = pathOf(page.url());
@@ -314,8 +329,8 @@ async function runJourney(browser: Browser, context: QaContext, journey: Journey
           const form = await signInForm(page);
           if (!context.account) return await breakHere(nodeOf('fill'), 'warning', 'Add a test account on the Testing page to sign in.', station.step, index('fill'));
           if (!form) return await breakHere(nodeOf('fill'), 'failed', 'No email and password fields were found next to the button.', station.step, index('fill'));
-          await form.user.fill(context.account.email).catch(() => undefined);
-          await form.password.fill(context.account.password).catch(() => undefined);
+          const unfilled = await fillAccount(form, context.account);
+          if (unfilled) return await breakHere(nodeOf('fill'), 'failed', unfilled, station.step, index('fill'));
           add(nodeOf('fill'), 'passed', context.account.email);
         } else {
           const form = control.locator('xpath=ancestor::form[1]');

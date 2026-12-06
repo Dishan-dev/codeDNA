@@ -325,6 +325,7 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
     const shouldRefuse = testCase.kind === 'empty' || testCase.kind === 'wrong-format' || testCase.kind === 'boundary' || testCase.kind === 'signed-out';
     const toSignIn = /log-?in|sign-?in|auth/i.test(pathOf(page.url())) && !/log-?in|sign-?in|auth/i.test(urlBefore);
     const refusedStatus = matching.some((item) => item.status === 401 || item.status === 403);
+    const unanswered = matching.filter((item) => item.status === undefined);
     let detail = '';
 
     if (plan.expectations.sendsData || wanted) {
@@ -336,7 +337,8 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
       else add('request', 'Send to the server', feedback ? 'warning' : 'failed', feedback ? `Nothing was sent. ${feedback}` : `Nothing was sent${wanted?.path ? ` to ${wanted.path}` : ''}, and no message said why.`);
       if (serverErrors.length) add('server', 'Server answers', 'failed', `The server answered with an error: ${serverErrors[0]}`, recorded);
       else if (failed.length) add('server', 'Server answers', 'failed', `The request didn’t get an answer: ${failed[0]}`);
-      else if (matching.length) add('server', 'Server answers', 'passed', `Answered ${matching.map((item) => item.status ?? '…').join(', ')}.`);
+      else if (unanswered.length === matching.length && matching.length) add('server', 'Server answers', 'warning', `No answer came back within the wait for ${first!.method} ${pathOf(first!.url)}. The server may be slow or stuck.`, recorded);
+      else if (matching.length) add('server', 'Server answers', testCase.kind === 'happy-path' && !accepted ? 'warning' : 'passed', `Answered ${matching.map((item) => item.status ?? '…').join(', ')}.`, recorded);
       else add('server', 'Server answers', 'skipped', 'Nothing was sent.');
     }
 
@@ -366,6 +368,7 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
       if (moved && allowed.length && !allowed.some((target) => matches(landedAfter, target))) [result, detail] = ['warning', `It went to ${landedAfter}; the code sends people to ${allowed.join(' or ')}.`];
       else if (moved) detail = `It went on to ${landedAfter}.`;
       else if (feedback) [result, detail] = ['warning', `It stayed on the page. ${feedback} Our test values may not fit this form.`];
+      else if (matching.length && !accepted) [result, detail] = ['warning', refusalOf(matching, unanswered.length)];
       else detail = matching.length ? 'Sent and answered without errors.' : 'Ran without errors.';
     } else detail = 'Handled without errors.';
     add('result', 'What happens next', result, detail);
@@ -374,6 +377,16 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
   } finally {
     await session.close().catch(() => undefined);
   }
+}
+
+/** Why a send with good test data wasn't accepted, in words a person can act on. */
+export function refusalOf(answers: readonly { status?: number }[], unanswered: number): string {
+  if (unanswered === answers.length) return 'It was sent, but no answer came back, so CodeDNA can’t say it worked.';
+  const status = answers.find((item) => item.status !== undefined && item.status >= 400)?.status;
+  if (status === 401) return 'The server refused (401): it needs you to be signed in. Give a test account so the run can sign in first.';
+  if (status === 403) return 'The server refused (403): this account isn’t allowed to do this. Use a test account with the right access.';
+  if (status === 404) return 'The server answered 404: the address it sent to wasn’t found.';
+  return `The server refused the test data (${String(status)}). Our test values may not fit what it expects, so this isn’t a pass.`;
 }
 
 const MAX_FEATURES = 60;
