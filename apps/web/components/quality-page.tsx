@@ -1,28 +1,16 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { Icon, RichText } from '@codedna/learn-ui';
+import { Icon } from '@codedna/learn-ui';
 import type { Feature } from '@codedna/shared';
 import { pageText } from '@/lib/flows';
-import { KIND_LABEL, SEVERITY_ORDER, scanQuality, type Severity } from '@/lib/quality';
+import { SEVERITY_ORDER, scanQuality, type Severity } from '@/lib/quality';
 import { cn } from '@/lib/utils';
+import { FindingCard, SEVERITY } from './finding-card';
 import { QaResults, RunQaHelp } from './qa-results';
 import { useRepo } from './repo-shell';
 import { Card, PageHeader, focus } from './ui';
 
-const SEVERITY: Record<Severity, { label: string; chip: string; dot: string }> = {
-  high: {
-    label: 'High',
-    chip: 'bg-danger-soft text-danger',
-    dot: 'bg-danger',
-  },
-  medium: {
-    label: 'Medium',
-    chip: 'bg-warning-soft text-warning',
-    dot: 'bg-warning',
-  },
-  low: { label: 'Low', chip: 'bg-surface-2 text-muted', dot: 'bg-muted' },
-};
 const TRIED_KEY = (id: string) => `codedna:qa-tried:${id}`;
 type Tab = 'findings' | 'edge' | 'runs';
 
@@ -136,18 +124,7 @@ export function QualityPage() {
                     const href = finding.featureId ? storyHref(finding.featureId) : undefined;
                     const cases = finding.featureId ? (report.edgeCases.get(finding.featureId) ?? []) : [];
                     return (
-                      <li key={finding.id} className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className={cn('rounded-full px-2.5 py-0.5 text-[12px] font-semibold', SEVERITY[finding.severity].chip)}>{SEVERITY[finding.severity].label}</span>
-                          <span className="text-[12.5px] font-medium text-muted">{KIND_LABEL[finding.kind]}</span>
-                        </div>
-                        <h3 className="mt-2 text-[16px] font-semibold leading-snug text-ink">{finding.title}</h3>
-                        <p className="mt-1 text-[14px] leading-relaxed text-muted">
-                          <RichText text={finding.plain} />
-                        </p>
-                        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]">
-                          {finding.where ? <code className="font-mono text-[12px] text-muted">{finding.where}</code> : null}
-                          {feature && pageText(feature) ? <span className="text-muted">{pageText(feature)}</span> : null}
+                      <FindingCard key={finding.id} finding={finding} context={feature ? pageText(feature) : undefined}>
                           {href ? (
                             <Link href={href} className={cn('font-medium text-accent hover:underline', focus)}>
                               See the flow →
@@ -158,8 +135,7 @@ export function QualityPage() {
                               {`${cases.length} edge case${cases.length === 1 ? '' : 's'} to try`}
                             </button>
                           ) : null}
-                        </div>
-                      </li>
+                      </FindingCard>
                     );
                   })}
                 </ul>

@@ -41,7 +41,22 @@ export function Term({ entry, children }: { entry: GlossaryEntry; children: Reac
 }
 
 /** Plain text with its glossary words marked, each only the first time, a few per text at most. */
-export function Glossed({ text, limit = 3 }: { text: string; limit?: number }) {
+export function Glossed({ text, limit = 3 }: { text: string; limit?: number }): ReactNode {
+  // `names` in backticks are code: show them as code, and gloss only the words around them.
+  if (/`[^`\n]+`/.test(text))
+    return (
+      <>
+        {text.split(/(`[^`\n]+`)/g).map((part, index) =>
+          part.length > 2 && part.startsWith('`') && part.endsWith('`') ? (
+            <code key={index} className="rounded-md border border-line bg-surface-2 px-1.5 py-px font-mono text-[0.86em] text-ink">
+              {part.slice(1, -1)}
+            </code>
+          ) : (
+            <Glossed key={index} text={part} limit={limit} />
+          ),
+        )}
+      </>
+    );
   const matches = glossaryMatches(text, limit);
   if (!matches.length) return <>{text}</>;
   const parts: ReactNode[] = [];
