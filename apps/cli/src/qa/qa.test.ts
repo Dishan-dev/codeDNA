@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { JOURNEYS_FILE, buildJourneys, isDestructiveFlow, qaPlanFor, qaTriggerOf, validateQaReport, type Feature, type QaCheck, type QaLiveRun, type QaReport, type RepoBundle } from '@codedna/shared';
 import { main, type Io } from '../main.js';
 import type { LocalServer } from '../server.js';
-import { checkOwnership } from './browser.js';
+import { checkOwnership, checkReachable, explainNavigationError, explainNetworkError, launchBrowser, pageStatusOf } from './browser.js';
 import { boundaryValueFor, refusalOf, valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
 import { formatMarkdown, mergeFlowReport, newRunId } from './index.js';
 import { createProjectStore } from './live.js';
@@ -202,6 +202,51 @@ describe('QA safety and planning', () => {
   });
 });
 
+/** A local port with nothing listening on it. */
+async function closedPort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const port = (probe.address() as { port: number }).port;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return port;
+}
+
+describe('explaining failures', () => {
+  const failure = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
+
+  it('says in plain words why the app couldn’t be reached', async () => {
+    expect(explainNetworkError(failure('ECONNREFUSED'), 'http://localhost:3000')).toContain('Nothing is answering at http://localhost:3000. Start your app');
+    expect(explainNetworkError(failure('ENOTFOUND'), 'https://shpo.example')).toContain('shpo.example couldn’t be found');
+    expect(explainNetworkError(Object.assign(new Error('x'), { name: 'TimeoutError' }), 'https://a.example')).toContain('didn’t answer in time');
+    expect(explainNetworkError(failure('CERT_HAS_EXPIRED'), 'https://a.example')).toContain('certificate');
+    const port = await closedPort();
+    expect(await checkReachable(`http://127.0.0.1:${port}`)).toContain('Nothing is answering');
+  });
+
+  it('turns browser navigation errors and page statuses into advice', () => {
+    expect(explainNavigationError('page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:1/\nCall log:','http://localhost:1/')).toContain('Nothing is answering');
+    expect(explainNavigationError('page.goto: Timeout 20000ms exceeded.', 'http://localhost:1/x')).toContain('within 20 seconds');
+    expect(explainNavigationError('page.goto: net::ERR_SOMETHING_NEW', 'u')).toBe('It didn’t open: page.goto: net::ERR_SOMETHING_NEW');
+    expect(pageStatusOf(401)).toMatchObject({ status: 'warning', detail: expect.stringContaining('sign in') });
+    expect(pageStatusOf(403).status).toBe('warning');
+    expect(pageStatusOf(404)).toMatchObject({ status: 'failed', detail: expect.stringContaining('wasn’t found') });
+    expect(pageStatusOf(503).detail).toContain('server failed');
+  });
+
+  it('says why an installed browser wouldn’t start, not only that none was found', async () => {
+    const missing = async () => {
+      throw new Error("browserType.launch: Chromium distribution 'chrome' is not found at C:/x");
+    };
+    await expect(launchBrowser(missing)).rejects.toThrow(/^No browser found that CodeDNA could start\. .*then try again\.$/);
+    let tries = 0;
+    const broken = async () => {
+      if (tries++ === 0) throw new Error('browserType.launch: Browser closed.\n==== logs ====\nmissing libnss3.so');
+      throw new Error("browserType.launch: Executable doesn't exist at /x");
+    };
+    await expect(launchBrowser(broken)).rejects.toThrow(/What happened: Chrome: Browser closed\.$/);
+  });
+});
+
 describe('reports', () => {
   it('explains why good test data was refused, instead of calling it a pass', () => {
     expect(refusalOf([{ status: 401 }], 0)).toContain('needs you to be signed in');
@@ -335,6 +380,24 @@ describe('codedna qa', () => {
     expect(denied.err).toContain('Nothing ran.');
     expect(denied.err).toContain('codedna: allow-testing');
     expect(denied.asked).toEqual([]);
+  }, 60_000);
+
+  it('says once, plainly, that nothing is answering at the address, without starting a browser', async () => {
+    const dir = project();
+    try {
+      const address = `http://127.0.0.1:${await closedPort()}`;
+      const result = await run(['qa', dir, '--url', address, '--only', 'walk,flows'], true);
+      expect(result.code).toBe(1);
+      expect(result.out).toContain(`Nothing is answering at ${address}`);
+      const report = JSON.parse(readFileSync(join(dir, '.codedna', 'qa-report.json'), 'utf8')) as QaReport;
+      expect(report.suites.map((suite) => [suite.runner, suite.status, suite.checks.map((check) => check.title)])).toEqual([
+        ['walk', 'failed', ['The app answers']],
+        ['flows', 'failed', ['The app answers']],
+      ]);
+      expect(existsSync(join(dir, '.codedna', 'qa', report.runId!))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }, 60_000);
 
   it('checks its options', async () => {
@@ -531,6 +594,79 @@ describe('running flows on a real browser', () => {
       expect(report.mode).toBe('full');
     } finally {
       await server?.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
+  it('stops a live run promptly, and counts the case it interrupted as not run', async ({ skip }) => {
+    const dir = project();
+    let server: LocalServer | undefined;
+    try {
+      const learn = await run([dir, '--no-open', '--port', String(4700 + Math.floor(Math.random() * 200))], true, { loadUi: async () => (_request, response) => response.end('ui'), onServer: (started) => (server = started) });
+      const base = server!.url;
+      const id = /\/r\/([a-z0-9-]+)/.exec(learn.out)![1]!;
+      const bundle = (await (await fetch(`${base}/api/local/bundle/${id}`)).json()) as { features: Feature[] };
+      const placeOrder = bundle.features.find((item) => item.title === 'Place order')!;
+      const { token } = (await (await fetch(`${base}/api/local/qa-session/${id}`)).json()) as { token: string };
+      const headers = { 'content-type': 'application/json', 'x-codedna-token': token };
+      await fetch(`${base}/api/local/qa-run/${id}`, { method: 'POST', headers, body: JSON.stringify({ url, mode: 'full', featureIds: [placeOrder.id] }) });
+      let status = (await (await fetch(`${base}/api/local/qa-run/${id}`)).json()) as QaLiveRun;
+      // Stop while the second case is under way.
+      for (let i = 0; i < 240 && status.state === 'running' && !status.checks.length; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        status = (await (await fetch(`${base}/api/local/qa-run/${id}`)).json()) as QaLiveRun;
+      }
+      if (status.state === 'failed' && /No browser found/.test(status.error ?? '')) return skip();
+      expect(status.state).toBe('running');
+      const ranBefore = status.checks.length;
+      expect((await fetch(`${base}/api/local/qa-run/${id}/stop`, { method: 'POST', headers })).status).toBeLessThan(300);
+      const stoppedAt = Date.now();
+      while (status.state === 'running' && Date.now() - stoppedAt < 30_000) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        status = (await (await fetch(`${base}/api/local/qa-run/${id}`)).json()) as QaLiveRun;
+      }
+      expect(status.state, status.error).toBe('stopped');
+      expect(Date.now() - stoppedAt).toBeLessThan(5_000);
+      // Whatever came after the stop is "not run", never a failure caused by the browser closing.
+      const after = status.checks.slice(ranBefore);
+      expect(after.length).toBeGreaterThan(0);
+      for (const check of after) expect(check.status, JSON.stringify(check)).toBe('skipped');
+      expect(after[0]!.detail).toMatch(/stopped/);
+    } finally {
+      await server?.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
+});
+
+describe('pages on a real browser', () => {
+  let server: Server;
+  let url = '';
+  beforeAll(async () => {
+    // The home page opens; checkout is closed to visitors; nothing else exists.
+    server = createServer((request, response) => {
+      const path = (request.url ?? '/').split('?')[0]!;
+      if (path === '/') return void response.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><title>Shop</title><p>Hi</p>');
+      if (path === '/checkout') return void response.writeHead(403, { 'Content-Type': 'text/html' }).end('<p>Forbidden</p>');
+      response.writeHead(404, { 'Content-Type': 'text/html' }).end('<p>Not found</p>');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    url = `http://localhost:${(server.address() as { port: number }).port}`;
+  });
+  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  it('tells a page closed to visitors (403) from one that is missing (404)', async ({ skip }) => {
+    const dir = project();
+    try {
+      const result = await run(['qa', dir, '--url', url, '--only', 'walk'], true);
+      if (/No browser found/.test(result.out + result.err)) return skip();
+      const checks = (JSON.parse(readFileSync(join(dir, '.codedna', 'qa-report.json'), 'utf8')) as QaReport).suites[0]!.checks;
+      expect(checks.find((check) => check.page === '/')?.status).toBe('passed');
+      expect(checks.find((check) => check.page === '/checkout')).toMatchObject({ status: 'warning', detail: expect.stringContaining('403') });
+      const missing = checks.filter((check) => check.page !== '/' && check.page !== '/checkout');
+      expect(missing.length, JSON.stringify(checks)).toBeGreaterThan(0);
+      for (const check of missing) expect(check).toMatchObject({ status: 'failed', detail: expect.stringContaining('wasn’t found') });
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 300_000);

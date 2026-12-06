@@ -27,7 +27,7 @@ import {
   type QaStepResult,
   type QaSuite,
 } from '@codedna/shared';
-import { findTrigger, launchBrowser, openSession, pause, watchPage } from './browser.js';
+import { closeOnAbort, explainNavigationError, findTrigger, launchBrowser, openSession, pageStatusOf, pause, watchPage } from './browser.js';
 import { FIELDS, feedbackOn, matches, pathOf, readFields, valueFor } from './flows-runner.js';
 import type { QaAccount, QaContext, QaRunner } from './types.js';
 
@@ -227,7 +227,7 @@ async function runJourney(browser: Browser, context: QaContext, journey: Journey
       const mark = since();
       const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch((error: Error) => error);
       const document: QaHttp = response instanceof Error ? { method: 'GET', url, error: response.message.split('\n')[0]! } : { method: 'GET', url, ...(response ? { status: response.status() } : {}), durationMs: Date.now() - mark.at };
-      if (response instanceof Error || (response && response.status() >= 400)) return breakHere(node, 'failed', response instanceof Error ? `It didn’t open: ${document.error}` : `The page answered ${response!.status()}.`, station, at, { http: document });
+      if (response instanceof Error || (response && response.status() >= 400)) return breakHere(node, 'failed', response instanceof Error ? explainNavigationError(document.error!, url) : pageStatusOf(response!.status()).detail, station, at, { http: document });
       await settle(page);
       const landed = pathOf(page.url());
       const crashed = watch.pageErrors.slice(mark.page)[0] ?? watch.serverErrors.slice(mark.server)[0];
@@ -443,6 +443,7 @@ export const journeysRunner: QaRunner = {
     await mkdir(folder, { recursive: true });
     const journeys = await journeyTargets(context);
     const browser = await launchBrowser();
+    const release = closeOnAbort(browser, context.signal);
     const checks: QaCheck[] = [];
     const deadline = Date.now() + context.timeoutMs;
     try {
@@ -460,7 +461,16 @@ export const journeysRunner: QaRunner = {
         context.log(`  ${journey.title}…`);
         context.onJourney?.(journey.id, []);
         const started = Date.now();
-        const outcome = await runJourney(browser, context, journey, stations, folder);
+        const outcome = await runJourney(browser, context, journey, stations, folder).catch((error: Error) => error);
+        // Stopping closes the browser mid-journey: what it saw by then is not a result.
+        if (context.signal?.aborted || outcome instanceof Error) {
+          const check: QaCheck = context.signal?.aborted
+            ? { ...base, ...extra, status: 'skipped', detail: 'Skipped: the run was stopped while this journey was running.', durationMs: Date.now() - started }
+            : { ...base, ...extra, status: 'failed', detail: `CodeDNA couldn’t run this journey: ${(outcome as Error).message}`, durationMs: Date.now() - started };
+          checks.push(check);
+          context.onCheck?.(check);
+          continue;
+        }
         const statuses = outcome.steps.map((step) => step.status).filter((status) => status !== 'skipped');
         const check: QaCheck = {
           ...base,
@@ -477,6 +487,7 @@ export const journeysRunner: QaRunner = {
         await pause(context);
       }
     } finally {
+      release();
       await browser.close().catch(() => undefined);
     }
     return { runner: 'journeys', title: 'User journeys', status: worstStatus(checks.map((check) => check.status)), note: context.appUrl ?? '', checks, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime() };

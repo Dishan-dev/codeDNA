@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { QA_REPORT_VERSION, qaTotals, qaVerdict, validateQaReport, worstStatus, type QaCheck, type QaReport, type QaSuite, type RepoBundle } from '@codedna/shared';
+import { checkReachable } from './browser.js';
 import { exploreRunner } from './explore-runner.js';
 import { flowsRunner } from './flows-runner.js';
 import { journeysRunner } from './journeys-runner.js';
@@ -77,12 +78,17 @@ export interface QaRunOptions {
   confirm: (question: string) => Promise<boolean>;
   /** The one-sentence question, e.g. what a full run sends where. */
   question?: string;
+  /** Checks the app answers before any browser starts (tests pass their own). */
+  reach?: (url: string, headers?: Record<string, string>) => Promise<true | string>;
 }
+
+/** Runners that open the app in a browser, and so need it to be answering. */
+const BROWSER_RUNNERS = new Set(['walk', 'journeys', 'flows', 'explore']);
 
 export type QaOutcome = { kind: 'done'; report: QaReport } | { kind: 'declined' } | { kind: 'nothing'; reasons: string[] };
 
 /** Plan, ask, run: nothing runs until the learner has seen the plan and said yes. */
-export async function runQa({ runners, context, version, confirm, question = 'Go ahead?' }: QaRunOptions): Promise<QaOutcome> {
+export async function runQa({ runners, context, version, confirm, question = 'Go ahead?', reach = checkReachable }: QaRunOptions): Promise<QaOutcome> {
   const ready: QaRunner[] = [];
   const skipped: QaSuite[] = [];
   const reasons: string[] = [];
@@ -108,9 +114,22 @@ export async function runQa({ runners, context, version, confirm, question = 'Go
   else if (!(await confirm(question))) return { kind: 'declined' };
 
   const suites: QaSuite[] = [];
+  // One quick look before any browser starts: if nothing answers, every browser check would fail
+  // the same confusing way, so say why once, plainly.
+  const unreachable = context.appUrl && ready.some((runner) => BROWSER_RUNNERS.has(runner.id)) ? await reach(context.appUrl, context.headers) : true;
   for (const runner of ready) {
     context.log('');
     context.log(`${runner.title}…`);
+    const now = new Date().toISOString();
+    if (context.signal?.aborted) {
+      suites.push({ runner: runner.id, title: runner.title, status: 'skipped', note: 'The run was stopped before this started.', checks: [], startedAt: now, durationMs: 0 });
+      continue;
+    }
+    if (unreachable !== true && BROWSER_RUNNERS.has(runner.id)) {
+      context.log(`  ${unreachable}`);
+      suites.push({ runner: runner.id, title: runner.title, status: 'failed', note: context.appUrl ?? '', checks: [{ id: `${runner.id}:reach-app`, title: 'The app answers', status: 'failed', detail: unreachable }], startedAt: now, durationMs: 0 });
+      continue;
+    }
     try {
       suites.push(await runner.run(context));
     } catch (error) {

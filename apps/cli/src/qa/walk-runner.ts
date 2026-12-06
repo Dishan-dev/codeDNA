@@ -1,7 +1,7 @@
 import type { Browser } from 'playwright-core';
 import type { Feature, QaCheck, QaStatus, QaSuite } from '@codedna/shared';
 import { worstStatus } from '@codedna/shared';
-import { launchBrowser, openSession, pause, watchPage } from './browser.js';
+import { closeOnAbort, explainNavigationError, launchBrowser, openSession, pageStatusOf, pause, watchPage } from './browser.js';
 import { readManifestPages } from './inputs.js';
 import type { QaContext, QaRunner } from './types.js';
 
@@ -43,14 +43,14 @@ async function checkPage(browser: Browser, context: QaContext, path: string): Pr
     const status = response?.status() ?? 0;
     let outcome: QaStatus = 'passed';
     let detail = `Opened in ${((Date.now() - started) / 1000).toFixed(1)} s.`;
-    if (status >= 400) [outcome, detail] = ['failed', `The page answered ${status}.`];
+    if (status >= 400) ({ status: outcome, detail } = pageStatusOf(status));
     else if (landed !== path && landed !== `${path}/`) [outcome, detail] = ['warning', `It sent the browser to ${landed} instead — it may need you to sign in first.`];
     else if (seen.pageErrors.length || seen.serverErrors.length) [outcome, detail] = ['failed', 'The page crashed or a server request failed while it loaded.'];
     else if (seen.consoleErrors.length || seen.failedRequests.length) [outcome, detail] = ['warning', 'The page opened, but logged errors while loading.'];
     const evidence = [...seen.pageErrors, ...seen.serverErrors, ...seen.failedRequests, ...seen.consoleErrors].slice(0, 8);
     return { id: `walk:${path}:opens`, title: `${path} opens without errors`, status: outcome, page: path, detail, ...(evidence.length ? { evidence } : {}), durationMs: Date.now() - started };
   } catch (error) {
-    return { id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'failed', page: path, detail: `It didn’t open: ${(error as Error).message.split('\n')[0]}`, durationMs: Date.now() - started };
+    return { id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'failed', page: path, detail: explainNavigationError((error as Error).message, new URL(path, context.appUrl).toString()), durationMs: Date.now() - started };
   } finally {
     await session.close().catch(() => undefined);
   }
@@ -73,20 +73,27 @@ export const walkRunner: QaRunner = {
   run: async (context): Promise<QaSuite> => {
     const startedAt = new Date();
     const browser = await launchBrowser();
+    const release = closeOnAbort(browser, context.signal);
     const checks: QaCheck[] = [];
     const deadline = Date.now() + context.timeoutMs;
     try {
       for (const { path, traced } of await walkPages(context)) {
-        if (Date.now() > deadline) {
-          checks.push({ id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'skipped', page: path, detail: 'Skipped: ran out of time.' });
+        if (context.signal?.aborted || Date.now() > deadline) {
+          checks.push({ id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'skipped', page: path, detail: context.signal?.aborted ? 'Skipped: the run was stopped.' : 'Skipped: ran out of time.' });
           continue;
         }
         context.log(`  Opening ${path}${traced ? '' : ' (from the Next.js manifest)'}…`);
-        const check = await checkPage(browser, context, path);
+        const opened = await checkPage(browser, context, path).catch((error: Error) => error);
+        const check: QaCheck = context.signal?.aborted
+          ? { id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'skipped', page: path, detail: 'Skipped: the run was stopped while this page was opening.' }
+          : opened instanceof Error
+            ? { id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'failed', page: path, detail: `CodeDNA couldn’t open it: ${opened.message}` }
+            : opened;
         checks.push(traced ? check : { ...check, title: `${check.title} (not traced)` });
         await pause(context);
       }
     } finally {
+      release();
       await browser.close().catch(() => undefined);
     }
     return { runner: 'walk', title: 'Pages', status: worstStatus(checks.map((check) => check.status)), note: context.appUrl ?? '', checks, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime() };
