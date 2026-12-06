@@ -1,0 +1,55 @@
+{
+  "name": "codedna",
+  "version": "1.0.0",
+  "description": "Understand how your app works, from its real code.",
+  "keywords": [
+    "nextjs",
+    "react",
+    "learning",
+    "code-analysis",
+    "qa",
+    "playwright",
+    "cli"
+  ],
+  "homepage": "https://github.com/Dishan-dev/codeDNA#readme",
+  "bugs": {
+    "url": "https://github.com/Dishan-dev/codeDNA/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Dishan-dev/codeDNA.git",
+    "directory": "apps/cli"
+  },
+  "type": "module",
+  "bin": {
+    "codedna": "./dist/cli.js"
+  },
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  },
+  "files": [
+    "dist",
+    "web",
+    "README.md"
+  ],
+  "dependencies": {
+    "@codedna/shared": "1.0.0",
+    "@codedna/core": "1.0.0",
+    "@codedna/node": "1.0.0",
+    "@codedna/github": "1.0.0",
+    "@anthropic-ai/sdk": "1.14.0",
+    "ignore": "7.0.14",
+    "next": "15.5.28",
+    "playwright-core": "1.58.2",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "tar-stream": "3.1.7",
+    "typescript": "5.8.2"
+  },
+  "bundleDependencies": [
+    "@codedna/shared",
+    "@codedna/core",
+    "@codedna/node",
+    "@codedna/github"
+  ]
+}
