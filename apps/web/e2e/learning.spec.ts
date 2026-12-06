@@ -327,7 +327,9 @@ test('Home lists every flow with its health, and a flow opens as a trip through 
   await flow.click();
 
   // The trip: the form, then the server, the sign-in gate with its side exit, and the database.
+  // (The map is tested in flow-explorer.spec.ts; this walks the same trip as a list.)
   await expect(page.getByRole('heading', { level: 1, name: 'Place order' })).toBeVisible();
+  await page.getByRole('group', { name: 'Show the flow as' }).getByRole('button', { name: 'List' }).click();
   const trip = page.getByRole('list', { name: 'The trip through the files' });
   await expect(trip.getByText('The order form')).toBeVisible();
   await expect(trip.getByText('No → /login')).toBeVisible();
@@ -469,7 +471,9 @@ test('QA flows lists every feature by part and shows which step of a case broke'
   // The trip shows the broken report in plain words, with a fix prompt to copy.
   await page.getByRole('link', { name: 'Place order', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'What broke in the last test (1)' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'The trip through the files' }).getByText('It accepted empty data.')).toBeVisible();
+  // The map opens on the stop that broke, and the inspector says what went wrong there.
+  await expect(page.getByRole('complementary', { name: 'Inspector' }).getByText('It accepted empty data.')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Flow map: Place order' }).locator('[aria-current="step"]')).toHaveAccessibleName(/Broken/);
   await page.getByRole('button', { name: 'Copy fix prompt' }).click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
   const prompt = await page.evaluate(() => navigator.clipboard.readText());

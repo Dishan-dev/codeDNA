@@ -1,12 +1,10 @@
 'use client';
 import NextLink from 'next/link';
-import { useMemo, useState, type ReactNode } from 'react';
-import { CodePanel, Icon, type IconName } from '@codedna/learn-ui';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { CodePanel, Icon, type Choices, type IconName } from '@codedna/learn-ui';
 import type { Step } from '@codedna/shared';
-
-/** What the code panel shows: a traced step, or the code behind a gate. */
-type Shown = TripGate['step'];
 import { brokenReports } from '@/lib/broken';
+import { holderOf } from '@/lib/flow-explorer';
 import { flowTrip, LAYER_TEXT, type Layer, type TripGate, type TripStop } from '@/lib/flow-model';
 import { pageText } from '@/lib/flows';
 import { scanQuality, SEVERITY_ORDER } from '@/lib/quality';
@@ -14,6 +12,7 @@ import { flowViews } from '@/lib/qa-flows';
 import { cn } from '@/lib/utils';
 import { BrokenCard } from './broken-report';
 import { FindingCard } from './finding-card';
+import { FlowExplorer, useStored, type Shown } from './flow-explorer';
 import { HEALTH, HealthLight, healthOf, type Health } from './home';
 import { Glossed } from './glossary';
 import { useRepo } from './repo-shell';
@@ -174,7 +173,12 @@ export function FlowTrip({ slug }: { slug: string }) {
   const { bundle, base, qa } = useRepo();
   const featureId = Object.keys(bundle.slugs).find((id) => bundle.slugs[id] === slug);
   const feature = bundle.features.find((item) => item.id === featureId);
-  const trip = useMemo(() => (feature ? flowTrip(feature, qa.report) : undefined), [feature, qa.report]);
+  // Which way each branch in the code goes on the map; empty means the way most of the code takes.
+  const [choices, setChoices] = useState<Choices>({});
+  const trip = useMemo(() => (feature ? flowTrip(feature, qa.report, choices) : undefined), [feature, qa.report, choices]);
+  // Map or list: the map on wide screens and the list on phones, unless the learner picked one.
+  const [view, setView] = useStored<'auto' | 'map' | 'list'>('codedna:flow-view', 'auto', ['auto', 'map', 'list']);
+  const wide = useWide();
   const state = useMemo(() => (feature ? flowViews([feature], qa.report).get(feature.id)?.state : undefined), [feature, qa.report]);
   const firstBroken = trip?.items.find((item): item is TripStop => item.type === 'stop' && item.state === 'failed');
   const broken = useMemo(() => (feature ? brokenReports(qa.report, [feature]) : []), [feature, qa.report]);
@@ -198,14 +202,23 @@ export function FlowTrip({ slug }: { slug: string }) {
   const saves = stops.some((stop) => stop.layer === 'database');
   const where = pageText(feature);
   const lesson = Object.values(bundle.plan.lessons).find((item) => item.featureId === feature.id);
-  const shown = picked ?? stops[0]?.steps[0];
+  const first = trip.items[0];
+  const shown = picked && holderOf(trip.items, picked.id) >= 0 ? picked : (firstBroken?.steps[0] ?? (first ? (first.type === 'gate' ? first.step : first.steps[0]) : undefined));
+  const mapShown = view === 'map' || (view === 'auto' && wide);
+  /** Show one way of a branch on the map (and in the list), and walk to its first step. */
+  const choose = (branchId: string, outcomeId: string, next?: string) => {
+    setChoices((current) => ({ ...current, [branchId]: outcomeId }));
+    const step = next ? feature.steps.find((entry) => entry.id === next) : undefined;
+    if (step) setPicked(step);
+  };
   let lastLayer: Layer | undefined;
   /** Pick a step and bring its stop into view (its code shows beside it, or under it on phones). */
   const show = (step: Shown) => {
     setPicked(step);
     const holder = trip.items.find((item) => (item.type === 'gate' ? item.step.id === step.id : item.steps.some((entry) => entry.id === step.id)));
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    requestAnimationFrame(() => document.getElementById(holder ? `stop-${holder.id}` : 'trip')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }));
+    // On the map the explorer brings the stop into sight; the page only needs to reach the map.
+    requestAnimationFrame(() => document.getElementById(holder && !mapShown ? `stop-${holder.id}` : 'trip')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }));
   };
   /** The traced step a finding points at ("path:line"), or the first step in that file. */
   const stepAt = (where: string | undefined) => {
@@ -322,34 +335,81 @@ export function FlowTrip({ slug }: { slug: string }) {
           </span>
           What travels to the next file
         </li>
+        <li className="inline-flex items-center gap-1.5">
+          <Icon name="branch" className="h-3.5 w-3.5" />
+          The code can go another way
+        </li>
       </ul>
 
-      <div id="trip" className="mt-4 grid scroll-mt-6 gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <ol className="min-w-0" aria-label="The trip through the files">
-          {trip.items.map((item, index) => {
-            const layer = item.type === 'stop' ? item.layer : undefined;
-            const heading = layer && layer !== lastLayer ? layer : undefined;
-            if (layer) lastLayer = layer;
-            return [
-              heading ? (
-                <li key={`${item.id}-layer`} className={cn('flex items-center gap-2 pb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted', index > 0 && 'pt-1')} title={LAYER_TEXT[heading].about}>
-                  <Icon name={LAYER_ICON[heading]} className="h-3.5 w-3.5" />
-                  {LAYER_TEXT[heading].label}
-                </li>
-              ) : null,
-              item.type === 'gate' ? (
-                <Gate key={item.id} gate={item} selected={shown?.id === item.step.id} onSelect={setPicked} inline={shown?.id === item.step.id ? inline : undefined} />
-              ) : (
-                <Stop key={item.id} stop={item} selected={shown?.id} onSelect={setPicked} base={base} slugPath={item.path.split('/').map(encodeURIComponent).join('/')} inline={shown && item.steps.some((step) => step.id === shown.id) ? inline : undefined} />
-              ),
-              index < trip.items.length - 1 ? <Link key={`${item.id}-link`} label={trip.links.get(index)} /> : null,
-            ];
-          })}
-        </ol>
-        <aside className="hidden min-w-0 lg:sticky lg:top-6 lg:block lg:self-start" aria-label="The code">
-          {shown ? <CodeDetail shown={shown} /> : <p className="text-[14px] text-muted">Tap a step to see its code.</p>}
-        </aside>
+      <div id="trip" className="mt-4 scroll-mt-6">
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <div role="group" aria-label="Show the flow as" className="inline-flex rounded-xl border border-line bg-surface p-0.5">
+            {(
+              [
+                ['map', 'Map', 'The flow as a map you can move around'],
+                ['list', 'List', 'The same flow as a list, in order'],
+              ] as const
+            ).map(([id, label, hint]) => (
+              <button key={id} type="button" aria-pressed={mapShown === (id === 'map')} title={hint} onClick={() => setView(id)} className={cn('rounded-[10px] px-3 py-1.5 text-[13px] font-medium transition-colors', mapShown === (id === 'map') ? 'bg-surface-2 text-ink shadow-card' : 'text-muted hover:text-ink', focus)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {Object.keys(choices).length ? (
+            <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
+              <Icon name="branch" className="h-3.5 w-3.5" />
+              Showing another way through the code.
+              <button type="button" onClick={() => setChoices({})} className={cn('font-medium text-ink underline-offset-4 hover:underline', focus)}>
+                Back to the usual way
+              </button>
+            </p>
+          ) : null}
+        </div>
+        {shown ? (
+          <div className={view === 'auto' ? 'hidden lg:block' : view === 'map' ? '' : 'hidden'}>
+            <FlowExplorer feature={feature} trip={trip} choices={choices} shown={shown} base={base} onPick={setPicked} onChoose={choose} />
+          </div>
+        ) : null}
+      <div className={cn('grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]', view === 'auto' ? 'lg:hidden' : view === 'list' ? '' : 'hidden')}>
+          <ol className="min-w-0" aria-label="The trip through the files">
+            {trip.items.map((item, index) => {
+              const layer = item.type === 'stop' ? item.layer : undefined;
+              const heading = layer && layer !== lastLayer ? layer : undefined;
+              if (layer) lastLayer = layer;
+              return [
+                heading ? (
+                  <li key={`${item.id}-layer`} className={cn('flex items-center gap-2 pb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-muted', index > 0 && 'pt-1')} title={LAYER_TEXT[heading].about}>
+                    <Icon name={LAYER_ICON[heading]} className="h-3.5 w-3.5" />
+                    {LAYER_TEXT[heading].label}
+                  </li>
+                ) : null,
+                item.type === 'gate' ? (
+                  <Gate key={item.id} gate={item} selected={shown?.id === item.step.id} onSelect={setPicked} inline={shown?.id === item.step.id ? inline : undefined} />
+                ) : (
+                  <Stop key={item.id} stop={item} selected={shown?.id} onSelect={setPicked} base={base} slugPath={item.path.split('/').map(encodeURIComponent).join('/')} inline={shown && item.steps.some((step) => step.id === shown.id) ? inline : undefined} />
+                ),
+                index < trip.items.length - 1 ? <Link key={`${item.id}-link`} label={trip.links.get(index)} /> : null,
+              ];
+            })}
+          </ol>
+          <aside className="hidden min-w-0 lg:sticky lg:top-6 lg:block lg:self-start" aria-label="The code">
+            {shown ? <CodeDetail shown={shown} /> : <p className="text-[14px] text-muted">Tap a step to see its code.</p>}
+          </aside>
+        </div>
       </div>
     </div>
   );
+}
+
+/** True on screens wide enough for the map beside its inspector (Tailwind's lg). */
+function useWide(): boolean {
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1024px)');
+    setWide(query.matches);
+    const change = () => setWide(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  return wide;
 }
