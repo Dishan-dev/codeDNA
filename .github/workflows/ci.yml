@@ -4,7 +4,8 @@ on:
   pull_request:
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # Pinned: Playwright 1.58 has no Chromium for newer Ubuntu images that ubuntu-latest may point to.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
