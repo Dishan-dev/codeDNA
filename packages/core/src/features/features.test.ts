@@ -359,3 +359,127 @@ describe('server entry points and branches', () => {
     expect(result.features[0]!.partial).toBe(true);
   });
 });
+
+describe('accuracy regressions', () => {
+  const DB = { 'lib/db.ts': "import { PrismaClient } from '@prisma/client';\nexport const prisma = new PrismaClient();\n" };
+  const titles = (item: Feature) => item.steps.map((step) => `${step.title} (${step.confidence})`);
+  const at = (analysis: RepoAnalysis, path: string) => analysis.features.find((item) => item.entry.path === path)!;
+
+  it('finds route handlers exported under another name, re-exported, or destructured', () => {
+    const result = analyzeRepository(
+      snap({
+        ...TSCONFIG,
+        ...DB,
+        'app/api/orders/route.ts': "import { prisma } from '@/lib/db';\nasync function list() { return Response.json(await prisma.order.findMany()); }\nexport { list as GET };\n",
+        'lib/stats.ts': 'export async function GET() { return Response.json({ ok: true }); }\n',
+        'app/api/stats/route.ts': "export { GET } from '@/lib/stats';\n",
+        'auth.ts': "import NextAuth from 'next-auth';\nexport const { handlers } = NextAuth({ providers: [] });\n",
+        'app/api/auth/[...nextauth]/route.ts': "import { handlers } from '@/auth';\nexport const { GET, POST } = handlers;\n",
+        'app/page.tsx': "'use client';\nexport default function Page() { return <button onClick={() => fetch('/api/orders')}>Load</button>; }\n",
+      }),
+    );
+    expect(result.routes.filter((route) => route.kind === 'route-handler').map((route) => [route.route, route.methods])).toEqual([
+      ['/api/auth/[...nextauth]', ['GET', 'POST']],
+      ['/api/orders', ['GET']],
+      ['/api/stats', ['GET']],
+    ]);
+    // The fetch reaches the aliased handler instead of saying the code can't be found.
+    expect(titles(at(result, 'app/page.tsx'))).toEqual(['You click “Load” (conventional)', 'Sends a GET request to /api/orders (conventional)', 'The server answers GET /api/orders (conventional)', 'Reads order from the database (conventional)', 'Sends back an answer (resolved)']);
+    // A re-exported handler is walked in its own file, so its code points at the right lines.
+    const stats = result.features.find((item) => item.entry.path === 'app/api/stats/route.ts')!;
+    expect(stats.steps.find((step) => step.title === 'Sends back an answer')!.code).toMatchObject({ path: 'lib/stats.ts', highlightLine: 1 });
+    // The library builds the NextAuth handlers: unknown, said plainly, once per method.
+    const auth = result.features.filter((item) => item.page === '/api/auth/[...nextauth]');
+    expect(auth.map((item) => titles(item)[1])).toEqual(['Runs code taken from handlers (gap)', 'Runs code taken from handlers (gap)']);
+    expect(new Set(result.features.map((item) => item.id)).size).toBe(result.features.length);
+  });
+
+  it('marks a wrapped route handler unknown instead of saying the route is missing', () => {
+    const result = analyzeRepository(
+      snap({
+        ...TSCONFIG,
+        'lib/guard.ts': 'export function withGuard(fn: (request: Request) => Promise<Response>) { return fn; }\n',
+        'app/api/orders/route.ts': "import { withGuard } from '@/lib/guard';\nexport const POST = withGuard(async () => Response.json({ ok: true }));\n",
+        'app/page.tsx': "'use client';\nexport default function Page() { return <button onClick={() => fetch('/api/orders', { method: 'POST' })}>Order</button>; }\n",
+      }),
+    );
+    const steps = feature(result, 'Order').steps;
+    expect(steps.map((step) => step.title)).not.toContain('Can’t find the code for /api/orders');
+    expect(steps.at(-1)).toMatchObject({ title: 'Runs code made by withGuard', confidence: 'gap', code: { path: 'app/api/orders/route.ts', highlightLine: 2 } });
+    expect(steps.at(-1)!.unknownReason).toContain('`withGuard(…)`');
+  });
+
+  it('follows database writes inside a Prisma interactive transaction', () => {
+    const result = analyzeRepository(
+      snap({
+        ...TSCONFIG,
+        ...DB,
+        'app/actions.ts': "'use server';\nimport { prisma } from '@/lib/db';\nexport async function move(a: string, b: string) {\n  await prisma.$transaction(async (tx) => {\n    await tx.account.update({ where: { id: a }, data: { balance: 1 } });\n    await tx.ledger.create({ data: { from: a, to: b } });\n  });\n}\n",
+      }),
+    );
+    expect(result.features[0]!.effects.map((effect) => [effect.kind, effect.label, effect.confidence])).toEqual([
+      ['db-write', 'writes account', 'conventional'],
+      ['db-write', 'writes ledger', 'conventional'],
+    ]);
+  });
+
+  it('keeps a parameter that is not a transaction client unknown-free and unconnected', () => {
+    // `formData.get()` and `items.map()` are calls on parameters with no repo type: not steps, not invented links.
+    const result = analyzeRepository(snap({ ...TSCONFIG, 'app/actions.ts': "'use server';\nexport async function save(formData: FormData, items: string[]) { formData.get('a'); items.map((item) => item); }\n" }));
+    expect(result.features[0]!.steps.map((step) => step.stage)).toEqual(['server']);
+  });
+
+  it('says a callback prop called as props.onSave() is passed in from outside', () => {
+    const result = analyzeRepository(snap({ 'a.tsx': "'use client';\ninterface Props { onSave: (text: string) => void }\nexport function A(props: Props) { return <button onClick={() => props.onSave('x')}>Save</button>; }\n" }));
+    expect(titles(result.features[0]!)).toEqual(['You click “Save” (conventional)', 'Runs props.onSave, passed in from outside (gap)']);
+  });
+
+  it('follows handlers made with useCallback and server actions bound with .bind', () => {
+    const result = analyzeRepository(
+      snap({
+        ...TSCONFIG,
+        ...DB,
+        'app/actions.ts': "'use server';\nimport { prisma } from '@/lib/db';\nexport async function rename(id: string, formData: FormData) { await prisma.note.update({ where: { id }, data: { title: String(formData.get('title')) } }); }\n",
+        'app/a/page.tsx': "'use client';\nimport { useCallback } from 'react';\nimport { rename } from '../actions';\nexport default function A() { const onGo = useCallback(() => rename('1', new FormData()), []); return <button onClick={onGo}>Go</button>; }\n",
+        'app/b/page.tsx': "import { rename } from '../actions';\nexport default function B({ id }: { id: string }) { return <form action={rename.bind(null, id)}><input name=\"title\" /><button>Rename</button></form>; }\n",
+        'app/c/page.tsx': "import * as React from 'react';\nimport { rename } from '../actions';\nexport default function C() { const run = React.useCallback(() => rename('1', new FormData()), []); return <button onClick={run}>Run</button>; }\n",
+      }),
+    );
+    expect(titles(at(result, 'app/a/page.tsx')).slice(0, 4)).toEqual(['You click “Go” (conventional)', 'Runs onGo (resolved)', 'Sends the data to the server (conventional)', 'The server runs rename (resolved)']);
+    expect(titles(at(result, 'app/b/page.tsx')).slice(0, 3)).toEqual(['You press “Rename” (conventional)', 'Sends the data to the server (conventional)', 'The server runs rename (resolved)']);
+    expect(titles(at(result, 'app/c/page.tsx'))[1]).toBe('Runs run (resolved)');
+    // Reached from screens, so the action is not also listed as unreached server code.
+    expect(result.features.filter((item) => item.entryKind === 'server-action')).toEqual([]);
+  });
+
+  it('does not treat other hooks or a non-react useCallback as handing back their function', () => {
+    const result = analyzeRepository(snap({ 'a.tsx': "'use client';\nimport { useMemo } from 'react';\nimport { useCallback } from './hooks';\nexport function A() { const x = useMemo(() => () => 1, []); const y = useCallback(() => 2); return <div><button onClick={x}>X</button><button onClick={y}>Y</button></div>; }\n", 'hooks.ts': 'export function useCallback(fn: () => number) { return () => fn() + 1; }\n' }));
+    expect(result.features.map((item) => titles(item)[1])).toEqual(['Runs code CodeDNA can’t follow (gap)', 'Runs code CodeDNA can’t follow (gap)']);
+  });
+
+  it('lists server actions exported in an export list', () => {
+    const result = analyzeRepository(snap({ ...TSCONFIG, ...DB, 'app/actions.ts': "'use server';\nimport { prisma } from '@/lib/db';\nasync function purge() { await prisma.note.deleteMany(); }\nexport { purge, purge as clear };\n" }));
+    expect(result.features.map((item) => [item.entryKind, item.title])).toEqual([['server-action', 'Purge']]);
+  });
+
+  it('records what a server action call hands over', () => {
+    const result = analyzeRepository(
+      snap({
+        ...TSCONFIG,
+        'app/actions.ts': "'use server';\nexport async function add(note: { title: string }, tags: string[], extra: unknown) { return [note, tags, extra]; }\n",
+        'app/page.tsx': "'use client';\nimport { add } from './actions';\nexport default function Page({ tags }: { tags: string[] }) { const title = 'a'; return <button onClick={() => add({ title, ...{} }, tags, compute())}>Add</button>; }\nfunction compute() { return 1; }\n",
+      }),
+    );
+    const request = feature(result, 'Add').steps.find((step) => step.stage === 'request')!;
+    expect(request.data!.out.map((item) => [item.name, item.from, item.confidence])).toEqual([
+      ['title', 'args', 'conventional'],
+      ['tags', 'args', 'heuristic'],
+      ['…', 'args', 'gap'],
+    ]);
+  });
+
+  it('uses "a" before words that start with a "you" sound', () => {
+    const result = analyzeRepository(snap({ ...TSCONFIG, ...DB, 'app/actions.ts': "'use server';\nimport { prisma } from '@/lib/db';\nexport async function go() { await prisma.user.update({}); await prisma.order.update({}); await prisma.upload.update({}); }\n" }));
+    expect(result.features[0]!.steps.filter((step) => step.stage === 'database').map((step) => step.title)).toEqual(['Updates a user', 'Updates an order', 'Updates an upload']);
+  });
+});

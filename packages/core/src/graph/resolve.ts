@@ -79,6 +79,18 @@ export interface Resolver {
   functionOf: (expression: ts.Expression) => { fn: FunctionNode; name: string } | undefined;
   /** The state a `useState`/`useReducer` setter identifier changes. */
   stateSetterOf: (identifier: ts.Identifier) => { state: string; hook: string } | undefined;
+  /** Names a module exports, following `export { a as b }` and re-exports. */
+  exportNames: (source: ts.SourceFile) => string[];
+  /** One export of a module: where it is exported, and the function it holds when that is known. */
+  exportOf: (source: ts.SourceFile, name: string) => ModuleExport | undefined;
+}
+
+export interface ModuleExport {
+  /** The export in this file: the function itself when it is declared here, else the `export` line. */
+  node: ts.Node;
+  fn?: { fn: FunctionNode; name: string };
+  /** When the value is not a function CodeDNA can read: what makes it, e.g. `withAuth(…)` or `handlers`. */
+  made?: { text: string; how: 'call' | 'value'; node: ts.Node };
 }
 
 export interface ResolverOptions {
@@ -141,6 +153,13 @@ export function createResolver({ checker, fileOf }: AnalysisProgram, options: Re
     if ((ts.isVariableDeclaration(declaration) || ts.isPropertyAssignment(declaration)) && declaration.initializer) {
       const value = unwrap(declaration.initializer);
       if (isFunctionNode(value)) return { fn: value, name };
+      const wrapped = ts.isCallExpression(value) ? wrappedFunction(value) : undefined;
+      if (wrapped) {
+        const inner = unwrap(wrapped);
+        // `const onSave = useCallback(async () => …)` is still called onSave.
+        if (isFunctionNode(inner)) return { fn: inner, name };
+        return functionOfExpression(inner, depth + 1);
+      }
       if (ts.isIdentifier(value)) {
         const origin = originOf(value);
         return origin.kind === 'declaration' ? functionOfDeclaration(origin.declaration, depth + 1) : undefined;
@@ -165,14 +184,34 @@ export function createResolver({ checker, fileOf }: AnalysisProgram, options: Re
     return undefined;
   }
 
-  function functionOf(expression: ts.Expression): { fn: FunctionNode; name: string } | undefined {
+  /**
+   * Calls that hand back the function they are given, so the function is known exactly:
+   * `save.bind(null, id)` (JavaScript) and `useCallback(fn, deps)` (React).
+   */
+  function wrappedFunction(call: ts.CallExpression): ts.Expression | undefined {
+    const callee = unwrap(call.expression);
+    if (ts.isPropertyAccessExpression(callee) && callee.name.text === 'bind') return callee.expression;
+    const named = ts.isIdentifier(callee) ? callee : ts.isPropertyAccessExpression(callee) && callee.name.text === 'useCallback' ? callee.expression : undefined;
+    if (!named || !ts.isIdentifier(named)) return undefined;
+    const origin = originOf(named);
+    if (origin.kind !== 'external' || origin.module !== 'react') return undefined;
+    const isUseCallback = named === callee ? origin.name === 'useCallback' : true;
+    return isUseCallback ? call.arguments[0] : undefined;
+  }
+
+  function functionOfExpression(expression: ts.Expression, depth: number): { fn: FunctionNode; name: string } | undefined {
+    if (depth > 4) return undefined;
     const value = unwrap(expression);
     if (isFunctionNode(value)) return { fn: value, name: 'inline' };
+    if (ts.isCallExpression(value)) {
+      const wrapped = wrappedFunction(value);
+      return wrapped ? functionOfExpression(wrapped, depth + 1) : undefined;
+    }
     const target = ts.isPropertyAccessExpression(value) ? value.name : ts.isIdentifier(value) ? value : undefined;
     if (!target) return undefined;
     if (ts.isIdentifier(target)) {
       const origin = originOf(target);
-      if (origin.kind === 'declaration') return functionOfDeclaration(origin.declaration);
+      if (origin.kind === 'declaration') return functionOfDeclaration(origin.declaration, depth);
     }
     let symbol: ts.Symbol | undefined;
     try {
@@ -181,8 +220,9 @@ export function createResolver({ checker, fileOf }: AnalysisProgram, options: Re
       return undefined;
     }
     const declaration = symbol?.declarations?.find((item) => inRepo(item));
-    return declaration ? functionOfDeclaration(declaration) : undefined;
+    return declaration ? functionOfDeclaration(declaration, depth) : undefined;
   }
+  const functionOf = (expression: ts.Expression) => functionOfExpression(expression, 0);
 
   /** `useState` / `useReducer` setters from `const [x, setX] = useState()`. */
   function stateSetter(declaration: ts.Declaration): { state: string; hook: string } | undefined {
@@ -300,8 +340,14 @@ export function createResolver({ checker, fileOf }: AnalysisProgram, options: Re
       }
       case 'global':
         return { kind: 'global', name: origin.name, chain, calls };
-      case 'parameter':
+      case 'parameter': {
+        // `prisma.$transaction(async (tx) => tx.order.create())`: tx is the same database client.
+        const client = transactionClient(origin.declaration);
+        if (client) return { kind: 'value', root: root.text, declaration: origin.declaration, init: client, chain, calls };
+        // `props.onSave()` where the parameter's type, written in the repo, says onSave is a function.
+        if (chain.length === 1 && calls.length === 1 && ts.isPropertyAccessExpression(callee) && isFunctionMember(callee.name)) return { kind: 'parameter', name: `${root.text}.${chain[0]}` };
         return chain.length || calls.length > 1 ? { kind: 'unresolved' } : { kind: 'parameter', name: root.text };
+      }
       case 'declaration': {
         const setter = !chain.length && calls.length === 1 ? stateSetter(origin.declaration) : undefined;
         if (setter) return { kind: 'state-setter', ...setter };
@@ -312,10 +358,75 @@ export function createResolver({ checker, fileOf }: AnalysisProgram, options: Re
     }
   }
 
+  /** The client behind `tx` when it is the first parameter of a callback given to `<client>.$transaction(…)`. */
+  function transactionClient(declaration: ts.Declaration): Origin | undefined {
+    if (!ts.isParameter(declaration) || !isFunctionNode(declaration.parent) || declaration.parent.parameters[0] !== declaration) return undefined;
+    const call = declaration.parent.parent;
+    if (!ts.isCallExpression(call) || call.arguments[0] !== declaration.parent) return undefined;
+    const callee = unwrap(call.expression);
+    if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== '$transaction') return undefined;
+    const outer = resolveCall(call);
+    return outer.kind === 'value' && outer.chain.length === 1 && outer.init?.kind === 'external' ? outer.init : undefined;
+  }
+
+  /** True when a property is declared in the repo as a function: `onSave: (text: string) => void` or `onSave(): void`. */
+  function isFunctionMember(name: ts.MemberName): boolean {
+    let symbol: ts.Symbol | undefined;
+    try {
+      symbol = checker.getSymbolAtLocation(name);
+    } catch {
+      return false;
+    }
+    const declaration = symbol?.declarations?.[0];
+    if (!declaration || !inRepo(declaration)) return false;
+    if (ts.isMethodSignature(declaration)) return true;
+    return ts.isPropertySignature(declaration) && !!declaration.type && ts.isFunctionTypeNode(declaration.type);
+  }
+
+  function exportNames(source: ts.SourceFile): string[] {
+    try {
+      const moduleSymbol = checker.getSymbolAtLocation(source);
+      return moduleSymbol ? checker.getExportsOfModule(moduleSymbol).map((symbol) => symbol.name) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function exportOf(source: ts.SourceFile, name: string): ModuleExport | undefined {
+    let exported: ts.Symbol | undefined;
+    let resolved: ts.Symbol | undefined;
+    try {
+      const moduleSymbol = checker.getSymbolAtLocation(source);
+      exported = moduleSymbol && checker.getExportsOfModule(moduleSymbol).find((symbol) => symbol.name === name);
+      resolved = exported && exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
+    } catch {
+      return undefined;
+    }
+    const here = exported?.declarations?.find((item) => item.getSourceFile() === source);
+    const declaration = resolved?.declarations?.find((item) => inRepo(item));
+    if (!here) return undefined;
+    const fn = declaration ? functionOfDeclaration(declaration) : undefined;
+    // `export { handler as GET, handler as POST }` points at each specifier, so each export has its own place.
+    const aliased = !!(exported!.flags & ts.SymbolFlags.Alias);
+    if (fn) return { node: !aliased && fn.fn.getSourceFile() === source ? fn.fn : here, fn };
+    return { node: here, ...(declaration ? madeBy(declaration) : {}) };
+  }
+
+  /** `const POST = withAuth(…)` → withAuth (a call); `export const { GET } = handlers` → handlers (a value). */
+  function madeBy(declaration: ts.Declaration): { made: NonNullable<ModuleExport['made']> } | undefined {
+    let holder: ts.Node = declaration;
+    while (ts.isBindingElement(holder) || ts.isObjectBindingPattern(holder) || ts.isArrayBindingPattern(holder)) holder = holder.parent;
+    if (!ts.isVariableDeclaration(holder) || !holder.initializer) return undefined;
+    const value = unwrap(holder.initializer);
+    const short = (node: ts.Node) => node.getText().replace(/\s+/g, ' ').slice(0, 40);
+    if (ts.isCallExpression(value) || ts.isNewExpression(value)) return { made: { text: short(value.expression), how: 'call', node: value } };
+    return { made: { text: short(value), how: 'value', node: holder } };
+  }
+
   const stateSetterOf = (identifier: ts.Identifier) => {
     const origin = originOf(identifier);
     return origin.kind === 'declaration' ? stateSetter(origin.declaration) : undefined;
   };
 
-  return { originOf, resolveCall, functionOf, stateSetterOf };
+  return { originOf, resolveCall, functionOf, stateSetterOf, exportNames, exportOf };
 }

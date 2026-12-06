@@ -31,6 +31,7 @@ function gatesOf(feature: Feature): Gate[] {
   return signInGates(feature).map((gate) => ({ kind: 'signed-in', scope: 'flow', code: gate.step.code, onFail: {}, confidence: 'conventional' }) satisfies Gate);
 }
 
+const unsure = (feature: Feature) => feature.partial || feature.steps.some((step) => step.confidence === 'gap');
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
@@ -54,6 +55,7 @@ export function accessTable(features: readonly Feature[]): AccessTable {
   });
   const warnings = rows
     .filter((row) => row.cells[0] === 'yes' && (row.saves || /\b(?:delete|remove|update|edit|change)\b/i.test(row.feature.title)))
-    .map((row) => ({ feature: row.feature, text: `Anyone can ${lower(row.feature.title)}` }));
+    // Part of the flow unknown: a check may be hiding there, so the warning says "may", never "can".
+    .map((row) => ({ feature: row.feature, text: `${unsure(row.feature) ? 'Anyone may be able to' : 'Anyone can'} ${lower(row.feature.title)}` }));
   return { columns, rows, warnings, complete: features.some((feature) => feature.gates !== undefined) };
 }

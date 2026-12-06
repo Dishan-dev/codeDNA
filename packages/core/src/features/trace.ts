@@ -5,6 +5,7 @@ import type { AnalysisProgram } from '../graph/program.js';
 import { isFunctionNode, unwrap, type Callee, type FunctionNode, type Resolver } from '../graph/resolve.js';
 import { codeRef, lineOf, type ParsedFile } from '../snapshot/parse.js';
 import { code, short } from './captions.js';
+import { argumentData } from './data.js';
 import { conditionRules, schemaRules } from './rules.js';
 
 export type Side = 'client' | 'server';
@@ -25,8 +26,14 @@ export interface TraceContext {
 export interface RouteHandler {
   route: string;
   method: string;
+  /** The route file. */
   file: ParsedFile;
-  fn: FunctionNode;
+  /** Where the method is exported: the handler function when it is declared in the route file. */
+  node: ts.Node;
+  /** The handler, when CodeDNA can read it (it may live in another file). */
+  fn?: FunctionNode;
+  /** Otherwise, what builds it: `withAuth(…)`, `NextAuth(…)` or a value such as `handlers`. */
+  made?: { text: string; how: 'call' | 'value'; node: ts.Node };
 }
 export interface TraceEnvironment {
   program: AnalysisProgram;
@@ -34,6 +41,8 @@ export interface TraceEnvironment {
   findRoute: (url: string, method: string) => RouteHandler | undefined;
   /** Functions reached by any feature, so unreached server code can become its own feature. */
   reached: Set<ts.Node>;
+  /** Route handlers some feature already sends a request to. */
+  answered: Set<RouteHandler>;
 }
 export interface TraceLimits {
   maxSteps: number;
@@ -62,6 +71,12 @@ const EFFECT_CONCEPTS: Partial<Record<EffectKind, ConceptId>> = {
   'local-state': 'state',
 };
 const AUTH_WORDS = /session|auth|user|signed|logged|token|login/i;
+/**
+ * Function names that ask who is signed in: `getSession`, `requireUser`, `getCurrentUser`, `auth`.
+ * Names that only mention a user (`getUserOrders`, `updateUserName`) are not sign-in checks.
+ */
+const AUTH_FUNCTION =
+  /^(?:get|require|check|verify|ensure|validate|fetch|load|read|use)?(?:current|server|signed-?in|logged-?in)?(?:session|auth|user|viewer|me|token)+(?:or(?:throw|redirect|null))?$|^(?:authenticate|authorize|sign-?in|sign-?out|log-?in|log-?out|is(?:authenticated|signed-?in|logged-?in)|with-?auth|protect)$/i;
 const VALIDATION_WORDS = /\.success\b|valid|\berrors?\b/i;
 /** True when a call's result is awaited, e.g. `await prisma.order.create()`. */
 const awaited = (node: ts.Node) => {
@@ -163,6 +178,9 @@ export class TraceBuilder {
         confidence: 'conventional',
         concepts: ['server-action'],
       });
+      // `addNote({ title, body })`: what the call hands to the server. A form action sends its fields instead.
+      const sent = ts.isCallExpression(at) ? argumentData(at) : [];
+      if (request && sent.length) request.data = { in: [], out: sent };
       const serverCtx = this.child(ctx, request, { file: target, side: 'server', entry: true });
       const start = this.addStep(serverCtx, fn, {
         title: name === 'inline' ? 'The server runs the form’s action' : `The server runs ${name}`,
@@ -181,9 +199,25 @@ export class TraceBuilder {
       stage: ctx.side === 'server' ? 'logic' : 'client',
       plain: `Runs ${code(name)}${target.path !== ctx.file.path ? ` from ${code(target.path)}` : ''} to do part of the work.${confidence === 'heuristic' ? ' CodeDNA is fairly sure this is the right function, but the value it is called on is worked out while the app runs.' : ''}`,
       confidence,
-      ...(AUTH_WORDS.test(name) ? { concepts: ['authentication' as const] } : {}),
+      ...(AUTH_FUNCTION.test(name) ? { concepts: ['authentication' as const] } : {}),
     });
     this.walkFunction(fn, this.child(ctx, step, { file: target, entry: false }), name);
+  }
+
+  /**
+   * What answers a request at a route: its handler when CodeDNA can read it, otherwise an unknown
+   * step saying what builds the handler (never "can't find", because the route is there).
+   */
+  routeBody(handler: RouteHandler, ctx: TraceContext): void {
+    this.env.answered.add(handler);
+    if (handler.fn) {
+      this.walkFunction(handler.fn, { ...ctx, file: this.env.program.fileOf(handler.fn) ?? ctx.file, entry: true }, `${handler.method} ${handler.route}`);
+      return;
+    }
+    const made = handler.made;
+    const title = made ? (made.how === 'call' ? `Runs code made by ${made.text}` : `Runs code taken from ${made.text}`) : 'Runs code CodeDNA can’t follow';
+    const how = made ? (made.how === 'call' ? `is made by ${code(`${made.text}(…)`)} when the app starts` : `is taken from ${code(made.text)}`) : 'is not a function CodeDNA can read';
+    this.gap({ ...ctx, file: handler.file }, made?.node ?? handler.node, title, `The ${handler.method} handler for ${code(handler.route)} ${how}, so CodeDNA can’t tell which code answers the request.`);
   }
 
   /** Returns true when the statements always stop the function (return, throw, redirect). */
@@ -225,8 +259,9 @@ export class TraceBuilder {
     return this.walkNode(statement, ctx) || undefined;
   }
 
-  private branch(ctx: TraceContext, node: ts.Node, condition: string, title: string, plain: string, labels: [string, string]) {
-    const concepts: ConceptId[] = [...(AUTH_WORDS.test(condition) ? (['authentication'] as const) : []), ...(VALIDATION_WORDS.test(condition) ? (['validation'] as const) : [])];
+  private branch(ctx: TraceContext, node: ts.Node, condition: string, title: string, plain: string, labels: [string, string], expression?: ts.Expression) {
+    const asksWho = AUTH_WORDS.test(condition) && !(expression && this.checksRecordsOnly(expression));
+    const concepts: ConceptId[] = [...(asksWho ? (['authentication'] as const) : []), ...(VALIDATION_WORDS.test(condition) ? (['validation'] as const) : [])];
     // Two lines of context above, so a spot-the-bug challenge shows what the check protects.
     const step = this.addStep(ctx, node, { title, stage: 'check', plain, confidence: 'resolved', concepts, context: 2, maxLines: 10 });
     if (!step) return undefined;
@@ -239,7 +274,7 @@ export class TraceBuilder {
   private walkIf(statement: ts.IfStatement, ctx: TraceContext): boolean | When | undefined {
     const condition = statement.expression.getText(ctx.file.source);
     this.walkNode(statement.expression, ctx);
-    const made = this.branch(ctx, statement, `if (${short(condition, 80)})`, `Checks ${short(condition, 40)}`, `Asks a yes/no question: ${code(condition)}. What happens next depends on the answer.`, ['Yes', 'No']);
+    const made = this.branch(ctx, statement, `if (${short(condition, 80)})`, `Checks ${short(condition, 40)}`, `Asks a yes/no question: ${code(condition)}. What happens next depends on the answer.`, ['Yes', 'No'], statement.expression);
     if (!made) return undefined;
     const whenYes = { ...ctx, inBranch: true, when: [...ctx.when, made.yes] };
     const whenNo = { ...ctx, inBranch: true, when: [...ctx.when, made.no] };
@@ -260,6 +295,33 @@ export class TraceBuilder {
     const catchExits = statement.catchClause ? this.walkStatements(statement.catchClause.block.statements, { ...ctx, inBranch: true, when: [...ctx.when, made.no] }) : false;
     const finallyExits = statement.finallyBlock ? this.walkStatements(statement.finallyBlock.statements, ctx) : false;
     return finallyExits || (tryExits && catchExits) || undefined;
+  }
+
+  /**
+   * True when every user-like name in a condition was read straight from a database table that is
+   * not a session table: `const user = await prisma.user.findUnique(…); if (!user)` checks the record
+   * exists, not who is signed in.
+   */
+  private checksRecordsOnly(condition: ts.Expression): boolean {
+    const roots: ts.Identifier[] = [];
+    const visit = (node: ts.Node) => {
+      if (ts.isIdentifier(node) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) && AUTH_WORDS.test(node.text)) roots.push(node);
+      ts.forEachChild(node, visit);
+    };
+    visit(condition);
+    return roots.length > 0 && roots.every((root) => this.readFromTable(root));
+  }
+
+  private readFromTable(identifier: ts.Identifier): boolean {
+    const origin = this.env.resolver.originOf(identifier);
+    if (origin.kind !== 'declaration') return false;
+    let holder: ts.Node = origin.declaration;
+    while (ts.isBindingElement(holder) || ts.isObjectBindingPattern(holder) || ts.isArrayBindingPattern(holder)) holder = holder.parent;
+    if (!ts.isVariableDeclaration(holder) || !holder.initializer) return false;
+    const value = unwrap(holder.initializer);
+    if (!ts.isCallExpression(value)) return false;
+    const match = classifyCall(this.env.resolver.resolveCall(value), value);
+    return match?.effect === 'db-read' && !/session|token|auth/i.test(match.label);
   }
 
   /** Visit an expression in evaluation order. Returns true when it always exits (e.g. redirect). */
@@ -389,7 +451,7 @@ export class TraceBuilder {
       return;
     }
     const serverCtx = this.child(ctx, step, { file: handler.file, side: 'server', entry: true });
-    const start = this.addStep(serverCtx, handler.fn, {
+    const start = this.addStep(serverCtx, handler.node, {
       title: `The server answers ${method} ${handler.route}`,
       stage: 'server',
       plain: `The request arrives at ${code(handler.file.path)}, where the ${method} function answers it.`,
@@ -398,7 +460,7 @@ export class TraceBuilder {
       context: 0,
       maxLines: 3,
     });
-    this.walkFunction(handler.fn, this.child(serverCtx, start, { depth: serverCtx.depth }), `${method} ${handler.route}`);
+    this.routeBody(handler, this.child(serverCtx, start, { depth: serverCtx.depth }));
   }
 }
 
