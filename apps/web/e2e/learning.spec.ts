@@ -520,6 +520,10 @@ test('QA flows lists every feature by part and shows which step of a case broke'
   await expect(list.getByRole('heading', { name: 'Checkout' })).toBeVisible();
   await expect(list.getByRole('button', { name: /Place order.*Broke/ })).toHaveAttribute('aria-current', 'true');
   await expect(page.getByRole('tab', { name: /^Sent empty\s*:\s*Broke$/ })).toHaveAttribute('aria-selected', 'true');
+  // Testing one flow needs the codedna command; here the button says so instead of hiding.
+  const one = page.getByRole('button', { name: /^(Look at|Test) this flow$/ });
+  await expect(one).toBeDisabled();
+  await expect(one).toHaveAccessibleDescription(/open this project with “codedna”/);
 
   // The strip and the step list say exactly which step broke, and where that is in the code.
   const strip = page.getByRole('region', { name: 'Steps of this case' });
