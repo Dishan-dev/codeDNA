@@ -5,7 +5,7 @@ import { access, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, Locator, Page } from 'playwright-core';
 import { boundaryRules, featureStepFor, isDestructiveFlow, qaPlanFor, ruleText, worstStatus, type Feature, type QaCasePlan, type QaCheck, type QaHttp, type QaPlan, type QaStatus, type QaStepKind, type QaStepResult, type QaSuite, type ValidationRule } from '@codedna/shared';
-import { findTrigger, launchBrowser, mark, openSession, pause, watchPage, type WatchMark } from './browser.js';
+import { closeOnAbort, explainNavigationError, findTrigger, launchBrowser, mark, openSession, pageStatusOf, pause, watchPage, type WatchMark } from './browser.js';
 import type { QaContext, QaRunner } from './types.js';
 import { readApiFields, specValue } from './inputs.js';
 
@@ -182,7 +182,7 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
     const url = new URL(plan.page!, context.appUrl).toString();
     const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch((error: Error) => error);
     if (response instanceof Error || (response && response.status() >= 400)) {
-      add('open', `Open ${plan.page}`, 'failed', response instanceof Error ? `It didn’t open: ${response.message.split('\n')[0]}` : `The page answered ${response.status()}.`);
+      add('open', `Open ${plan.page}`, 'failed', response instanceof Error ? explainNavigationError(response.message, url) : pageStatusOf(response.status()).detail);
       stopHere([['find', `Find ${triggerName}`], ...(testCase.kind === 'reach' ? [] : later)]);
       await shoot();
       return { steps, inputs, evidence, detail: 'The page didn’t open.' };
@@ -426,6 +426,7 @@ export const flowsRunner: QaRunner = {
     const folder = join(context.root, '.codedna', 'qa', context.runId);
     await mkdir(folder, { recursive: true });
     const browser = await launchBrowser();
+    const release = closeOnAbort(browser, context.signal);
     const checks: QaCheck[] = [];
     const deadline = Date.now() + context.timeoutMs;
     let serial = 0;
@@ -457,7 +458,16 @@ export const flowsRunner: QaRunner = {
           context.onCase?.(feature.id, testCase.kind);
           const file = `${slug(feature.title)}-${feature.id.slice(-6).replace(/[^a-z0-9]/gi, '')}-${testCase.kind}.jpg`;
           const started = Date.now();
-          const outcome = await runCase(browser, context, feature, plan, testCase, join(folder, file), ++serial);
+          const outcome = await runCase(browser, context, feature, plan, testCase, join(folder, file), ++serial).catch((error: Error) => error);
+          // Stopping closes the browser mid-case: what it saw by then is not a result.
+          if (context.signal?.aborted) {
+            record({ ...base, status: 'skipped', detail: 'Skipped: the run was stopped while this case was running.', durationMs: Date.now() - started });
+            continue;
+          }
+          if (outcome instanceof Error) {
+            record({ ...base, status: 'failed', detail: `CodeDNA couldn’t run this case: ${outcome.message.split('\n')[0]}`, durationMs: Date.now() - started });
+            continue;
+          }
           record({
             ...base,
             status: outcome.skipped ? 'skipped' : worstStatus(outcome.steps.map((step) => step.status).filter((status) => status !== 'skipped')),
@@ -473,6 +483,7 @@ export const flowsRunner: QaRunner = {
         }
       }
     } finally {
+      release();
       await browser.close().catch(() => undefined);
     }
     return { runner: 'flows', title: 'Flows', status: worstStatus(checks.map((check) => check.status)), note: context.appUrl ?? '', checks, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime() };
