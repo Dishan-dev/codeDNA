@@ -7,11 +7,13 @@ import { flowTrip } from '@/lib/flow-model';
 import { isMain, pageText, partIcon, partsOf, uniqueFlows } from '@/lib/flows';
 import { flowViews, type FlowState } from '@/lib/qa-flows';
 import { useLiveQa } from '@/lib/qa-live';
+import { scanQuality, SEVERITY_ORDER, type Finding } from '@/lib/quality';
 import { cn } from '@/lib/utils';
+import { findingsByFeature } from './finding-card';
 import { HomeTest } from './home-test';
 import { Glossed } from './glossary';
 import { useRepo } from './repo-shell';
-import { Card, focus } from './ui';
+import { ButtonLink, Card, focus } from './ui';
 
 /** A flow's health in one word, with its light. Colour always comes with the word. */
 export type Health = 'works' | 'broken' | 'look' | 'untested' | 'testing';
@@ -40,11 +42,14 @@ interface FlowItem {
   count: number;
   health: Health;
   locked: boolean;
+  /** What reading the code found on this flow (not a test result). */
+  findings: Finding[];
 }
 
 function FlowCard({ item }: { item: FlowItem }) {
   const { bundle, base } = useRepo();
-  const { feature, health, locked, count } = item;
+  const { feature, health, locked, count, findings } = item;
+  const worst = SEVERITY_ORDER.find((level) => findings.some((finding) => finding.severity === level));
   const unknown = feature.steps.filter((step) => step.confidence === 'gap').length;
   const where = pageText(feature);
   const files = new Set(feature.steps.map((step) => step.code.path)).size;
@@ -69,11 +74,52 @@ function FlowCard({ item }: { item: FlowItem }) {
         <span className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-3 text-[12.5px] text-muted">
           <span>{`${files} file${files === 1 ? '' : 's'}`}</span>
           {count > 1 ? <span>{`in ${count} places`}</span> : null}
-          {unknown ? <span className="inline-flex items-center gap-1">{`${unknown} part${unknown === 1 ? '' : 's'} CodeDNA couldn’t see`}</span> : null}
+          {unknown ? (
+            <span className="inline-flex items-center gap-1" title="Decided while the app runs, so CodeDNA can’t follow it">
+              <Icon name="unknown" className="h-3.5 w-3.5" />
+              {`${unknown} unknown part${unknown === 1 ? '' : 's'}`}
+            </span>
+          ) : null}
+          {findings.length ? (
+            <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-medium', worst === 'high' ? 'border-danger/40 text-danger' : worst === 'medium' ? 'border-warning/40 text-warning' : 'border-line text-muted')}>
+              <Icon name="check" className="h-3.5 w-3.5" />
+              {`${findings.length} to check in the code`}
+            </span>
+          ) : null}
           <Icon name="next" className="ml-auto h-4 w-4 transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
         </span>
       </Link>
     </li>
+  );
+}
+
+/**
+ * Says plainly when the picture is incomplete: a limit was hit, the framework is only partly
+ * understood, or some files are in languages CodeDNA doesn't read. Silent when all is well.
+ */
+function AnalysisNotice() {
+  const { bundle, base } = useRepo();
+  const lines = [
+    bundle.partial ? 'The app is large, so CodeDNA stopped at a size or time limit: some files weren’t read, and some flows may be missing.' : undefined,
+    bundle.framework.support === 'limited' ? `CodeDNA knows ${bundle.framework.label} only partly, so some flows may be missed or cut short.` : undefined,
+    bundle.otherLanguages?.length ? `Files in ${bundle.otherLanguages.map((item) => item.language).join(', ')} weren’t read: CodeDNA reads TypeScript and JavaScript.` : undefined,
+  ].filter((line): line is string => !!line);
+  if (!lines.length) return null;
+  return (
+    <aside aria-label="What CodeDNA couldn’t read" className="mt-5 flex gap-3 rounded-2xl border border-dashed border-line px-4 py-3 text-[14px] text-muted">
+      <Icon name="unknown" className="mt-0.5 h-4 w-4 shrink-0" />
+      <div className="min-w-0">
+        <p className="font-medium text-ink">Part of this app is unknown to CodeDNA</p>
+        <ul className="mt-1 space-y-0.5">
+          {lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+        <Link href={`${base}/developer`} className={cn('mt-1.5 inline-block font-medium text-accent hover:underline', focus)}>
+          See exactly what was skipped
+        </Link>
+      </div>
+    </aside>
   );
 }
 
@@ -109,6 +155,7 @@ export function Home() {
   const { bundle, base, qa } = useRepo();
   const live = useLiveQa(bundle, qa.refresh);
   const views = useMemo(() => flowViews(bundle.features, qa.report, live.run), [bundle.features, qa.report, live.run]);
+  const findings = useMemo(() => findingsByFeature(scanQuality(bundle).findings), [bundle]);
   const byId = useMemo(() => new Map(bundle.features.map((feature) => [feature.id, feature])), [bundle.features]);
   const parts = useMemo(
     () =>
@@ -116,13 +163,13 @@ export function Home() {
         .map((part) => {
           const features = part.featureIds.map((id) => byId.get(id)).filter((feature): feature is Feature => !!feature);
           const main: FlowItem[] = uniqueFlows(features.filter(isMain))
-            .map(({ feature, count }) => ({ feature, count, health: healthOf(views.get(feature.id)?.state), locked: flowTrip(feature).needsSignIn }))
+            .map(({ feature, count }) => ({ feature, count, health: healthOf(views.get(feature.id)?.state), locked: flowTrip(feature).needsSignIn, findings: findings.get(feature.id) ?? [] }))
             .sort((a, b) => ORDER[a.health] - ORDER[b.health]);
           return { title: part.title, main, rest: features.filter((feature) => !isMain(feature)) };
         })
         .filter((part) => part.main.length || part.rest.length)
         .sort((a, b) => Math.min(...a.main.map((item) => ORDER[item.health]), 9) - Math.min(...b.main.map((item) => ORDER[item.health]), 9)),
-    [bundle, byId, views],
+    [bundle, byId, views, findings],
   );
   const all = parts.flatMap((part) => part.main);
   const count = (health: Health) => all.filter((item) => item.health === health).length;
@@ -162,11 +209,24 @@ export function Home() {
         </div>
         <HomeTest live={live} />
       </header>
+      <AnalysisNotice />
 
       {all.length === 0 ? (
         <Card className="mt-8 max-w-2xl">
-          <h2 className="text-lg font-semibold text-ink">No flows found yet</h2>
-          <p className="mt-1 text-[15px] leading-relaxed text-muted">CodeDNA didn’t find anything a person can do here, such as a button with a click handler, a form or an API route.</p>
+          <h2 className="text-lg font-semibold text-ink">No flows found</h2>
+          <p className="mt-1 text-[15px] leading-relaxed text-muted">
+            {bundle.framework.support === 'limited'
+              ? `CodeDNA didn’t find anything a person can do here. It reads Next.js apps best, and this one looks like ${bundle.framework.label}, so its buttons, forms and routes may not be recognised yet.`
+              : 'CodeDNA didn’t find anything a person can do here, such as a button with a click handler, a form or an API route.'}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <ButtonLink href={`${base}/code`} variant="secondary">
+              Browse the code instead
+            </ButtonLink>
+            <ButtonLink href="/explore" variant="quiet">
+              Try a starter app
+            </ButtonLink>
+          </div>
         </Card>
       ) : null}
 
