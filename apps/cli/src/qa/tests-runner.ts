@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -87,10 +87,40 @@ export function stopTree(child: ChildProcess): void {
     spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill());
     return;
   }
-  child.kill('SIGTERM');
-  setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-  }, STOP_GRACE_MS).unref();
+  // The child stays in the terminal's process group (so Ctrl+C still reaches the tests), so its
+  // descendants are found one level at a time and each is signalled.
+  const pids = [child.pid, ...descendantsOf(child.pid)];
+  const signal = (name: NodeJS.Signals) => {
+    for (const pid of pids) {
+      try {
+        process.kill(pid, name);
+      } catch {
+        // Already gone.
+      }
+    }
+  };
+  signal('SIGTERM');
+  setTimeout(() => signal('SIGKILL'), STOP_GRACE_MS).unref();
+}
+
+/** Every process started under `pid` (POSIX, via pgrep); empty when pgrep isn't there. */
+function descendantsOf(pid: number): number[] {
+  const found: number[] = [];
+  const queue = [pid];
+  while (queue.length && found.length < 500) {
+    let children: number[] = [];
+    try {
+      children = execFileSync('pgrep', ['-P', String(queue.shift())], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+        .split('\n')
+        .map(Number)
+        .filter((item) => item > 0);
+    } catch {
+      // pgrep exits 1 when there are none.
+    }
+    found.push(...children);
+    queue.push(...children);
+  }
+  return found;
 }
 
 export interface CommandResult {
