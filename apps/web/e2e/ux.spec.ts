@@ -33,6 +33,9 @@ test('on a phone, the picked step’s code opens right under it, and the keyboar
   await page.goto('/r/snackshop');
   await page.getByRole('link', { name: /Place order/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Place order' })).toBeVisible();
+  // The map opens first on a phone too; the list reads the same flow in order.
+  await expect(page.getByRole('group', { name: 'Flow map: Place order' })).toBeVisible();
+  await page.getByRole('group', { name: 'Show the flow as' }).getByRole('button', { name: 'List' }).click();
   const findings = page.getByRole('region', { name: /Worth a look in the code/ });
   const show = findings.getByRole('button', { name: 'Show the code' });
   await show.focus();

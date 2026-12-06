@@ -1,6 +1,6 @@
 'use client';
 import NextLink from 'next/link';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { CodePanel, Icon, type Choices, type IconName } from '@codedna/learn-ui';
 import type { Step } from '@codedna/shared';
 import { brokenReports } from '@/lib/broken';
@@ -176,9 +176,8 @@ export function FlowTrip({ slug }: { slug: string }) {
   // Which way each branch in the code goes on the map; empty means the way most of the code takes.
   const [choices, setChoices] = useState<Choices>({});
   const trip = useMemo(() => (feature ? flowTrip(feature, qa.report, choices) : undefined), [feature, qa.report, choices]);
-  // Map or list: the map on wide screens and the list on phones, unless the learner picked one.
-  const [view, setView] = useStored<'auto' | 'map' | 'list'>('codedna:flow-view', 'auto', ['auto', 'map', 'list']);
-  const wide = useWide();
+  // Map or list: the map unless the learner picked the list, which is remembered.
+  const [view, setView] = useStored<'map' | 'list'>('codedna:flow-view', 'map', ['map', 'list']);
   const state = useMemo(() => (feature ? flowViews([feature], qa.report).get(feature.id)?.state : undefined), [feature, qa.report]);
   const firstBroken = trip?.items.find((item): item is TripStop => item.type === 'stop' && item.state === 'failed');
   const broken = useMemo(() => (feature ? brokenReports(qa.report, [feature]) : []), [feature, qa.report]);
@@ -204,7 +203,7 @@ export function FlowTrip({ slug }: { slug: string }) {
   const lesson = Object.values(bundle.plan.lessons).find((item) => item.featureId === feature.id);
   const first = trip.items[0];
   const shown = picked && holderOf(trip.items, picked.id) >= 0 ? picked : (firstBroken?.steps[0] ?? (first ? (first.type === 'gate' ? first.step : first.steps[0]) : undefined));
-  const mapShown = view === 'map' || (view === 'auto' && wide);
+  const mapShown = view === 'map';
   /** Show one way of a branch on the map (and in the list), and walk to its first step. */
   const choose = (branchId: string, outcomeId: string, next?: string) => {
     setChoices((current) => ({ ...current, [branchId]: outcomeId }));
@@ -291,29 +290,6 @@ export function FlowTrip({ slug }: { slug: string }) {
         <p className="mt-6 rounded-2xl border border-danger/40 bg-danger-soft px-4 py-3 text-[14px] text-danger">{`The last test broke: ${trip.failure}`}</p>
       ) : null}
 
-      {findings.length ? (
-        <section aria-labelledby="findings-heading" className="mt-8">
-          <h2 id="findings-heading" className="text-[18px] font-semibold text-ink">
-            {`Worth a look in the code (${findings.length})`}
-          </h2>
-          <p className="mt-1 text-[13.5px] text-muted">Read from the code, not from a test: each one is a place to look, not a proven bug.</p>
-          <ul className="mt-3 space-y-2.5">
-            {findings.map((finding) => {
-              const step = stepAt(finding.where);
-              return (
-                <FindingCard key={finding.id} finding={finding}>
-                  {step ? (
-                    <button type="button" onClick={() => show(step)} className={cn('font-medium text-accent hover:underline', focus)}>
-                      Show the code
-                    </button>
-                  ) : null}
-                </FindingCard>
-              );
-            })}
-          </ul>
-        </section>
-      ) : null}
-
       <ul aria-label="How to read this trip" className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-muted">
         <li className="inline-flex items-center gap-1.5">
           <HealthLight health="works" />
@@ -366,11 +342,11 @@ export function FlowTrip({ slug }: { slug: string }) {
           ) : null}
         </div>
         {shown ? (
-          <div className={view === 'auto' ? 'hidden lg:block' : view === 'map' ? '' : 'hidden'}>
+          <div className={mapShown ? '' : 'hidden'}>
             <FlowExplorer feature={feature} trip={trip} choices={choices} shown={shown} base={base} onPick={setPicked} onChoose={choose} />
           </div>
         ) : null}
-      <div className={cn('grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]', view === 'auto' ? 'lg:hidden' : view === 'list' ? '' : 'hidden')}>
+      <div className={cn('grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]', mapShown && 'hidden')}>
           <ol className="min-w-0" aria-label="The trip through the files">
             {trip.items.map((item, index) => {
               const layer = item.type === 'stop' ? item.layer : undefined;
@@ -397,19 +373,29 @@ export function FlowTrip({ slug }: { slug: string }) {
           </aside>
         </div>
       </div>
+
+      {findings.length ? (
+        <section aria-labelledby="findings-heading" className="mt-8">
+          <h2 id="findings-heading" className="text-[18px] font-semibold text-ink">
+            {`Worth a look in the code (${findings.length})`}
+          </h2>
+          <p className="mt-1 text-[13.5px] text-muted">Read from the code, not from a test: each one is a place to look, not a proven bug.</p>
+          <ul className="mt-3 space-y-2.5">
+            {findings.map((finding) => {
+              const step = stepAt(finding.where);
+              return (
+                <FindingCard key={finding.id} finding={finding}>
+                  {step ? (
+                    <button type="button" onClick={() => show(step)} className={cn('font-medium text-accent hover:underline', focus)}>
+                      Show the code
+                    </button>
+                  ) : null}
+                </FindingCard>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
-}
-
-/** True on screens wide enough for the map beside its inspector (Tailwind's lg). */
-function useWide(): boolean {
-  const [wide, setWide] = useState(true);
-  useEffect(() => {
-    const query = window.matchMedia('(min-width: 1024px)');
-    setWide(query.matches);
-    const change = () => setWide(query.matches);
-    query.addEventListener('change', change);
-    return () => query.removeEventListener('change', change);
-  }, []);
-  return wide;
 }
