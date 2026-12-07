@@ -52,7 +52,7 @@ npx codedna ci <copy-of-sample>
 
 - [ ] `pnpm build && pnpm --filter @codedna/web start` serves the starters, a flow, Testing and Learn with no server errors.
 - [ ] With `CODEDNA_GITHUB_IMPORT=on`, importing a small public repo (e.g. a starter) works; without it, the import box says imports are off.
-- [ ] Developer mode is on for Vercel builds of `main` until `CODEDNA_DEVELOPER_MODE=off` is set in Vercel. Decide whether v1 launches with it off (**owner**, Vercel settings).
+- [x] Developer mode is off by default (2026-12-07): the hosted site is live unless a build sets `CODEDNA_DEVELOPER_MODE=on`. Check Vercel has no `CODEDNA_DEVELOPER_MODE=on` left in its settings.
 - [ ] Vercel's environment has `GITHUB_TOKEN` (for higher GitHub rate limits) and, if Connect GitHub is offered, the GitHub App variables. None of these are in the repo.
 
 ## 6. Publish (owner, only after all of the above)

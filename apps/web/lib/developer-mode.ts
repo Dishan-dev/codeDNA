@@ -1,7 +1,7 @@
 /**
  * Developer mode: while CodeDNA is being built, visitors see the landing page only. Every other
  * page shows the "being built" screen, and the API refuses politely. Decided at build time in
- * next.config.mjs (on for Vercel builds of main, or CODEDNA_DEVELOPER_MODE=on).
+ * next.config.mjs (only when a build sets CODEDNA_DEVELOPER_MODE=on).
  */
 export const developerModeOn = () => process.env.CODEDNA_DEVELOPER_MODE_ACTIVE === '1';
 

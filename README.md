@@ -97,9 +97,7 @@ It is on with `pnpm dev` and with the CLI. On a public deployment it is **off** 
 
 ## Developer mode
 
-While CodeDNA is being built, the public site shows **only the landing page**. Any other page (a lesson, a repo, `/explore`) shows an animated “CodeDNA is being built” screen at the same address, and the API answers `503` with a short message (the GitHub form on the landing page shows it).
-
-It is on automatically for Vercel builds of the `main` branch, and off for `pnpm dev`, local builds and the CLI. `CODEDNA_DEVELOPER_MODE=on` or `off` decides it anywhere; set it to `off` in Vercel (and redeploy) to open the full app.
+The site is live: developer mode is **off** everywhere unless a build sets `CODEDNA_DEVELOPER_MODE=on` (never for `pnpm dev` or the CLI). When on, the public site shows **only the landing page**; any other page (a lesson, a repo, `/explore`) shows an animated “CodeDNA is being built” screen at the same address, and the API answers `503` with a short message. Use it to close the site for maintenance, then remove the variable and redeploy to open it again.
 
 ## Limitations
 
