@@ -7,6 +7,10 @@
   "publisher": "dishan-dev",
   "license": "MIT",
   "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#090c15",
+    "theme": "dark"
+  },
   "homepage": "https://github.com/Dishan-dev/codeDNA#readme",
   "bugs": {
     "url": "https://github.com/Dishan-dev/codeDNA/issues"
@@ -19,7 +23,8 @@
   "categories": [
     "Visualization",
     "Testing",
-    "Education"
+    "Education",
+    "Themes"
   ],
   "keywords": [
     "nextjs",
@@ -36,6 +41,90 @@
     "workspaceContains:**/next.config.{js,mjs,cjs,ts}"
   ],
   "contributes": {
+    "themes": [
+      {
+        "label": "CodeDNA Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/codedna-dark-color-theme.json"
+      }
+    ],
+    "colors": [
+      {
+        "id": "codedna.line.teal",
+        "description": "CodeDNA teal app-part icon.",
+        "defaults": { "dark": "#2dd4bf", "light": "#0f766e", "highContrast": "#5eead4", "highContrastLight": "#115e59" }
+      },
+      {
+        "id": "codedna.line.violet",
+        "description": "CodeDNA violet app-part icon.",
+        "defaults": { "dark": "#c4b5fd", "light": "#7c3aed", "highContrast": "#ddd6fe", "highContrastLight": "#5b21b6" }
+      },
+      {
+        "id": "codedna.line.sky",
+        "description": "CodeDNA sky-blue app-part icon.",
+        "defaults": { "dark": "#7dd3fc", "light": "#0369a1", "highContrast": "#bae6fd", "highContrastLight": "#075985" }
+      },
+      {
+        "id": "codedna.line.rose",
+        "description": "CodeDNA rose app-part icon.",
+        "defaults": { "dark": "#fda4af", "light": "#be123c", "highContrast": "#fecdd3", "highContrastLight": "#9f1239" }
+      },
+      {
+        "id": "codedna.line.emerald",
+        "description": "CodeDNA emerald app-part icon.",
+        "defaults": { "dark": "#6ee7b7", "light": "#047857", "highContrast": "#a7f3d0", "highContrastLight": "#065f46" }
+      },
+      {
+        "id": "codedna.line.amber",
+        "description": "CodeDNA sign-in part icon.",
+        "defaults": { "dark": "#fcd34d", "light": "#92400e", "highContrast": "#fde68a", "highContrastLight": "#78350f" }
+      },
+      {
+        "id": "codedna.line.slate",
+        "description": "CodeDNA general app-part icon.",
+        "defaults": { "dark": "#cbd5e1", "light": "#475569", "highContrast": "#f1f5f9", "highContrastLight": "#334155" }
+      },
+      {
+        "id": "codedna.lane.screen",
+        "description": "CodeDNA steps on the screen.",
+        "defaults": { "dark": "#7dd3fc", "light": "#0369a1", "highContrast": "#bae6fd", "highContrastLight": "#075985" }
+      },
+      {
+        "id": "codedna.lane.wire",
+        "description": "CodeDNA request and response steps.",
+        "defaults": { "dark": "#fcd34d", "light": "#92400e", "highContrast": "#fde68a", "highContrastLight": "#78350f" }
+      },
+      {
+        "id": "codedna.lane.server",
+        "description": "CodeDNA steps on the server.",
+        "defaults": { "dark": "#c4b5fd", "light": "#7c3aed", "highContrast": "#ddd6fe", "highContrastLight": "#5b21b6" }
+      },
+      {
+        "id": "codedna.lane.data",
+        "description": "CodeDNA database steps.",
+        "defaults": { "dark": "#6ee7b7", "light": "#047857", "highContrast": "#a7f3d0", "highContrastLight": "#065f46" }
+      },
+      {
+        "id": "codedna.health.works",
+        "description": "CodeDNA flows whose tests passed.",
+        "defaults": { "dark": "#4ade80", "light": "#15803d", "highContrast": "testing.iconPassed", "highContrastLight": "testing.iconPassed" }
+      },
+      {
+        "id": "codedna.health.broken",
+        "description": "CodeDNA flows whose tests failed.",
+        "defaults": { "dark": "#f87171", "light": "#b91c1c", "highContrast": "testing.iconFailed", "highContrastLight": "testing.iconFailed" }
+      },
+      {
+        "id": "codedna.health.look",
+        "description": "CodeDNA flows that need a closer look.",
+        "defaults": { "dark": "#fb923c", "light": "#9a3412", "highContrast": "list.warningForeground", "highContrastLight": "list.warningForeground" }
+      },
+      {
+        "id": "codedna.health.untested",
+        "description": "CodeDNA flows that have not been tested.",
+        "defaults": { "dark": "#97a2ba", "light": "#64748b", "highContrast": "foreground", "highContrastLight": "foreground" }
+      }
+    ],
     "viewsContainers": {
       "activitybar": [
         {

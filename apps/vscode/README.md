@@ -1,5 +1,7 @@
 # CodeDNA for VS Code
 
+<img src="media/icon.png" alt="CodeDNA" width="80" height="80">
+
 See what people can do in your Next.js app, follow each flow through the code, and see whether it works, without leaving the editor.
 
 ## What it does
@@ -12,6 +14,14 @@ See what people can do in your Next.js app, follow each flow through the code, a
 - **Look only, or for real.** The default run only looks: it opens pages and finds buttons, sending nothing. “Test for real” fills in forms with test data and presses their buttons (it asks first; deleting, paying and signing out are always skipped). Use a test copy of your app.
 - **The full test in a terminal.** “Run the Full Test in a Terminal” runs `codedna test`: your own tests, then every page, flow and user journey. Results from there (and from CI) show up in the sidebar, the Testing panel and Problems too.
 - **Stays up to date.** Saving a source file reads the app again.
+
+## Colours and theme
+
+The app, browser favicon, extension listing and editor tab share the yellow CodeDNA interchange mark. The activity bar uses its outline so it follows your editor's theme.
+
+The Flows sidebar uses coloured station icons for app parts. Steps are blue for the screen, amber for requests and responses, violet for the server and green for data. Test results keep their status symbols and labels alongside the colours. The sidebar colours adapt to light, dark and high-contrast themes.
+
+For the full night-transit look, open **Preferences: Color Theme** from the Command Palette and choose **CodeDNA Dark**. It brings the app's deep navy surfaces, yellow accents and colourful syntax highlighting to the editor and terminal. Installing the extension keeps your current theme until you choose this one.
 
 ## Requirements
 
