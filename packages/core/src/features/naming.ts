@@ -14,7 +14,7 @@ import { humanize } from './captions.js';
  */
 
 /** Button words that say what happens but not to what. */
-const VAGUE = new Set(['delete', 'remove', 'save', 'edit', 'update', 'add', 'create', 'new', 'submit', 'send', 'search', 'find', 'filter', 'sort', 'confirm', 'apply', 'go', 'ok', 'done', 'continue', 'next', 'upload', 'download', 'export', 'import', 'share', 'like', 'follow', 'buy', 'pay', 'book', 'reset', 'clear', 'refresh', 'load more', 'view', 'open', 'close', 'archive', 'publish', 'post', 'join']);
+const VAGUE = new Set(['delete', 'remove', 'save', 'edit', 'update', 'add', 'create', 'new', 'submit', 'send', 'search', 'find', 'filter', 'sort', 'confirm', 'apply', 'ok', 'done', 'continue', 'upload', 'download', 'export', 'import', 'share', 'like', 'follow', 'buy', 'pay', 'book', 'reset', 'clear', 'refresh', 'load more', 'view', 'open', 'close', 'archive', 'publish', 'post', 'join']);
 /** Verbs that read better with a plural subject: "Search products", not "Search a product". */
 const PLURAL_VERBS = new Set(['search', 'find', 'filter', 'sort', 'export', 'import', 'refresh', 'clear', 'load more', 'view']);
 /** First words of function names that are verbs, so the rest is the subject: deleteProduct → product. */
@@ -46,7 +46,11 @@ export const AREA_AUTH = 'Signing in';
 export const AREA_SERVER = 'Behind the scenes';
 export const AREA_HOME = 'Home page';
 
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+/** Short words people write in capitals: "qa" → "QA". */
+const ACRONYMS = /\b(?:qa|api|apis|faq|faqs|ai|sso|seo|cms|crm|kpi|kpis|pdf|csv|url|urls|ui|ux)\b/gi;
+const capital = (text: string) => (text.charAt(0).toUpperCase() + text.slice(1)).replace(ACRONYMS, (word) => word.toUpperCase().replace(/S$/, 's'));
+/** A path folder that names something: not a [param], and not a one-letter prefix like /r/[repo]. */
+const named = (segment: string) => !/^\[.*\]$/.test(segment) && segment.length > 1;
 const singular = (word: string) => (/ies$/.test(word) ? word.replace(/ies$/, 'y') : /(?:ss|us)$/.test(word) ? word : word.replace(/s$/, ''));
 const plural = (word: string) => (/[^aeiou]y$/.test(word) ? word.replace(/y$/, 'ies') : /(?:s|x|ch|sh)$/.test(word) ? word : `${word}s`);
 const article = (word: string) => (/^[aeiou]/i.test(word) ? 'an' : 'a');
@@ -67,7 +71,7 @@ export function subjectOfFunction(name: string | undefined): string | undefined 
 /** "/dashboard/invoices/[id]/edit" → "invoices"; "/" → undefined. Route groups like (shop) are ignored. */
 export function sectionOf(route: string | undefined): string | undefined {
   if (!route) return undefined;
-  const segments = route.split('/').filter((segment) => segment && !/^\(.*\)$/.test(segment) && !/^\[.*\]$/.test(segment) && !ACTION_SEGMENTS.has(segment.toLowerCase()));
+  const segments = route.split('/').filter((segment) => segment && !/^\(.*\)$/.test(segment) && named(segment) && !ACTION_SEGMENTS.has(segment.toLowerCase()));
   const last = segments[segments.length - 1];
   return last ? last.replace(/[-_]+/g, ' ').toLowerCase() : undefined;
 }
@@ -144,9 +148,14 @@ const lastSegment = (route: string) => (segmentsOf(route).pop() ?? '').toLowerCa
 export function pageTitleOf(route: string | undefined): string | undefined {
   if (route === undefined) return undefined;
   const segments = segmentsOf(route);
-  const named = segments.filter((segment) => !isDynamic(segment) && !ACTION_SEGMENTS.has(segment.toLowerCase()));
-  const subject = named.length ? words(named[named.length - 1]!) : undefined;
-  if (!subject) return segments.length ? undefined : AREA_HOME;
+  const kept = segments.filter((segment) => named(segment) && !ACTION_SEGMENTS.has(segment.toLowerCase()));
+  const subject = kept.length ? words(kept[kept.length - 1]!) : undefined;
+  if (!subject) {
+    if (!segments.length) return AREA_HOME;
+    // Only a parameter: its name says what the page shows, "/r/[repo]" → "Repo details".
+    const param = /^\[+(?:\.\.\.)?([^\]]+)\]+$/.exec(segments[segments.length - 1]!)?.[1];
+    return param && !/^(?:id|slug|key|uuid)$/i.test(param) ? capital(`${singular(words(param))} details`) : undefined;
+  }
   const thing = singular(subject.replace(SCREEN_WORDS, '') || subject);
   const last = (segments[segments.length - 1] ?? '').toLowerCase();
   if (ACTION_VERB[last]) return `${ACTION_VERB[last]} ${thing}`;
@@ -161,12 +170,18 @@ export function pageTitleOf(route: string | undefined): string | undefined {
 export function sectionOfFeature(feature: Feature, area: string): string {
   if (area === AREA_AUTH || area === AREA_SERVER || area === AREA_HOME || area === 'Other') return area;
   const route = feature.page ?? routeOfFile(feature.entry.path);
-  const named = route ? segmentsOf(route).filter((segment) => !isDynamic(segment)) : [];
-  return named.length >= 2 && !ACTION_SEGMENTS.has(named[0]!.toLowerCase()) ? capital(words(named[0]!)) : area;
+  const kept = route ? segmentsOf(route).filter(named) : [];
+  return kept.length >= 2 && !ACTION_SEGMENTS.has(kept[0]!.toLowerCase()) ? capital(words(kept[0]!)) : area;
 }
 
 /** Small screen details: closing a box, clearing a filter, paging, a button with no words. */
 const SMALL = /^(?:x|×|✕|ok|close\b.*|cancel\b.*|clear\b.*|reset(?: filters?)?|dismiss\b.*|(?:open|close|toggle|show|hide)\s+(?:the\s+)?(?:menu|sidebar|drawer|nav\w*|password)\b.*|.*\b(?:menu|modal|overlay|dialog|popup|tooltip)\b.*|show (?:all|more|less)\b.*|hide\b.*|learn more|read more|see (?:all|more)\b.*|click the (?:button|link)|click here|previous(?: page)?|next(?: page)?|prev|back\b.*|go back\b.*|edit|change|how is this calculated\??)$/i;
+/**
+ * Controls rather than tasks: a button with no words ("+", "↑", "?"), lowercase text that is a
+ * badge or a fragment, not a label ("edited", "usual path"), and names CodeDNA had to make up from the event ("Select the element", "Key").
+ */
+const CONTROL = /^(?:(?:click|select|focus|leave|hover over|press a key in|change|drag)\s+(?:the|a)\s+(?:element|button|link|field|input|row|item)\b.*|(?:\w+\s)?key(?: ?(?:down|up|press))?|select|choose|toggle|fit|zoom(?: in| out)?|go|set tab|focus\b.*|leave\b.*|press a key\b.*)$/i;
+const isControl = (title: string) => !/\p{L}/u.test(title.split(' · ')[0]!) || /^\p{Ll}/u.test(title) || CONTROL.test(title);
 const REACHES_OUT = new Set(['db-write', 'db-read', 'api-call', 'email', 'payment', 'redirect', 'revalidate', 'cookie']);
 
 /**
@@ -179,7 +194,7 @@ export function importanceOf(feature: Feature): 'main' | 'detail' {
   if (feature.steps.some((step) => step.stage === 'request' || step.stage === 'server') || feature.effects.some((effect) => REACHES_OUT.has(effect.kind))) return 'main';
   const plain = feature.title.replace(/\s*\([^)]*\)$/, '').trim();
   if (AUTH_TITLE.test(plain)) return 'main';
-  if (SMALL.test(plain)) return 'detail';
+  if (SMALL.test(plain) || isControl(plain)) return 'detail';
   // A button that only opens another page is a link in disguise.
   if (feature.effects.length && feature.effects.every((effect) => effect.kind === 'navigation')) return 'detail';
   // Something CodeDNA could not follow counts: it is where the work happens.
