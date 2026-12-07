@@ -1,16 +1,17 @@
 import * as vscode from 'vscode';
 import type { Step } from '@codedna/shared';
-import { HEALTH_LABEL, STAGE_ICON, type FlowItem, type Health, type PartItem } from './model.js';
+import { HEALTH_LABEL, partHue, STAGE_ICON, STAGE_LANE, type FlowItem, type Health, type PartItem } from './model.js';
 
 /** The CodeDNA sidebar: parts of the app, their flows, and each flow's steps in the code. */
 
 export type Node = { kind: 'part'; part: PartItem } | { kind: 'flow'; flow: FlowItem } | { kind: 'step'; step: Step; flow: FlowItem };
 
+// Colours the extension contributes (package.json), in the app's palette, with light-theme versions.
 const HEALTH_ICON: Record<Health, vscode.ThemeIcon> = {
-  works: new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('testing.iconPassed')),
-  broken: new vscode.ThemeIcon('error', new vscode.ThemeColor('testing.iconFailed')),
-  look: new vscode.ThemeIcon('warning', new vscode.ThemeColor('list.warningForeground')),
-  untested: new vscode.ThemeIcon('circle-large-outline', new vscode.ThemeColor('disabledForeground')),
+  works: new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('codedna.health.works')),
+  broken: new vscode.ThemeIcon('error', new vscode.ThemeColor('codedna.health.broken')),
+  look: new vscode.ThemeIcon('warning', new vscode.ThemeColor('codedna.health.look')),
+  untested: new vscode.ThemeIcon('circle-large-outline', new vscode.ThemeColor('codedna.health.untested')),
 };
 
 /** The command that opens a place in the code, given as a file in the app folder and its lines. */
@@ -55,6 +56,8 @@ export class FlowTree implements vscode.TreeDataProvider<Node> {
       const item = new vscode.TreeItem(node.part.title, vscode.TreeItemCollapsibleState.Expanded);
       const count = node.part.flows.length;
       item.description = `${count} ${count === 1 ? 'flow' : 'flows'}`;
+      // A part is a line on the map: its station dot in the line's colour.
+      item.iconPath = new vscode.ThemeIcon('git-commit', new vscode.ThemeColor(`codedna.line.${partHue(this.parts, node.part.title)}`));
       item.contextValue = 'part';
       return item;
     }
@@ -82,7 +85,7 @@ export class FlowTree implements vscode.TreeDataProvider<Node> {
     const { step } = node;
     const item = new vscode.TreeItem(step.title, vscode.TreeItemCollapsibleState.None);
     item.description = `${step.code.path.split('/').pop()}:${step.code.highlightLine}`;
-    item.iconPath = new vscode.ThemeIcon(STAGE_ICON[step.stage] ?? 'circle-small');
+    item.iconPath = new vscode.ThemeIcon(STAGE_ICON[step.stage] ?? 'circle-small', new vscode.ThemeColor(`codedna.lane.${STAGE_LANE[step.stage] ?? 'wire'}`));
     item.contextValue = 'step';
     item.id = `step:${node.flow.feature.id}:${step.id}`;
     const tip = new vscode.MarkdownString();

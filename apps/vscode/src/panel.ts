@@ -26,7 +26,7 @@ export class AppPanel implements vscode.Disposable {
     const target = await vscode.env.asExternalUri(vscode.Uri.parse(`${server.url}${page}`));
     if (!this.panel) {
       this.panel = vscode.window.createWebviewPanel('codedna.app', 'CodeDNA', vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
-      this.panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'codedna.svg');
+      this.panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'codedna-color.svg');
       this.panel.onDidDispose(() => (this.panel = undefined));
     }
     this.panel.webview.html = frame(target.toString(true));
@@ -85,7 +85,7 @@ function frame(url: string): string {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${origin}; style-src 'unsafe-inline';">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CodeDNA</title>
-<style>html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#0b0c10}iframe{display:block;border:0;width:100%;height:100%}</style>
+<style>html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#090c15;color-scheme:dark}iframe{display:block;border:0;width:100%;height:100%}</style>
 </head>
 <body><iframe src="${src}" title="CodeDNA" allow="clipboard-read; clipboard-write"></iframe></body>
 </html>`;
