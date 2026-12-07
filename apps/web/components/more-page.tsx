@@ -12,7 +12,6 @@ export const MORE_PAGES: { path: string; label: string; icon: IconName; about: s
   { path: '/learn', label: 'Learn', icon: 'book', about: 'Short lessons: watch a flow, then the ideas behind it.' },
   { path: '/qa', label: 'Testing', icon: 'play', about: 'Run the tester, see every case and user journey.' },
   { path: '/quality', label: 'Quality', icon: 'check', about: 'Risky places in the code and edge cases to try.' },
-  { path: '/map', label: 'Map', icon: 'branch', about: 'Every part of the app and how its pages connect.' },
   { path: '/code', label: 'Code', icon: 'code', about: 'Every file the flows touch, line by line.' },
   { path: '/glossary', label: 'Glossary', icon: 'lightbulb', about: 'Developer words in plain English.' },
   { path: '/developer', label: 'Developer', icon: 'terminal', about: 'Raw data, limits and the bundle to download.' },
@@ -23,19 +22,24 @@ export function MorePage() {
   return (
     <>
       <PageHeader title="More">Lessons, testing details and the rest. Home and the flow trips cover what the app does and whether it works; these go deeper.</PageHeader>
-      <ul className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Every page as a station on one line, like a route board. */}
+      <ol className="relative mt-8 max-w-3xl">
+        <span className="absolute bottom-6 left-[19px] top-6 w-[5px] rounded-full bg-accent" aria-hidden="true" />
         {MORE_PAGES.map((page) => (
           <li key={page.path}>
-            <Link href={`${base}${page.path}`} className={cn('codedna-sheen flex h-full flex-col rounded-2xl border border-line bg-surface p-5 shadow-card transition-all hover:-translate-y-0.5 hover:border-white/20 hover:shadow-lift', focus)}>
-              <span className="grid h-10 w-10 place-items-center rounded-xl border border-line bg-surface-2 text-ink" aria-hidden="true">
-                <Icon name={page.icon} className="h-5 w-5" />
+            <Link href={`${base}${page.path}`} className={cn('group relative flex items-center gap-4 rounded-lg py-3 pr-3', focus)}>
+              <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full border-[4px] border-accent bg-bg text-ink transition-colors group-hover:bg-accent group-hover:text-on-accent" aria-hidden="true">
+                <Icon name={page.icon} className="h-4 w-4" />
               </span>
-              <span className="mt-3 text-[16px] font-semibold text-ink">{page.label}</span>
-              <span className="mt-1 text-[13.5px] leading-relaxed text-muted">{page.about}</span>
+              <span className="min-w-0 flex-1 border-b border-line pb-3">
+                <span className="block text-[17px] font-extrabold text-ink group-hover:text-accent">{page.label}</span>
+                <span className="block text-[13.5px] leading-relaxed text-muted">{page.about}</span>
+              </span>
+              <Icon name="next" className="h-4 w-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
             </Link>
           </li>
         ))}
-      </ul>
+      </ol>
       <div className="mt-8 space-y-4">
         <AiWordingSwitch />
         <AiSettings />

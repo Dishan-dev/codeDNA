@@ -1,8 +1,8 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { QaCheck, QaSuite } from '@codedna/shared';
+import { worstStatus, type QaCheck, type QaSuite } from '@codedna/shared';
 import type { QaRunner } from './types.js';
 
 type PackageManager = 'pnpm' | 'yarn' | 'bun' | 'npm';
@@ -54,7 +54,7 @@ export function parseTestOutput(raw: string): TestCounts | undefined {
   const failures = [...output.matchAll(/^\s*(?:FAIL|×|✗|✕|not ok \d+ -)\s+(.+)$/gm)].map((match) => match[1]!.trim()).filter((name, index, all) => all.indexOf(name) === index);
   // Vitest: "Tests  2 failed | 10 passed (12)"; Jest: "Tests:       1 failed, 3 skipped, 9 passed, 13 total"
   const tests = /^\s*Tests:?\s+(.+)$/m.exec(output)?.[1];
-  if (tests && /\d+\s+(?:passed|failed)/.test(tests))
+  if (tests && /\d+\s+(?:passed|failed|skipped|todo|pending)/.test(tests))
     return {
       passed: number(/(\d+)\s+passed/.exec(tests)?.[1]),
       failed: number(/(\d+)\s+failed/.exec(tests)?.[1]),
@@ -70,33 +70,112 @@ export function parseTestOutput(raw: string): TestCounts | undefined {
   return undefined;
 }
 
-/** Run a command in the project and collect its output, with a time limit. */
-function runCommand(command: string, args: string[], cwd: string, timeoutMs: number): Promise<{ code: number | null; output: string; timedOut: boolean }> {
+/** How long a stopped test run gets to exit before CodeDNA stops waiting for it. */
+export const STOP_GRACE_MS = 3_000;
+
+/** Messages test tools print when they found nothing to run. */
+export const NO_TESTS = /\bno test(?:s| files)? found\b/i;
+
+/**
+ * Stop a child process and everything it started. `child.kill()` alone only ends the shell on
+ * Windows (and the package manager elsewhere), leaving the real test process running and holding
+ * the output pipes open.
+ */
+export function stopTree(child: ChildProcess): void {
+  if (child.pid === undefined || child.exitCode !== null) return;
+  if (process.platform === 'win32') {
+    spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill());
+    return;
+  }
+  // The child stays in the terminal's process group (so Ctrl+C still reaches the tests), so its
+  // descendants are found one level at a time and each is signalled.
+  const pids = [child.pid, ...descendantsOf(child.pid)];
+  const signal = (name: NodeJS.Signals) => {
+    for (const pid of pids) {
+      try {
+        process.kill(pid, name);
+      } catch {
+        // Already gone.
+      }
+    }
+  };
+  signal('SIGTERM');
+  setTimeout(() => signal('SIGKILL'), STOP_GRACE_MS).unref();
+}
+
+/** Every process started under `pid` (POSIX, via pgrep); empty when pgrep isn't there. */
+function descendantsOf(pid: number): number[] {
+  const found: number[] = [];
+  const queue = [pid];
+  while (queue.length && found.length < 500) {
+    let children: number[] = [];
+    try {
+      children = execFileSync('pgrep', ['-P', String(queue.shift())], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+        .split('\n')
+        .map(Number)
+        .filter((item) => item > 0);
+    } catch {
+      // pgrep exits 1 when there are none.
+    }
+    found.push(...children);
+    queue.push(...children);
+  }
+  return found;
+}
+
+export interface CommandResult {
+  code: number | null;
+  output: string;
+  timedOut: boolean;
+  /** The run was cancelled by the person (Stop / Ctrl+C), not by the time limit. */
+  stopped?: boolean;
+}
+
+/** Run a command in the project and collect its output, with a time limit and a way to stop it. */
+export function runCommand(command: string, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<CommandResult> {
   return new Promise((resolve) => {
     // Windows starts package managers through their .cmd shims, which need a shell, so the command
     // goes as one line. It is only fixed words ("pnpm test"), never text from the project.
     const options = { cwd, env: { ...process.env, CI: '1', FORCE_COLOR: '0' }, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'] };
     const child = process.platform === 'win32' ? spawn([command, ...args].join(' '), { ...options, shell: true }) : spawn(command, args, options);
     let output = '';
+    let timedOut = false;
+    let stopped = false;
+    let done = false;
     const collect = (chunk: Buffer) => {
       output += chunk.toString();
       if (output.length > 400_000) output = output.slice(-300_000);
     };
     child.stdout.on('data', collect);
     child.stderr.on('data', collect);
-    let timedOut = false;
+    const finish = (code: number | null, extra = '') => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      resolve({ code, output: output + extra, timedOut, ...(stopped ? { stopped } : {}) });
+    };
+    // Stop the whole tree, then stop waiting even if a leftover process still holds the pipes.
+    const halt = () => {
+      stopTree(child);
+      setTimeout(() => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        finish(child.exitCode);
+      }, STOP_GRACE_MS).unref();
+    };
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill();
+      halt();
     }, timeoutMs);
-    child.on('error', (error) => {
-      clearTimeout(timer);
-      resolve({ code: null, output: `${output}\n${error.message}`, timedOut });
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code, output, timedOut });
-    });
+    const onAbort = () => {
+      stopped = true;
+      halt();
+    };
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener('abort', onAbort, { once: true });
+    child.on('error', (error) => finish(null, `\n${error.message}`));
+    child.on('close', (code) => finish(code));
   });
 }
 
@@ -112,11 +191,23 @@ export const testsRunner: QaRunner = {
     const startedAt = new Date();
     const manager = packageManagerOf(context.root);
     context.log(`Running ${manager} test…`);
-    const result = await runCommand(manager, ['test'], context.root, context.timeoutMs);
+    const result = await runCommand(manager, ['test'], context.root, context.timeoutMs, context.signal);
     const durationMs = Date.now() - startedAt.getTime();
     const counts = parseTestOutput(result.output);
     const checks: QaCheck[] = [];
-    if (result.timedOut) checks.push({ id: 'tests:run', title: 'Tests finished in time', status: 'failed', detail: `The tests were stopped after ${Math.round(context.timeoutMs / 1000)} seconds. They may be waiting in watch mode.`, evidence: tail(result.output, 15), durationMs });
+    // Skipped or missing tests test nothing, so a clean exit with none run is not a pass.
+    const ranNone = counts ? counts.passed + counts.failed === 0 : NO_TESTS.test(result.output);
+    if (result.stopped) checks.push({ id: 'tests:run', title: 'Tests were stopped', status: 'skipped', detail: 'Skipped: the run was stopped while the tests were running.', evidence: tail(result.output, 15), durationMs });
+    else if (result.timedOut) checks.push({ id: 'tests:run', title: 'Tests finished in time', status: 'failed', detail: `The tests were stopped after ${Math.round(context.timeoutMs / 1000)} seconds. They may be waiting in watch mode.`, evidence: tail(result.output, 15), durationMs });
+    else if (ranNone && result.code === 0)
+      checks.push({
+        id: 'tests:run',
+        title: 'No tests ran',
+        status: 'skipped',
+        detail: counts?.skipped ? `All ${counts.skipped} tests were skipped, so nothing was tested.` : 'The test script found no tests to run.',
+        evidence: tail(result.output, 15),
+        durationMs,
+      });
     else if (counts) {
       checks.push({
         id: 'tests:run',
@@ -136,6 +227,6 @@ export const testsRunner: QaRunner = {
         evidence: tail(result.output, 25),
         durationMs,
       });
-    return { runner: 'tests', title: 'Your tests', status: checks.some((check) => check.status === 'failed') ? 'failed' : 'passed', note: `${manager} test`, checks, startedAt: startedAt.toISOString(), durationMs };
+    return { runner: 'tests', title: 'Your tests', status: worstStatus(checks.map((check) => check.status)), note: `${manager} test`, checks, startedAt: startedAt.toISOString(), durationMs };
   },
 };

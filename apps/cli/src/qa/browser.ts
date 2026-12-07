@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, Locator, Page } from 'playwright-core';
+import type { Browser, BrowserContext, LaunchOptions, Locator, Page } from 'playwright-core';
 import { QA_OWNER_LINE, QA_OWNER_PATH, ownerFileAllows, qaTargetOf, type QaTrigger } from '@codedna/shared';
 import type { QaContext } from './types.js';
 
@@ -51,21 +51,97 @@ export async function checkOwnership(origin: string, headers: Record<string, str
     const text = (await response.text()).slice(0, 10_000);
     return ownerFileAllows(text) ? true : `${address} doesn’t contain “${QA_OWNER_LINE}”. ${howTo}`;
   } catch (error) {
-    return `CodeDNA couldn’t read ${address}: ${(error as Error).message}. ${howTo}`;
+    return `CodeDNA couldn’t read ${address}: ${explainNetworkError(error, origin)} ${howTo}`;
   }
 }
 
-/** A browser already on this machine (Chrome, then Edge), or Playwright's own if it is installed. */
-export async function launchBrowser(): Promise<Browser> {
-  const { chromium } = await import('playwright-core');
-  for (const channel of ['chrome', 'msedge', undefined]) {
+const START_APP = 'Start your app (for example “npm run dev”), check the port in the address, then try again.';
+
+/** A failed connection in plain words, from Node's fetch error (its cause carries the system code). */
+export function explainNetworkError(error: unknown, url: string): string {
+  const failure = error as { name?: string; message?: string; cause?: { code?: string; message?: string } };
+  const code = failure.cause?.code ?? '';
+  const host = (() => {
     try {
-      return await chromium.launch(channel ? { channel, headless: true } : { headless: true });
+      return new URL(url).host;
     } catch {
-      // Try the next one.
+      return url;
+    }
+  })();
+  if (failure.name === 'TimeoutError' || failure.name === 'AbortError' || code === 'UND_ERR_CONNECT_TIMEOUT' || code === 'ETIMEDOUT') return `${url} didn’t answer in time. The app may be starting, stuck, or behind a firewall.`;
+  if (code === 'ECONNREFUSED') return `Nothing is answering at ${url}. ${START_APP}`;
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `The address ${host} couldn’t be found. Check the spelling of the address.`;
+  if (code === 'ECONNRESET' || code === 'UND_ERR_SOCKET') return `${url} closed the connection without answering. Check the app is running and the address is right.`;
+  if (/CERT|SSL|TLS|SELF_SIGNED/i.test(code)) return `${url}’s HTTPS certificate wasn’t accepted (${code}).`;
+  return `${url} couldn’t be reached: ${failure.cause?.message ?? failure.message ?? String(error)}.`;
+}
+
+/** A browser navigation error ("net::ERR_CONNECTION_REFUSED at …") in plain words. */
+export function explainNavigationError(message: string, url: string): string {
+  const first = message.split('\n')[0]!;
+  if (/ERR_CONNECTION_REFUSED/.test(first)) return `Nothing is answering at ${url}. ${START_APP}`;
+  if (/ERR_NAME_NOT_RESOLVED/.test(first)) return `The address in ${url} couldn’t be found. Check its spelling.`;
+  if (/Timeout \d+ms exceeded/i.test(first)) return `${url} didn’t finish opening within ${Number(/Timeout (\d+)ms/.exec(first)![1]) / 1000} seconds. The page may be very slow or stuck.`;
+  if (/ERR_CERT|SSL/.test(first)) return `The browser didn’t accept ${url}’s HTTPS certificate.`;
+  if (/ERR_TOO_MANY_REDIRECTS/.test(first)) return `${url} keeps redirecting in a loop, often a sign-in page that sends you back.`;
+  if (/ERR_CONNECTION_(RESET|CLOSED)|ERR_EMPTY_RESPONSE/.test(first)) return `${url} closed the connection without sending a page. The server may have crashed.`;
+  if (/Target (page, context or browser )?(has been )?closed|browser has been closed/i.test(first)) return 'The browser was closed before the page opened (the run was stopped).';
+  return `It didn’t open: ${first}`;
+}
+
+/** What a page's HTTP status means for a person, and whether it's a failure or only worth a look. */
+export function pageStatusOf(status: number): { status: 'failed' | 'warning'; detail: string } {
+  if (status === 401) return { status: 'warning', detail: 'The page answered 401: it needs you to sign in. Journeys can sign in first with a test account.' };
+  if (status === 403) return { status: 'warning', detail: 'The page answered 403: it isn’t open to visitors without the right account.' };
+  if (status === 404) return { status: 'failed', detail: 'The page answered 404: it wasn’t found, though the code has it.' };
+  if (status === 429) return { status: 'warning', detail: 'The page answered 429: the app asked CodeDNA to slow down.' };
+  if (status >= 500) return { status: 'failed', detail: `The page answered ${status}: the server failed while making it.` };
+  return { status: 'failed', detail: `The page answered ${status}.` };
+}
+
+/**
+ * Whether anything answers at the app's address, before a browser starts. Any HTTP answer counts
+ * (even an error page); only a failed connection doesn't. Redirects aren't followed, so this never
+ * reaches past the address that was checked. Returns true, or the reason in plain words.
+ */
+export async function checkReachable(url: string, headers: Record<string, string> = {}, fetcher: typeof fetch = fetch, timeoutMs = 10_000): Promise<true | string> {
+  try {
+    const response = await fetcher(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
+    await response.body?.cancel().catch(() => undefined);
+    return true;
+  } catch (error) {
+    return explainNetworkError(error, url);
+  }
+}
+
+/** Close the browser as soon as the run is stopped, so a case in progress ends now, not at its timeouts. */
+export function closeOnAbort(browser: Browser, signal: AbortSignal | undefined): () => void {
+  if (!signal) return () => undefined;
+  const close = () => void browser.close().catch(() => undefined);
+  if (signal.aborted) close();
+  signal.addEventListener('abort', close, { once: true });
+  return () => signal.removeEventListener('abort', close);
+}
+
+/** A browser already on this machine (Chrome, then Edge), or Playwright's own if it is installed. */
+export async function launchBrowser(launch?: (options: LaunchOptions) => Promise<Browser>): Promise<Browser> {
+  const start = launch ?? (async (options: LaunchOptions) => (await import('playwright-core')).chromium.launch(options));
+  const tried: string[] = [];
+  for (const [channel, name] of [['chrome', 'Chrome'], ['msedge', 'Edge'], [undefined, 'Playwright’s Chromium']] as const) {
+    try {
+      return await start(channel ? { channel, headless: true } : { headless: true });
+    } catch (error) {
+      // Keep the first line of why, so a browser that is installed but broken isn't reported as missing.
+      const why = (error as Error).message
+        .split('\n')
+        .map((line) => line.replace(/^\s*browserType\.launch:\s*/, '').trim())
+        .find((line) => line && !/^(=+|╔|║|╚)/.test(line));
+      tried.push(`${name}: ${why ?? 'couldn’t start'}`);
     }
   }
-  throw new Error('No browser found. Install Google Chrome or Microsoft Edge, or run “npx playwright install chromium”, then try again.');
+  const installed = tried.filter((line) => !/not found|doesn’t exist|Executable doesn't exist|is not found|Chromium distribution .* is not found/i.test(line));
+  const detail = installed.length ? ` What happened: ${installed.join('; ').slice(0, 600)}` : '';
+  throw new Error(`No browser found that CodeDNA could start. Install Google Chrome or Microsoft Edge, or run “npx playwright install chromium”, then try again.${detail}`);
 }
 
 export interface SentRequest {

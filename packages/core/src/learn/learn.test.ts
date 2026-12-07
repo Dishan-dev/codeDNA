@@ -3,7 +3,7 @@ import type { Challenge, ChallengeKind, ConceptId, Feature, Lesson, RepoAnalysis
 import { loadFixture } from '../../fixtures/load.js';
 import { analyzeRepository } from '../analyze.js';
 import { CONCEPT_ORDER, CONCEPTS } from './concepts.js';
-import { buildLearningPlan, lessonFeatures } from './index.js';
+import { buildLearningPlan, findHiddenLessons, lessonFeatures } from './index.js';
 import { happyPath, shuffle } from './util.js';
 
 const analysis = analyzeRepository(loadFixture('shop-app'));
@@ -236,5 +236,38 @@ describe('helpers', () => {
     const result = buildLearningPlan(empty);
     expect(result.path).toEqual([]);
     expect(result.summary.sentence).toBe('Empty is a Next.js (App Router) app.');
+  });
+});
+
+describe('permission findings are never overstated', () => {
+  const DB = "import { PrismaClient } from '@prisma/client';\nexport const prisma = new PrismaClient();\n";
+  const findings = (files: Record<string, string>) => {
+    const result = analyzeRepository({ schemaVersion: '1.0', id: 'demo', files: Object.entries({ 'lib/db.ts': DB, ...files }).map(([path, content]) => ({ id: path, path, content })), manifests: [] });
+    return findHiddenLessons(result).filter((item) => item.kind === 'missing-auth-check').map((item) => [item.title, item.plain]);
+  };
+  const ACTION = "'use server';\nimport { prisma } from '../../lib/db';\nexport async function remove(id: string) { await prisma.product.delete({ where: { id } }); }\n";
+  const PAGE = "'use client';\nimport { remove } from './actions';\nexport default function Page() { return <button onClick={() => remove('1')}>Delete</button>; }\n";
+
+  it('does not report a missing sign-in check on a flow the middleware protects', () => {
+    expect(findings({ 'middleware.ts': "export { default } from 'next-auth/middleware';\nexport const config = { matcher: ['/admin/:path*'] };\n", 'app/admin/actions.ts': ACTION, 'app/admin/page.tsx': PAGE })).toEqual([]);
+    // Same flow outside the matcher: reported, worded as what CodeDNA found, not a proven hole.
+    const [unprotected] = findings({ 'middleware.ts': "export { default } from 'next-auth/middleware';\nexport const config = { matcher: ['/admin/:path*'] };\n", 'app/shop/actions.ts': ACTION, 'app/shop/page.tsx': PAGE });
+    expect(unprotected![0]).toBe('“Delete a product” changes data without a sign-in check');
+    expect(unprotected![1]).toContain('may be able to');
+  });
+
+  it('says "may" when part of the flow could not be followed', () => {
+    const [unsure] = findings({ 'app/x/actions.ts': "'use server';\nimport { prisma } from '../../lib/db';\nimport { check } from '../../lib/missing';\nexport async function remove(id: string) { await check(); await prisma.product.delete({ where: { id } }); }\n", 'app/x/page.tsx': PAGE });
+    expect(unsure![0]).toBe('“Delete a product” may change data without a sign-in check');
+    expect(unsure![1]).toContain('a check may be there');
+  });
+
+  it('does not take a helper that only mentions users for a sign-in check', () => {
+    const [found] = findings({
+      'lib/orders.ts': "import { prisma } from './db';\nexport async function getUserOrders(id: string) { return prisma.order.findMany({ where: { userId: id } }); }\n",
+      'app/x/actions.ts': "'use server';\nimport { prisma } from '../../lib/db';\nimport { getUserOrders } from '../../lib/orders';\nexport async function remove(id: string) { await getUserOrders(id); await prisma.product.delete({ where: { id } }); }\n",
+      'app/x/page.tsx': PAGE,
+    });
+    expect(found![0]).toBe('“Delete a product” changes data without a sign-in check');
   });
 });

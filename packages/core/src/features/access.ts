@@ -62,6 +62,9 @@ function flowGates(feature: Feature): Gate[] {
     const onFail = failOf(feature, branch);
     // A sign-in check deep inside a helper that only hands back null isn't a gate the person meets.
     if (kind.kind === 'signed-in' && !onFail.redirect && !onFail.status && step.depth > 2) continue;
+    // `if (!user)` only counts as a sign-in check when the tracer saw it ask who is signed in, not
+    // when `user` is a record just read from the database.
+    if (kind.kind === 'signed-in' && !step.concepts.includes('authentication')) continue;
     gates.push({ ...kind, scope: 'flow', condition, code: step.code, stepId: step.id, onFail, confidence: kind.kind === 'signed-in' ? 'conventional' : 'heuristic' });
   }
   return gates;

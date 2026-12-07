@@ -8,7 +8,7 @@ import { useRepo } from './repo-shell';
 import { ButtonLink, focus } from './ui';
 
 const primary = cn('inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-accent px-5 text-[15px] font-medium text-on-accent shadow-glow transition-all hover:bg-white disabled:opacity-50', focus);
-const secondary = cn('codedna-sheen inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-line bg-surface-2 px-5 text-[15px] font-medium text-ink shadow-card hover:border-white/20 disabled:opacity-50', focus);
+const secondary = cn('inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full border border-line bg-surface-2 px-5 text-[15px] font-medium text-ink shadow-card hover:border-accent/60 disabled:opacity-50', focus);
 
 /**
  * The two test buttons on Home. "Test my app" only looks (opens pages, follows links, sends

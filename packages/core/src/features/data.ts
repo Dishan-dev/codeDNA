@@ -57,6 +57,23 @@ function objectKeys(node: ts.Expression | undefined, from: DataSource): DataItem
   return [];
 }
 
+/**
+ * What a call hands over: `addNote({ title, body })` → title, body; `save(note)` → note (a name
+ * only, so `heuristic`); anything built while the app runs → `…`. Plain literals carry no name.
+ */
+export function argumentData(call: ts.CallExpression): DataItem[] {
+  const items: DataItem[] = [];
+  for (const argument of call.arguments) {
+    let value: ts.Expression = argument;
+    while (ts.isParenthesizedExpression(value) || ts.isAsExpression(value) || ts.isNonNullExpression(value)) value = value.expression;
+    if (ts.isObjectLiteralExpression(value)) items.push(...objectKeys(value, 'args'));
+    else if (ts.isIdentifier(value)) items.push(item(value.text, 'args', 'heuristic'));
+    else if (ts.isPropertyAccessExpression(value)) items.push(item(value.name.text, 'args', 'heuristic'));
+    else if (!ts.isLiteralExpression(value) && value.kind !== ts.SyntaxKind.TrueKeyword && value.kind !== ts.SyntaxKind.FalseKeyword && value.kind !== ts.SyntaxKind.NullKeyword) items.push(item(MORE, 'args', 'gap'));
+  }
+  return uniqueItems(items);
+}
+
 /** `name="email"` on inputs inside the form an entry sits in, plus `formData.get('email')` in the flow. */
 function formFields(feature: Feature, files: ReadonlyMap<string, ParsedFile>): DataItem[] {
   const names: DataItem[] = (feature.rules ?? []).flatMap((rule) => (rule.field ? [item(rule.field, 'form')] : []));

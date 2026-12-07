@@ -1,6 +1,7 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { QA_REPORT_VERSION, qaTotals, validateQaReport, worstStatus, type QaCheck, type QaReport, type QaSuite, type RepoBundle } from '@codedna/shared';
+import { QA_REPORT_VERSION, qaTotals, qaVerdict, validateQaReport, worstStatus, type QaCheck, type QaReport, type QaSuite, type RepoBundle } from '@codedna/shared';
+import { checkReachable } from './browser.js';
 import { exploreRunner } from './explore-runner.js';
 import { flowsRunner } from './flows-runner.js';
 import { journeysRunner } from './journeys-runner.js';
@@ -77,12 +78,17 @@ export interface QaRunOptions {
   confirm: (question: string) => Promise<boolean>;
   /** The one-sentence question, e.g. what a full run sends where. */
   question?: string;
+  /** Checks the app answers before any browser starts (tests pass their own). */
+  reach?: (url: string, headers?: Record<string, string>) => Promise<true | string>;
 }
+
+/** Runners that open the app in a browser, and so need it to be answering. */
+const BROWSER_RUNNERS = new Set(['walk', 'journeys', 'flows', 'explore']);
 
 export type QaOutcome = { kind: 'done'; report: QaReport } | { kind: 'declined' } | { kind: 'nothing'; reasons: string[] };
 
 /** Plan, ask, run: nothing runs until the learner has seen the plan and said yes. */
-export async function runQa({ runners, context, version, confirm, question = 'Go ahead?' }: QaRunOptions): Promise<QaOutcome> {
+export async function runQa({ runners, context, version, confirm, question = 'Go ahead?', reach = checkReachable }: QaRunOptions): Promise<QaOutcome> {
   const ready: QaRunner[] = [];
   const skipped: QaSuite[] = [];
   const reasons: string[] = [];
@@ -108,9 +114,22 @@ export async function runQa({ runners, context, version, confirm, question = 'Go
   else if (!(await confirm(question))) return { kind: 'declined' };
 
   const suites: QaSuite[] = [];
+  // One quick look before any browser starts: if nothing answers, every browser check would fail
+  // the same confusing way, so say why once, plainly.
+  const unreachable = context.appUrl && ready.some((runner) => BROWSER_RUNNERS.has(runner.id)) ? await reach(context.appUrl, context.headers) : true;
   for (const runner of ready) {
     context.log('');
     context.log(`${runner.title}…`);
+    const now = new Date().toISOString();
+    if (context.signal?.aborted) {
+      suites.push({ runner: runner.id, title: runner.title, status: 'skipped', note: 'The run was stopped before this started.', checks: [], startedAt: now, durationMs: 0 });
+      continue;
+    }
+    if (unreachable !== true && BROWSER_RUNNERS.has(runner.id)) {
+      context.log(`  ${unreachable}`);
+      suites.push({ runner: runner.id, title: runner.title, status: 'failed', note: context.appUrl ?? '', checks: [{ id: `${runner.id}:reach-app`, title: 'The app answers', status: 'failed', detail: unreachable }], startedAt: now, durationMs: 0 });
+      continue;
+    }
     try {
       suites.push(await runner.run(context));
     } catch (error) {
@@ -142,14 +161,23 @@ export function formatReport(report: QaReport, bundle: RepoBundle): string {
   const totals = qaTotals(report);
   const titles = new Map(bundle.features.map((feature) => [feature.id, feature.title]));
   const lines = [`QA results for ${report.repoName}: ${totals.passed} passed · ${totals.failed} failed · ${totals.warning} to look at · ${totals.skipped} skipped`];
+  // Every check skipped is not a pass: say so first, before any "all passed" line could suggest it.
+  if (qaVerdict(totals) === 'nothing-ran') lines.push('Nothing was actually checked: every check was skipped. The reasons are below.');
   for (const suite of report.suites) {
     lines.push('');
     lines.push(`${suite.title}${suite.note ? ` (${suite.note})` : ''}`);
     const shown = suite.checks.filter((check) => check.status === 'failed' || check.status === 'warning');
+    const passed = suite.checks.filter((check) => check.status === 'passed');
+    const skipped = suite.checks.filter((check) => check.status === 'skipped');
     if (!suite.checks.length) lines.push(`  ${suite.status === 'skipped' ? 'Skipped.' : 'Nothing to check.'}`);
-    else if (!shown.length) {
-      const passed = suite.checks.filter((check) => check.status === 'passed');
-      lines.push(passed.length === 1 ? `  ✓ ${passed[0]!.title}` : `  All ${passed.length} checks passed.`);
+    else if (!shown.length && passed.length) lines.push(passed.length === 1 ? `  ✓ ${passed[0]!.title}` : `  All ${passed.length} checks that ran passed.`);
+    else if (!shown.length) lines.push(`  None of its ${skipped.length} checks ran.`);
+    if (skipped.length) {
+      // The commonest reason, so a skip is never silent: "ran out of time", "could change data"…
+      const reasons = new Map<string, number>();
+      for (const check of skipped) reasons.set(check.detail ?? 'No reason given.', (reasons.get(check.detail ?? 'No reason given.') ?? 0) + 1);
+      const [reason, count] = [...reasons].sort((a, b) => b[1] - a[1])[0]!;
+      lines.push(`  – ${skipped.length} not run${skipped.length === count ? '' : `, mostly`}: ${reason}`);
     }
     for (const check of shown.slice(0, 20)) {
       const feature = check.featureId ? titles.get(check.featureId) : undefined;
@@ -169,20 +197,23 @@ const cell = (text: string) => text.replace(/\|/g, '\\|').replace(/\s+/g, ' ').t
  */
 export function formatMarkdown(report: QaReport, bundle: RepoBundle, runUrl?: string): string {
   const totals = qaTotals(report);
+  const verdict = qaVerdict(totals);
   const titles = new Map(bundle.features.map((feature) => [feature.id, feature.title]));
   const checks = report.suites.flatMap((suite) => suite.checks.map((check) => ({ suite, check })));
   const where = report.appUrl ? ` on ${report.appUrl}${report.mode === 'look' ? ' (looked only, sent nothing)' : ''}` : '';
+  const icon = { failed: '❌', warning: '⚠️', passed: '✅', 'nothing-ran': '⏭️' }[verdict];
   const lines = [
-    `## ${totals.failed ? '❌' : totals.warning ? '⚠️' : '✅'} CodeDNA QA — ${report.repoName}`,
+    `## ${icon} CodeDNA QA — ${report.repoName}`,
     '',
     `**${totals.failed} broke** · ${totals.warning} to look at · ${totals.passed} passed · ${totals.skipped} skipped${where}.`,
+    ...(verdict === 'nothing-ran' ? ['', '**Nothing was actually checked**: every check was skipped, so this run proves nothing. See *Not run* below.'] : []),
   ];
-  const table = (status: 'failed' | 'warning', heading: string) => {
+  const table = (status: 'failed' | 'warning' | 'skipped', heading: string) => {
     const rows = checks.filter(({ check }) => check.status === status);
     if (!rows.length) return;
     lines.push('', `### ${heading}`, '', '| What | Step | What happened |', '| --- | --- | --- |');
     for (const { suite, check } of rows.slice(0, 30)) {
-      const step = check.steps?.find((item) => item.status === status);
+      const step = status === 'skipped' ? undefined : check.steps?.find((item) => item.status === status);
       const feature = check.featureId ? titles.get(check.featureId) : undefined;
       const what = feature && !check.title.includes(feature) ? `${check.title} — ${feature}` : check.title;
       lines.push(`| ${cell(what)}${check.page ? ` <br><sub>${cell(check.page)}</sub>` : ''} | ${step ? cell(step.label) : cell(suite.title)} | ${cell(step?.detail ?? check.detail ?? '')} |`);
@@ -191,6 +222,7 @@ export function formatMarkdown(report: QaReport, bundle: RepoBundle, runUrl?: st
   };
   table('failed', 'Broke');
   table('warning', 'To look at');
+  table('skipped', 'Not run');
   const passed = checks.filter(({ check }) => check.status === 'passed');
   if (passed.length) {
     lines.push('', `<details><summary>Passed (${passed.length})</summary>`, '');

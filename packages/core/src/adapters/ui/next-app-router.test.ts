@@ -75,4 +75,11 @@ describe('exportedMethods', () => {
     }).source;
     expect(exportedMethods(source)).toEqual(['DELETE', 'GET', 'POST']);
   });
+
+  it('reads methods from destructured exports and re-exports, but not type-only ones', () => {
+    const methods = (text: string) => exportedMethods(parseFile({ path: 'app/api/x/route.ts', content: text, language: 'ts' }).source);
+    expect(methods("import { handlers } from './auth';\nexport const { GET, POST } = handlers;")).toEqual(['GET', 'POST']);
+    expect(methods("export { GET, handler as DELETE } from './auth';")).toEqual(['DELETE', 'GET']);
+    expect(methods("export type { PUT } from './types';\nexport { type PATCH } from './types';")).toEqual([]);
+  });
 });

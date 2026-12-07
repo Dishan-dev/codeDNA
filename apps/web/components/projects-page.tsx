@@ -35,7 +35,7 @@ function ProjectCard({ project }: { project: ProjectRecord }) {
   const source = SOURCE[project.source];
   const percent = project.lessons.total ? Math.round((project.lessons.done / project.lessons.total) * 100) : 0;
   return (
-    <li className="flex flex-col rounded-3xl border border-line bg-surface p-5 shadow-card transition-shadow hover:shadow-lift sm:p-6">
+    <li className="flex flex-col rounded-xl border border-line bg-surface p-5 shadow-card transition-shadow hover:shadow-lift sm:p-6">
       <div className="flex items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent/90 to-accent/60 text-[16px] font-bold uppercase text-on-accent" aria-hidden="true">
           {short.charAt(0)}
@@ -100,8 +100,8 @@ export function ProjectsPage() {
             ))}
           </ul>
         ) : (
-          <div className="mt-10 rounded-3xl border border-dashed border-line bg-surface/60 px-6 py-14 text-center">
-            <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-accent-soft text-accent" aria-hidden="true">
+          <div className="mt-10 rounded-xl border border-dashed border-line bg-surface/60 px-6 py-14 text-center">
+            <span className="mx-auto grid h-14 w-14 place-items-center rounded-xl bg-accent-soft text-accent" aria-hidden="true">
               <Icon name="book" className="h-7 w-7" />
             </span>
             <h2 className="mt-4 text-[20px] font-semibold text-ink">No projects yet</h2>

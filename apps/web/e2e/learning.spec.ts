@@ -19,6 +19,8 @@ test('the GitHub form checks the link and explains when importing is switched of
   await input.fill('https://github.com/acme/shop');
   await page.getByRole('button', { name: 'Learn this repo' }).click();
   await expect(message).toContainText('switched off on this server');
+  // The steps show where the import stopped.
+  await expect(page.getByRole('list', { name: 'Import progress' })).toContainText('Connect to GitHub (stopped here)');
   await expect(page.getByRole('button', { name: 'Learn this repo' })).toBeEnabled();
 });
 
@@ -139,14 +141,18 @@ test('keyboard only: move through a story and finish the ideas', async ({ page }
   await expect(page.getByRole('heading', { name: 'Lesson complete' })).toBeVisible();
 });
 
-test('reduced motion turns off the travelling token animation', async ({ page }, testInfo) => {
+test('reduced motion: Watch it jumps from stop to stop, with nothing travelling', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'reduced-motion', 'Only meaningful with reduced motion');
   const order = bundle().features.find((feature) => feature.title === 'Place order')!;
   await page.goto(`/r/snackshop/story/${bundle().slugs[order.id]}`);
-  const token = page.locator('[data-journey-marker]');
-  await expect(token).toBeAttached();
-  const duration = await token.evaluate((element) => parseFloat(getComputedStyle(element).transitionDuration));
-  expect(duration).toBeLessThan(0.01);
+  await expect(page.getByText('Motion is reduced on this device')).toBeVisible();
+  const story = page.getByRole('region', { name: 'Story: Place order' });
+  for (let step = 0; step < 4; step++) await story.getByRole('button', { name: /^Next/ }).click();
+  await expect(story.getByText(/^Step 5 of/)).toBeVisible();
+  // No data chip travels and the camera doesn't glide.
+  await expect(page.locator('.codedna-travel')).toHaveCount(0);
+  const camera = page.getByRole('group', { name: 'Flow map: Place order' }).locator('> div').first();
+  expect(await camera.evaluate((element) => parseFloat(getComputedStyle(element).transitionDuration || '0'))).toBeLessThan(0.01);
 });
 
 for (const [name, path] of [
@@ -157,7 +163,6 @@ for (const [name, path] of [
   ['Who can do what', '/r/snackshop/access'],
   ['Glossary', '/r/snackshop/glossary'],
   ['File card', '/r/snackshop/file/app/actions/orders.ts'],
-  ['App map', '/r/snackshop/map'],
   ['Quality', '/r/snackshop/quality'],
   ['Testing', '/r/snackshop/qa'],
   ['What to fix', '/r/snackshop/broken'],
@@ -248,33 +253,62 @@ test('each stop on a path opens a card with the code behind it', async ({ page }
   await expect(page.getByRole('tooltip')).toBeHidden();
 });
 
-test('the app map draws every part and each flow’s path', async ({ page }) => {
+test('Home draws the whole app as a transit map: lines, shared stations, and each line in order', async ({ page }) => {
+  // The old app map address lands on Home, which now holds the map.
   await page.goto('/r/snackshop/map');
-  await expect(page.getByRole('heading', { level: 1, name: 'App map' })).toBeVisible();
-  const placeOrder = page.getByRole('list', { name: 'The path of “Place order”' });
-  await expect(placeOrder.getByText('Saves order')).toBeVisible();
-  await expect(placeOrder.getByText('An unknown part')).toBeVisible();
+  await expect(page).toHaveURL(/\/r\/snackshop$/);
+  const map = page.getByRole('group', { name: 'Transit map of Snackshop' });
+  await expect(map).toBeVisible();
+  // The order form is an interchange: two flows go through it.
+  const form = map.getByRole('button', { name: /^Screen: The order form\..*2 lines: / });
+  await expect(form).toBeAttached();
+  await expect(map.getByRole('button', { name: /^Database: Order data\./ })).toBeAttached();
+  await form.click();
+  const panel = page.getByRole('complementary', { name: 'On the map' });
+  await expect(panel.getByRole('heading', { level: 2, name: 'The order form' })).toBeVisible();
+  await expect(panel.getByRole('link', { name: /Place order/ })).toBeVisible();
+  await expect(panel.getByRole('link', { name: /Apply coupon/ })).toBeVisible();
+  // The keyboard walks the stations.
+  await form.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(map.locator('[aria-current="location"]')).toBeFocused();
+  // A line from the list is shown on its own, station by station, in order.
+  await page.getByRole('region', { name: 'Lines' }).getByRole('listitem').filter({ hasText: 'Place order' }).getByRole('button', { name: 'Show on the map' }).click();
+  const route = panel.getByRole('list', { name: 'Stations on Place order' });
+  await expect(route.getByRole('listitem').first()).toHaveText(/The order form/);
+  await expect(route).toContainText('Order data');
+  await expect(page.getByRole('button', { name: 'Show every line' })).toBeVisible();
+  const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
 });
 
-test('the story plays as a journey, a sequence diagram or a flowchart, all in step', async ({ page }) => {
+test('Who can do what: pick a person and the map shows how far they get', async ({ page }) => {
+  await page.goto('/r/snackshop/access');
+  const panel = page.getByRole('complementary', { name: 'What they can do' });
+  await expect(panel).toContainText('Can do 3 of 4');
+  await expect(panel.getByRole('listitem').filter({ hasText: 'Place order' })).toContainText('Stopped at “Signed in?”');
+  // A visitor can't reach the order data; someone signed in can.
+  const map = page.getByRole('group', { name: /^Who can reach what/ });
+  await expect(map.getByRole('button', { name: /^Database: Order data\..*A visitor can’t reach this\./ })).toBeAttached();
+  await page.getByRole('group', { name: 'Who is using the app' }).getByRole('button', { name: 'Signed in' }).click();
+  await expect(panel).toContainText('Can do 4 of 4');
+  await expect(map.getByRole('button', { name: /^Database: Order data\./ })).not.toHaveAccessibleName(/can’t reach/);
+});
+
+test('Watch it rides the flow map step by step, in step with the map', async ({ page }) => {
   const order = bundle().features.find((feature) => feature.title === 'Place order')!;
   await page.goto(`/r/snackshop/story/${bundle().slugs[order.id]}`);
   const story = page.getByRole('region', { name: 'Story: Place order' });
-  const pause = story.getByRole('button', { name: 'Pause', exact: true });
-  if (await pause.isVisible()) await pause.click();
   await story.getByRole('button', { name: /^Step 3:/ }).click();
-  for (const view of ['Sequence', 'Flowchart', 'Journey']) {
-    await story.getByRole('tab', { name: view }).click();
-    await expect(story.getByRole('tab', { name: view })).toHaveAttribute('aria-selected', 'true');
-    // Switching views keeps the place in the story.
-    await expect(story.getByText(/^Step 3 of \d+$/)).toBeVisible();
-    const results = await new AxeBuilder({ page }).include('section[aria-label^="Story:"]').withTags(['wcag2a', 'wcag2aa']).analyze();
-    expect(results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => `${view}: ${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
-  }
-  // The choice is remembered on the next visit.
-  await story.getByRole('tab', { name: 'Flowchart' }).click();
-  await page.reload();
-  await expect(page.getByRole('region', { name: 'Story: Place order' }).getByRole('tab', { name: 'Flowchart' })).toHaveAttribute('aria-selected', 'true');
+  await expect(story.getByText(/^Step 3 of \d+$/)).toBeVisible();
+  // The map and its inspector follow the story.
+  const map = story.getByRole('group', { name: 'Flow map: Place order' });
+  await expect(map.locator('[aria-current="step"]')).toHaveAccessibleName(/^2 of 11\. Server: Server code for orders/);
+  // Picking a stop on the map moves the story there too.
+  await map.getByRole('button', { name: /^3 of 11\./ }).click();
+  await expect(story.getByRole('heading', { level: 2, name: 'Reads the session cookie' })).toBeVisible();
+  const results = await new AxeBuilder({ page }).include('section[aria-label^="Story:"]').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
 });
 
 test('Quality: findings read from the code, and edge cases that tick off as you try them', async ({ page }) => {
@@ -304,12 +338,12 @@ test('the sidebar folds to icons and remembers it; on phones it is a drawer', as
   await page.getByRole('button', { name: 'Expand sidebar' }).click();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(nav.getByRole('link', { name: 'Learn' })).toBeHidden();
+  await expect(nav.getByRole('link', { name: /^Learn \d/ })).toBeHidden();
   await page.getByRole('button', { name: 'Open menu' }).click();
-  await nav.getByRole('link', { name: 'Map' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'App map' })).toBeVisible();
+  await nav.getByRole('link', { name: 'Quality' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Quality' })).toBeVisible();
   // Moving to another page closes the drawer.
-  await expect(nav.getByRole('link', { name: 'Learn' })).toBeHidden();
+  await expect(nav.getByRole('link', { name: /^Learn \d/ })).toBeHidden();
 });
 
 test('Home lists every flow with its health, and a flow opens as a trip through its files', async ({ page }) => {
@@ -319,13 +353,15 @@ test('Home lists every flow with its health, and a flow opens as a trip through 
   await expect(page.getByRole('heading', { level: 1, name: 'Snackshop' })).toBeVisible();
   await expect(page.getByLabel('How the app is doing')).toContainText(/\d+ flows/);
   await expect(page.getByRole('link', { name: 'Test my app' })).toBeVisible();
-  const flow = page.getByRole('link', { name: /Place order/ });
+  const flow = page.getByRole('region', { name: 'Lines' }).getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Place order', exact: true }) });
   await expect(flow).toContainText('Not tested');
   await expect(flow).toContainText('Sign-in');
-  await flow.click();
+  await flow.getByRole('link', { name: 'Place order' }).click();
 
   // The trip: the form, then the server, the sign-in gate with its side exit, and the database.
+  // (The map is tested in flow-explorer.spec.ts; this walks the same trip as a list.)
   await expect(page.getByRole('heading', { level: 1, name: 'Place order' })).toBeVisible();
+  await page.getByRole('group', { name: 'Show the flow as' }).getByRole('button', { name: 'List' }).click();
   const trip = page.getByRole('list', { name: 'The trip through the files' });
   await expect(trip.getByText('The order form')).toBeVisible();
   await expect(trip.getByText('No → /login')).toBeVisible();
@@ -459,7 +495,7 @@ test('QA flows lists every feature by part and shows which step of a case broke'
   await page.getByLabel('QA report file').setInputFiles({ name: 'qa-report.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(report)) });
   // Home puts the broken flow first and links to what to fix.
   await page.goto('/r/snackshop');
-  await expect(page.getByRole('link', { name: /Place order/ })).toContainText('Broken');
+  await expect(page.getByRole('region', { name: 'Lines' }).getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Place order', exact: true }) })).toContainText('Broken');
   await page.getByRole('link', { name: /1 broken — see what to fix/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'What to fix' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '“Place order” accepts an empty form, but the code says it should refuse it.' })).toBeVisible();
@@ -467,7 +503,9 @@ test('QA flows lists every feature by part and shows which step of a case broke'
   // The trip shows the broken report in plain words, with a fix prompt to copy.
   await page.getByRole('link', { name: 'Place order', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'What broke in the last test (1)' })).toBeVisible();
-  await expect(page.getByRole('list', { name: 'The trip through the files' }).getByText('It accepted empty data.')).toBeVisible();
+  // The map opens on the stop that broke, and the inspector says what went wrong there.
+  await expect(page.getByRole('complementary', { name: 'Inspector' }).getByText('It accepted empty data.')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Flow map: Place order' }).locator('[aria-current="step"]')).toHaveAccessibleName(/Broken/);
   await page.getByRole('button', { name: 'Copy fix prompt' }).click();
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible();
   const prompt = await page.evaluate(() => navigator.clipboard.readText());
@@ -482,6 +520,10 @@ test('QA flows lists every feature by part and shows which step of a case broke'
   await expect(list.getByRole('heading', { name: 'Checkout' })).toBeVisible();
   await expect(list.getByRole('button', { name: /Place order.*Broke/ })).toHaveAttribute('aria-current', 'true');
   await expect(page.getByRole('tab', { name: /^Sent empty\s*:\s*Broke$/ })).toHaveAttribute('aria-selected', 'true');
+  // Testing one flow needs the codedna command; here the button says so instead of hiding.
+  const one = page.getByRole('button', { name: /^(Look at|Test) this flow$/ });
+  await expect(one).toBeDisabled();
+  await expect(one).toHaveAccessibleDescription(/open this project with “codedna”/);
 
   // The strip and the step list say exactly which step broke, and where that is in the code.
   const strip = page.getByRole('region', { name: 'Steps of this case' });

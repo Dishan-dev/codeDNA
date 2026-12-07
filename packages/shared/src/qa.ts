@@ -126,6 +126,18 @@ export function qaTotals(report: Pick<QaReport, 'suites'>): QaTotals {
   return totals;
 }
 
+/**
+ * What a whole run comes to. `nothing-ran` means no check passed, failed or needed a look: every
+ * check was skipped (or there were none), so the run proves nothing and must never read as a pass.
+ */
+export type QaVerdict = 'failed' | 'warning' | 'passed' | 'nothing-ran';
+export function qaVerdict(totals: QaTotals): QaVerdict {
+  if (totals.failed) return 'failed';
+  if (totals.warning) return 'warning';
+  if (totals.passed) return 'passed';
+  return 'nothing-ran';
+}
+
 /** The worst status in a list: failed beats warning beats passed; all skipped is skipped. */
 export function worstStatus(statuses: readonly QaStatus[]): QaStatus {
   if (statuses.includes('failed')) return 'failed';

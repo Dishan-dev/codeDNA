@@ -56,7 +56,7 @@ export function JourneyMap({ zones, place, step, visited, reduced }: { zones: re
         return (
           <span key={zone} className="absolute top-[70px] flex w-[96px] -translate-x-1/2 flex-col items-center text-center sm:w-[140px]" style={{ left: `${center(zone)}%` }}>
             <span
-              className={`grid h-14 w-14 place-items-center rounded-2xl border-2 transition-all duration-300 ${on ? 'scale-110 border-accent bg-accent-soft text-accent shadow-[0_0_0_6px_rgb(var(--color-accent)/0.12)]' : seen ? 'border-accent/40 bg-surface text-accent' : 'border-line bg-surface text-muted'}`}
+              className={`grid h-14 w-14 place-items-center rounded-xl border-2 transition-all duration-300 ${on ? 'scale-110 border-accent bg-accent-soft text-accent shadow-[0_0_0_6px_rgb(var(--color-accent)/0.12)]' : seen ? 'border-accent/40 bg-surface text-accent' : 'border-line bg-surface text-muted'}`}
             >
               <Icon name={ZONES[zone].icon} className="h-7 w-7" />
             </span>

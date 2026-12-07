@@ -7,11 +7,12 @@ export const focus = 'focus-visible:outline focus-visible:outline-2 focus-visibl
 
 export function Logo({ className }: { className?: string }) {
   return (
-    <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-[10px] border border-white/10 bg-gradient-to-b from-surface-2 to-bg text-ink shadow-glow', className)} aria-hidden="true">
-      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-        <path d="M7 3c0 6 10 6 10 12s-10 3-10 6" />
-        <path d="M17 3c0 6-10 6-10 12" opacity=".55" />
-        <path d="M8.5 7h7M8.5 17h7" />
+    <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent text-on-accent', className)} aria-hidden="true">
+      {/* Two lines meeting at an interchange: the transit-map mark. */}
+      <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 17h5l6-10h5" />
+        <path d="M4 7h4" opacity=".55" />
+        <circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none" />
       </svg>
     </span>
   );
@@ -23,6 +24,18 @@ export function Brand({ compact }: { compact?: boolean }) {
       <Logo />
       <span className={compact ? 'hidden sm:inline' : ''}>CodeDNA</span>
     </Link>
+  );
+}
+
+/** The look of a button, for a real <button> that should match ButtonLink. */
+export function buttonClass(variant: 'primary' | 'secondary' | 'quiet' = 'primary', size: 'md' | 'lg' = 'md'): string {
+  return cn(
+    'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg text-[15px] font-semibold transition-all',
+    size === 'lg' ? 'h-12 px-6' : 'px-4',
+    variant === 'primary' && 'bg-accent text-on-accent hover:brightness-110',
+    variant === 'secondary' && 'border border-line bg-surface-2 text-ink hover:border-accent/60',
+    variant === 'quiet' && 'px-2 text-accent hover:underline',
+    focus,
   );
 }
 
@@ -44,15 +57,7 @@ export function ButtonLink({
   return (
     <Link
       href={href}
-      className={cn(
-        'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full text-[15px] font-medium transition-all',
-        size === 'lg' ? 'h-12 px-6' : 'px-4',
-        variant === 'primary' && 'bg-accent text-on-accent shadow-glow hover:bg-white',
-        variant === 'secondary' && 'codedna-sheen border border-line bg-surface-2 text-ink shadow-card hover:border-white/20 hover:bg-accent-soft',
-        variant === 'quiet' && 'px-2 text-accent hover:underline',
-        focus,
-        className,
-      )}
+      className={cn(buttonClass(variant, size), className)}
     >
       {icon ? <Icon name={icon} className="h-4 w-4" /> : null}
       {children}
@@ -61,11 +66,11 @@ export function ButtonLink({
 }
 
 export function Card({ children, className, as: Tag = 'div' }: { children: ReactNode; className?: string; as?: 'div' | 'section' | 'article' | 'li' }) {
-  return <Tag className={cn('codedna-sheen rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6', className)}>{children}</Tag>;
+  return <Tag className={cn('rounded-xl border border-line bg-surface p-5 sm:p-6', className)}>{children}</Tag>;
 }
 
 export function Pill({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn('inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-line bg-surface-2 px-3 text-[13px] font-medium text-ink shadow-card', className)}>{children}</span>;
+  return <span className={cn('inline-flex min-h-[28px] items-center gap-1.5 rounded-md border border-line bg-surface-2 px-2.5 text-[13px] font-medium text-ink', className)}>{children}</span>;
 }
 
 export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
@@ -119,7 +124,7 @@ export function PageHeader({ eyebrow, title, children, actions }: { eyebrow?: Re
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {eyebrow ? <div className="mb-2">{eyebrow}</div> : null}
-        <h1 className="text-3xl font-semibold tracking-tight text-ink sm:text-[34px]">{title}</h1>
+        <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-[36px]">{title}</h1>
         {children ? <div className="mt-2 max-w-2xl text-[15px] leading-relaxed text-muted">{children}</div> : null}
       </div>
       {actions ? <div className="flex shrink-0 flex-wrap gap-2">{actions}</div> : null}

@@ -27,7 +27,7 @@ import {
   type QaStepResult,
   type QaSuite,
 } from '@codedna/shared';
-import { findTrigger, launchBrowser, openSession, pause, watchPage } from './browser.js';
+import { closeOnAbort, explainNavigationError, findTrigger, launchBrowser, openSession, pageStatusOf, pause, watchPage } from './browser.js';
 import { FIELDS, feedbackOn, matches, pathOf, readFields, valueFor } from './flows-runner.js';
 import type { QaAccount, QaContext, QaRunner } from './types.js';
 
@@ -138,6 +138,21 @@ interface JourneyRun {
 }
 
 /** Runs one journey end to end in one browser session, point by point. */
+/** Type the test account into a sign-in form; says what went wrong when a box won't take it. The password is never echoed. */
+async function fillAccount(form: { user: Locator; password: Locator }, account: QaAccount): Promise<string | undefined> {
+  try {
+    await form.user.fill(account.email, { timeout: 3_000 });
+  } catch {
+    return 'The email box on the sign-in form couldn’t be filled in (it may be hidden or read-only).';
+  }
+  try {
+    await form.password.fill(account.password, { timeout: 3_000 });
+  } catch {
+    return 'The password box on the sign-in form couldn’t be filled in (it may be hidden or read-only).';
+  }
+  return undefined;
+}
+
 async function runJourney(browser: Browser, context: QaContext, journey: Journey, stations: JourneyStation[], folder: string): Promise<JourneyRun> {
   const features = new Map(context.bundle.features.map((feature) => [feature.id, feature]));
   const steps: QaStepResult[] = [];
@@ -176,8 +191,8 @@ async function runJourney(browser: Browser, context: QaContext, journey: Journey
     if (!account) return 'This page needs you to sign in. Add a test account on the Testing page (or the CODEDNA_QA_EMAIL and CODEDNA_QA_PASSWORD secrets in CI).';
     const form = await signInForm(page);
     if (!form) return `It went to ${pathOf(page.url())} but CodeDNA couldn’t find a sign-in form there.`;
-    await form.user.fill(account.email, { timeout: 3_000 }).catch(() => undefined);
-    await form.password.fill(account.password, { timeout: 3_000 }).catch(() => undefined);
+    const unfilled = await fillAccount(form, account);
+    if (unfilled) return unfilled;
     add(node('fill', 'Fill in the test account'), 'passed', account.email);
     const mark = since();
     const before = pathOf(page.url());
@@ -212,7 +227,7 @@ async function runJourney(browser: Browser, context: QaContext, journey: Journey
       const mark = since();
       const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch((error: Error) => error);
       const document: QaHttp = response instanceof Error ? { method: 'GET', url, error: response.message.split('\n')[0]! } : { method: 'GET', url, ...(response ? { status: response.status() } : {}), durationMs: Date.now() - mark.at };
-      if (response instanceof Error || (response && response.status() >= 400)) return breakHere(node, 'failed', response instanceof Error ? `It didn’t open: ${document.error}` : `The page answered ${response!.status()}.`, station, at, { http: document });
+      if (response instanceof Error || (response && response.status() >= 400)) return breakHere(node, 'failed', response instanceof Error ? explainNavigationError(document.error!, url) : pageStatusOf(response!.status()).detail, station, at, { http: document });
       await settle(page);
       const landed = pathOf(page.url());
       const crashed = watch.pageErrors.slice(mark.page)[0] ?? watch.serverErrors.slice(mark.server)[0];
@@ -314,8 +329,8 @@ async function runJourney(browser: Browser, context: QaContext, journey: Journey
           const form = await signInForm(page);
           if (!context.account) return await breakHere(nodeOf('fill'), 'warning', 'Add a test account on the Testing page to sign in.', station.step, index('fill'));
           if (!form) return await breakHere(nodeOf('fill'), 'failed', 'No email and password fields were found next to the button.', station.step, index('fill'));
-          await form.user.fill(context.account.email).catch(() => undefined);
-          await form.password.fill(context.account.password).catch(() => undefined);
+          const unfilled = await fillAccount(form, context.account);
+          if (unfilled) return await breakHere(nodeOf('fill'), 'failed', unfilled, station.step, index('fill'));
           add(nodeOf('fill'), 'passed', context.account.email);
         } else {
           const form = control.locator('xpath=ancestor::form[1]');
@@ -428,6 +443,7 @@ export const journeysRunner: QaRunner = {
     await mkdir(folder, { recursive: true });
     const journeys = await journeyTargets(context);
     const browser = await launchBrowser();
+    const release = closeOnAbort(browser, context.signal);
     const checks: QaCheck[] = [];
     const deadline = Date.now() + context.timeoutMs;
     try {
@@ -445,7 +461,16 @@ export const journeysRunner: QaRunner = {
         context.log(`  ${journey.title}…`);
         context.onJourney?.(journey.id, []);
         const started = Date.now();
-        const outcome = await runJourney(browser, context, journey, stations, folder);
+        const outcome = await runJourney(browser, context, journey, stations, folder).catch((error: Error) => error);
+        // Stopping closes the browser mid-journey: what it saw by then is not a result.
+        if (context.signal?.aborted || outcome instanceof Error) {
+          const check: QaCheck = context.signal?.aborted
+            ? { ...base, ...extra, status: 'skipped', detail: 'Skipped: the run was stopped while this journey was running.', durationMs: Date.now() - started }
+            : { ...base, ...extra, status: 'failed', detail: `CodeDNA couldn’t run this journey: ${(outcome as Error).message}`, durationMs: Date.now() - started };
+          checks.push(check);
+          context.onCheck?.(check);
+          continue;
+        }
         const statuses = outcome.steps.map((step) => step.status).filter((status) => status !== 'skipped');
         const check: QaCheck = {
           ...base,
@@ -462,6 +487,7 @@ export const journeysRunner: QaRunner = {
         await pause(context);
       }
     } finally {
+      release();
       await browser.close().catch(() => undefined);
     }
     return { runner: 'journeys', title: 'User journeys', status: worstStatus(checks.map((check) => check.status)), note: context.appUrl ?? '', checks, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime() };

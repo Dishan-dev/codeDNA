@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '@codedna/learn-ui';
-import { QA_OWNER_LINE, QA_OWNER_PATH, qaTargetOf, qaTotals, qaWorkflowYaml, type QaLiveRun, type QaMode, type QaTarget } from '@codedna/shared';
+import { QA_OWNER_LINE, QA_OWNER_PATH, qaTargetOf, qaTotals, qaVerdict, qaWorkflowYaml, type QaLiveRun, type QaMode, type QaTarget } from '@codedna/shared';
 import { tokenLink, useGithubQa, type GithubQaState } from '@/lib/github-qa';
 import { saveAppUrl, savedAppUrl, type LiveQa } from '@/lib/qa-live';
 import { cn } from '@/lib/utils';
@@ -69,7 +69,7 @@ export function ConfirmSend({ open, url, deployed, onCancel, onConfirm }: { open
     if (!open && element.open) element.close();
   }, [open]);
   return (
-    <dialog ref={dialog} aria-labelledby={titleId} onCancel={onCancel} className="w-[min(92vw,520px)] rounded-2xl border border-line bg-surface p-0 text-ink shadow-lift backdrop:bg-black/40">
+    <dialog ref={dialog} aria-labelledby={titleId} onCancel={onCancel} className="w-[min(92vw,520px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-lift backdrop:bg-black/40">
       <div className="p-6">
         <h2 id={titleId} className="flex items-center gap-2 text-[18px] font-semibold">
           <Icon name="logic" className="h-5 w-5 text-warning" /> Send test data to {url}?
@@ -311,7 +311,7 @@ function GithubRunner({ repo, gh, settings, onRun, label: runLabel }: { repo: st
     queued: 'Waiting for a GitHub machine…',
     running: 'Testing every flow on GitHub. This takes a few minutes; you can keep this page open or come back.',
     fetching: 'Getting the results…',
-    done: totals ? `Finished: ${totals.failed} broke, ${totals.warning} to look at, ${totals.passed} passed. The results are below.` : 'Finished. The results are below.',
+    done: totals && qaVerdict(totals) === 'nothing-ran' ? `Finished, but nothing was actually checked: all ${totals.skipped} checks were skipped. The reasons are below.` : totals ? `Finished: ${totals.failed} broke, ${totals.warning} to look at, ${totals.passed} passed. The results are below.` : 'Finished. The results are below.',
   };
   return (
     <div className="rounded-xl border border-line bg-surface-2/40 p-4">

@@ -150,7 +150,7 @@ export function QaResults({ qa }: { qa: QaReportState }) {
   if (!qa.report)
     return (
       <Card className="p-6 sm:p-8">
-        <span className="grid h-12 w-12 place-items-center rounded-2xl bg-accent-soft text-accent" aria-hidden="true">
+        <span className="grid h-12 w-12 place-items-center rounded-xl bg-accent-soft text-accent" aria-hidden="true">
           <Icon name="terminal" className="h-6 w-6" />
         </span>
         <h3 className="mt-4 text-[18px] font-semibold text-ink">No test runs yet</h3>
@@ -190,7 +190,7 @@ export function QaResults({ qa }: { qa: QaReportState }) {
             type="button"
             aria-pressed={filter === status}
             onClick={() => setFilter(filter === status ? 'all' : status)}
-            className={cn('rounded-2xl border bg-surface p-4 text-left shadow-card transition-colors', filter === status ? 'border-accent' : 'border-line hover:border-accent/40', focus)}
+            className={cn('rounded-xl border bg-surface p-4 text-left shadow-card transition-colors', filter === status ? 'border-accent' : 'border-line hover:border-accent/40', focus)}
           >
             <span className="flex items-center gap-2 text-[13px] text-muted">
               <span className={cn('h-2.5 w-2.5 rounded-full', QA_STATUS[status].dot)} aria-hidden="true" />
@@ -203,7 +203,7 @@ export function QaResults({ qa }: { qa: QaReportState }) {
       {report.suites.map((suite) => {
         const checks = suite.checks.filter((check) => filter === 'all' || check.status === filter).sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
         return (
-          <section key={suite.runner} aria-labelledby={`suite-${suite.runner}`} className="rounded-2xl border border-line bg-surface-2/40 p-4 sm:p-5">
+          <section key={suite.runner} aria-labelledby={`suite-${suite.runner}`} className="rounded-xl border border-line bg-surface-2/40 p-4 sm:p-5">
             <div className="flex flex-wrap items-center gap-2">
               <h3 id={`suite-${suite.runner}`} className="text-[16px] font-semibold text-ink">
                 {suite.title}

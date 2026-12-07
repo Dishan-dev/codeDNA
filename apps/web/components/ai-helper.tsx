@@ -29,7 +29,7 @@ function Dialog({ open, title, onClose, children }: { open: boolean; title: stri
     if (!open && element.open) element.close();
   }, [open]);
   return (
-    <dialog ref={ref} aria-labelledby={titleId} onCancel={onClose} onClose={onClose} className="w-[min(94vw,640px)] rounded-2xl border border-line bg-surface p-0 text-ink shadow-lift backdrop:bg-black/40">
+    <dialog ref={ref} aria-labelledby={titleId} onCancel={onClose} onClose={onClose} className="w-[min(94vw,640px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-lift backdrop:bg-black/40">
       <div className="max-h-[85vh] overflow-y-auto p-5 sm:p-6">
         <h2 id={titleId} className="text-lg font-semibold text-ink">
           {title}
@@ -219,7 +219,7 @@ export function ExplainBack({ feature }: { feature: Feature }) {
   const id = useId();
   if (!ai.on) return null;
   return (
-    <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
+    <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
       <label htmlFor={id} className="flex items-center gap-2 text-[15px] font-semibold text-ink">
         <Icon name="star" className="h-4 w-4 text-accent" /> Explain it back
       </label>
@@ -258,7 +258,7 @@ export function AiSettings() {
           ? 'Runs only through “npx codedna” on your computer, with your own Anthropic key. This hosted page never sends code.'
           : (ai.reason ?? 'Needs ANTHROPIC_API_KEY when you run “codedna”.');
   return (
-    <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
+    <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p id={id} className="flex items-center gap-2 text-[15px] font-semibold text-ink">

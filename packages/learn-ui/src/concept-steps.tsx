@@ -36,7 +36,9 @@ export function ConceptSteps({ concept, check, uses, onChecked, onDone, doneLabe
   const answer = useRef<HTMLDivElement>(null);
   // Bring the answer into view: it can sit below the bar at the bottom of the window.
   useEffect(() => {
-    if (revealed) answer.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Smooth scrolling from script ignores the CSS motion setting, so ask the browser directly.
+    const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (revealed) answer.current?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
   }, [revealed]);
   const at = phases.indexOf(phase);
   const go = (next: Phase) => {
@@ -49,7 +51,7 @@ export function ConceptSteps({ concept, check, uses, onChecked, onDone, doneLabe
 
   return (
     <div>
-      <article className="overflow-hidden rounded-2xl border border-line bg-surface shadow-card">
+      <article className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line px-5 py-4 sm:px-7">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-lg font-bold text-white" style={{ backgroundColor: tint }} aria-hidden="true">
             {concept.name.charAt(0)}
