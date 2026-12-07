@@ -14,14 +14,14 @@ import { isMain, uniqueFlows } from './flows';
 export const LINE_COLORS = ['56 189 248', '244 114 182', '167 139 250', '45 212 191', '203 213 225', '129 140 248'] as const;
 
 export const ZONES: Layer[] = ['screen', 'server', 'database'];
-export const COL_W = 220;
-export const ROW_H = 84;
+export const COL_W = 280;
+export const ROW_H = 112;
 /** Room above a zone's first row, for its name and for tracks that jump over stations. */
 const ZONE_HEAD = 34;
 /** Where a station sits inside its row (its name goes under it). */
 const DOT_Y = 24;
-const LEFT = 96;
-const RIGHT = 120;
+const LEFT = 140;
+const RIGHT = 140;
 /** Space between lines that share a track. */
 export const LINE_GAP = 7;
 
@@ -100,6 +100,32 @@ export interface Network {
   zones: Zone[];
   width: number;
   height: number;
+}
+
+/** Large networks open as parts, before drawing their individual flows. */
+export function needsOverview(lines: readonly NetLine[]): boolean {
+  const visits = new Map<string, number>();
+  for (const line of lines) for (const id of new Set(line.visits)) visits.set(id, (visits.get(id) ?? 0) + 1);
+  return lines.length > 8 || visits.size > 28 || [...visits.values()].some((count) => count > 6);
+}
+
+export interface NetworkPart {
+  title: string;
+  lines: NetLine[];
+  stations: Station[];
+}
+
+/** Group without recolouring or renumbering lines when the map is narrowed. */
+export function networkParts(network: Network): NetworkPart[] {
+  const parts = new Map<string, NetLine[]>();
+  for (const line of network.lines) {
+    const title = line.feature.section ?? line.feature.area ?? 'Your app';
+    parts.set(title, [...(parts.get(title) ?? []), line]);
+  }
+  return [...parts].map(([title, lines]) => {
+    const ids = new Set(lines.flatMap((line) => line.visits));
+    return { title, lines, stations: network.stations.filter((station) => ids.has(station.id)) };
+  });
 }
 
 /** "Saves a new order" → "order"; undefined when the step doesn't name what it touches. */
@@ -193,20 +219,6 @@ export function layoutNetwork(lines: NetLine[]): Network {
   const rank = new Map(lines.map((line) => [line.feature.id, line.index]));
   for (const station of stations.values()) station.lines.sort((a, b) => rank.get(a)! - rank.get(b)!);
 
-  const zones: Zone[] = [];
-  let top = 0;
-  for (const layer of ZONES) {
-    const rows = Math.max(0, ...[...stations.values()].filter((station) => station.layer === layer).map((station) => station.row + 1));
-    const height = rows ? ZONE_HEAD + rows * ROW_H : 48;
-    zones.push({ layer, top, height, rows });
-    top += height;
-  }
-  for (const station of stations.values()) {
-    const zone = zones.find((item) => item.layer === station.layer)!;
-    station.x = LEFT + station.col * COL_W;
-    station.y = zone.top + ZONE_HEAD + station.row * ROW_H + DOT_Y;
-  }
-
   const tracks = new Map<string, Track>();
   for (const line of lines)
     for (let at = 1; at < line.visits.length; at++) {
@@ -216,7 +228,7 @@ export function layoutNetwork(lines: NetLine[]): Network {
       if (!track) {
         const [sa, sb] = [stations.get(a)!, stations.get(b)!];
         const span = Math.abs(sa.col - sb.col);
-        const route: Track['route'] = sa.y === sb.y && span === 1 ? 'straight' : span > 1 ? 'channel' : 'gutter';
+        const route: Track['route'] = sa.layer === sb.layer && sa.row === sb.row && span === 1 ? 'straight' : span > 1 ? 'channel' : 'gutter';
         tracks.set(id, (track = { id, a, b, lines: [], route, gutters: [], cy: 0 }));
       }
       if (!track.lines.includes(line.feature.id)) track.lines.push(line.feature.id);
@@ -233,17 +245,52 @@ export function layoutNetwork(lines: NetLine[]): Network {
     if (track.route === 'channel') track.gutters = [sa.col + s * 0.5, sb.col - s * 0.5];
     for (const gutter of track.gutters) gutterUse.set(gutter, [...(gutterUse.get(gutter) ?? []), track]);
     if (track.route === 'channel') {
-      const boundary = channelTop(sa, sb, zones);
+      const boundary = Math.max(ZONES.indexOf(sa.layer), ZONES.indexOf(sb.layer));
       channelUse.set(boundary, [...(channelUse.get(boundary) ?? []), track]);
     }
   }
+  // Reserve the full width of each parallel bundle, plus a gap. Fixed lanes overlapped as
+  // soon as a service was used by more than a few flows.
+  const band = (track: Track) => Math.max(3 * LINE_GAP, (track.lines.length + 1) * LINE_GAP);
+  const gutterWidth = (gutter: number) => (gutterUse.get(gutter) ?? []).reduce((sum, track) => sum + band(track), 0);
+  const maxCol = Math.max(0, ...[...stations.values()].map((station) => station.col));
+  const columns = [LEFT];
+  for (let col = 0; col <= maxCol; col++) columns.push(columns[col]! + Math.max(COL_W, 248 + gutterWidth(col + 0.5)));
+
+  const zones: Zone[] = [];
+  let top = 0;
+  for (const [index, layer] of ZONES.entries()) {
+    const inZone = [...stations.values()].filter((station) => station.layer === layer);
+    const rows = Math.max(0, ...inZone.map((station) => station.row + 1));
+    let channelY = top + ZONE_HEAD;
+    for (const track of channelUse.get(index) ?? []) {
+      track.cy = channelY + band(track) / 2;
+      channelY += band(track);
+    }
+    let rowY = channelY + 12;
+    for (let row = 0; row < rows; row++) {
+      const onRow = inZone.filter((station) => station.row === row);
+      const span = Math.max(0, ...onRow.map((station) => (station.lines.length - 1) * LINE_GAP));
+      for (const station of onRow) {
+        station.x = columns[station.col]!;
+        station.y = rowY + DOT_Y + span / 2;
+      }
+      rowY += ROW_H + span;
+    }
+    const height = Math.max(48, rowY - top);
+    zones.push({ layer, top, height, rows });
+    top += height;
+  }
+
   const gutterX = new Map<string, number>();
   for (const [gutter, using] of gutterUse) {
-    const width = 3 * LINE_GAP;
-    using.forEach((track, lane) => gutterX.set(`${track.id}@${gutter}`, LEFT + gutter * COL_W + (lane - (using.length - 1) / 2) * width));
+    let x = (columns[Math.floor(gutter)]! + columns[Math.ceil(gutter)]!) / 2 - gutterWidth(gutter) / 2;
+    for (const track of using) {
+      gutterX.set(`${track.id}@${gutter}`, x + band(track) / 2);
+      x += band(track);
+    }
   }
   for (const track of tracks.values()) track.gx = track.gutters.map((gutter) => gutterX.get(`${track.id}@${gutter}`)!);
-  for (const [boundary, using] of channelUse) using.forEach((track, lane) => (track.cy = boundary + 8 + lane * 3 * LINE_GAP));
 
   const network = { lines, stations: [...stations.values()], tracks: [...tracks.values()], barriers: [] as Barrier[], zones, width: 0, height: top };
   for (const line of lines) {
@@ -271,20 +318,13 @@ export function layoutNetwork(lines: NetLine[]): Network {
       network.barriers.push({ featureId: line.feature.id, gate: item, item: at, ...(from ? { from } : {}), ...(to ? { to } : {}), x: point.x, y: point.y });
     });
   }
-  network.width = LEFT + Math.max(0, ...network.stations.map((station) => station.col)) * COL_W + RIGHT;
+  network.width = Math.max(columns[maxCol]! + RIGHT, ...network.tracks.flatMap((track) => (track.gx ?? []).map((x) => x + band(track) / 2 + 24)));
   return network;
 }
 
 interface Point {
   x: number;
   y: number;
-}
-
-/** The channel a long track runs in: just under the top edge of the lower zone it touches. */
-function channelTop(a: Station, b: Station, zones: Zone[]): number {
-  const za = zones.findIndex((zone) => zone.layer === a.layer);
-  const zb = zones.findIndex((zone) => zone.layer === b.layer);
-  return zones[Math.max(za, zb)]!.top;
 }
 
 /**

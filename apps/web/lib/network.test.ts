@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { RepoBundle } from '@codedna/shared';
-import { buildNetwork, lineColors, lineOffset, reach, stationsAt, trackPath } from './network';
+import { buildNetwork, layoutNetwork, LINE_GAP, lineColors, lineOffset, needsOverview, networkParts, reach, stationsAt, trackPath, trackPoints } from './network';
 
 const bundle = JSON.parse(readFileSync(join(__dirname, '..', 'public', 'starters', 'snackshop.json'), 'utf8')) as RepoBundle;
 const net = buildNetwork(bundle);
@@ -10,6 +10,47 @@ const line = (title: string) => net.lines.find((item) => item.feature.title === 
 const station = (id: string) => net.stations.find((item) => item.id === id)!;
 
 describe('the app as a transit map', () => {
+  const crowdedLines = Array.from({ length: 48 }, (_, index) => ({
+    ...net.lines[index % net.lines.length]!,
+    index,
+    feature: { ...net.lines[index % net.lines.length]!.feature, id: `large-${index}`, section: `Part ${Math.floor(index / 12)}` },
+  }));
+
+  it('opens crowded graphs as parts, and preserves line identity when focusing', () => {
+    const crowded = layoutNetwork(crowdedLines);
+    expect(needsOverview(net.lines)).toBe(false);
+    expect(needsOverview(crowded.lines)).toBe(true);
+    const parts = networkParts(crowded);
+    expect(parts).toHaveLength(4);
+    expect(parts.every((part) => part.lines.length === 12)).toBe(true);
+    const focused = layoutNetwork([crowdedLines[20]!]);
+    expect(focused.lines[0]).toBe(crowdedLines[20]);
+    expect(focused.stations.every((item) => item.lines.length === 1 && item.lines[0] === 'large-20')).toBe(true);
+    expect(new Set(focused.stations.map((item) => item.id))).toEqual(new Set(crowdedLines[20]!.visits));
+    expect(focused.height).toBeLessThan(crowded.height);
+    // Focusing must not mutate the full map's stations, coverage or membership.
+    expect(crowded.stations.some((item) => item.lines.length > 6)).toBe(true);
+  });
+
+  it('reserves room for tall interchanges, labels and every parallel track on large graphs', () => {
+    const crowded = layoutNetwork(crowdedLines);
+    for (const a of crowded.stations) for (const b of crowded.stations) {
+      if (a.col !== b.col || a.y >= b.y) continue;
+      const bottom = a.y + 13 + (a.lines.length - 1) * LINE_GAP / 2 + 64;
+      const nextTop = b.y - 13 - (b.lines.length - 1) * LINE_GAP / 2;
+      expect(bottom, `${a.id} overlaps ${b.id}`).toBeLessThan(nextTop);
+    }
+    const byId = new Map(crowded.stations.map((item) => [item.id, item]));
+    for (const track of crowded.tracks) for (const id of track.lines) {
+      for (const point of trackPoints(byId.get(track.a)!, byId.get(track.b)!, track, lineOffset(track, id))) {
+        expect(point.x).toBeGreaterThanOrEqual(0);
+        expect(point.y).toBeGreaterThanOrEqual(0);
+        expect(point.x).toBeLessThan(crowded.width);
+        expect(point.y).toBeLessThan(crowded.height);
+      }
+    }
+  });
+
   it('makes one line per flow and one station per file or kind of data, shared files as interchanges', () => {
     expect(net.lines.map((item) => item.feature.title).sort()).toEqual(['Apply coupon', 'Export orders', 'Place order', 'Save to favorites']);
     expect(line('Place order').visits).toEqual(['screen:components/order-form.tsx', 'server:app/actions/orders.ts', 'server:lib/auth.ts', 'database:session', 'server:app/actions/orders.ts', 'database:order', 'server:app/actions/orders.ts', 'server:lib/notify.ts', 'server:app/actions/orders.ts']);

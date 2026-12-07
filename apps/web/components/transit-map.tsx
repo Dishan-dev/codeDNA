@@ -1,12 +1,13 @@
 'use client';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { Icon, type IconName, type StepCoverage } from '@codedna/learn-ui';
 import { LAYER_TEXT, type Layer } from '@/lib/flow-model';
-import { lineOffset, stationState, trackPath, type NetLine, type Network, type Station } from '@/lib/network';
+import { layoutNetwork, LINE_GAP, lineOffset, needsOverview, networkParts, stationState, trackPath, type NetLine, type Network, type Station } from '@/lib/network';
 import type { Finding } from '@/lib/quality';
 import { cn } from '@/lib/utils';
 import { useReducedMotion } from './flow-strip';
 import { focus } from './ui';
+import { NetworkOverview } from './network-overview';
 
 /**
  * The transit map: the whole app, every flow a coloured line, every file a station. One drawing
@@ -22,7 +23,7 @@ export type Lens =
   | { kind: 'tests' };
 
 export const LAYER_ICON: Record<Layer, IconName> = { screen: 'screen', server: 'server', database: 'database' };
-const MIN_ZOOM = 0.2;
+const MIN_ZOOM = 0.02;
 const MAX_ZOOM = 1.8;
 const STATE_TEXT: Record<StepCoverage, string> = { passed: 'Worked in the last test', failed: 'Broke in the last test', warning: 'Worked, with something to look at', untested: 'Not tested' };
 
@@ -223,11 +224,76 @@ function stationLabel(network: Network, station: Station, lens: Lens, findings: 
 
 const STATE_RING: Record<StepCoverage, string> = { passed: 'border-success', failed: 'border-danger', warning: 'border-warning', untested: '' };
 
-/**
- * The network, drawn. Stations are buttons (Tab, then arrow keys, walk them); lines are drawn
- * only along tracks the traced code takes. `focusLine` brings one line forward and dims the rest.
- */
-export function TransitMap({
+export type MapScope = { kind: 'overview' | 'all' } | { kind: 'part'; title: string };
+
+interface TransitMapProps {
+  network: Network;
+  label: string;
+  lens: Lens;
+  selected?: string | undefined;
+  focusLine?: string | undefined;
+  onSelect: (station: string | undefined) => void;
+  onLine?: (featureId: string | undefined) => void;
+  toolbar?: ReactNode;
+  height?: number;
+  fill?: boolean;
+  scope?: MapScope;
+  onScope?: (scope: MapScope) => void;
+}
+
+/** Overview → part → flow. Every focused view is laid out again, with the original line IDs. */
+export function TransitMap(props: TransitMapProps) {
+  const { network, focusLine, onLine, onSelect, fill } = props;
+  const parts = useMemo(() => networkParts(network), [network]);
+  const [localScope, setScope] = useState<MapScope>(() => ({ kind: needsOverview(network.lines) ? 'overview' : 'all' }));
+  const scope = props.scope ?? localScope;
+  const [localLine, setLocalLine] = useState<string>();
+  const lineId = onLine ? focusLine : localLine;
+  const active = network.lines.find((line) => line.feature.id === lineId);
+  const part = scope.kind === 'part' ? parts.find((item) => item.title === scope.title) : undefined;
+  const shown = useMemo(() => active ? layoutNetwork([active]) : part ? layoutNetwork(part.lines) : network, [active, part, network]);
+  const overview = !active && (scope.kind === 'overview' || (part && needsOverview(part.lines)));
+  const pickLine = (id: string | undefined) => {
+    if (onLine) onLine(id);
+    else setLocalLine(id);
+    onSelect(undefined);
+  };
+  const changeScope = (next: typeof scope) => {
+    if (props.onScope) props.onScope(next);
+    else setScope(next);
+    pickLine(undefined);
+  };
+  const button = cn('min-h-10 rounded-lg border px-3 text-[12px] font-bold', focus);
+  const scopeKey = active?.feature.id ?? (scope.kind === 'part' ? `part:${scope.title}` : scope.kind);
+  return (
+    <div className={fill ? 'flex h-full min-h-0 flex-col gap-3' : 'space-y-3'}>
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Map scope">
+        {props.toolbar}
+        <button type="button" aria-pressed={!!overview && !part} className={cn(button, overview && !part ? 'border-accent bg-accent-soft text-accent' : 'border-line text-muted hover:text-ink')} onClick={() => changeScope({ kind: 'overview' })}>Overview</button>
+        <select aria-label="Map part" value={part?.title ?? ''} onChange={(event) => changeScope(event.target.value ? { kind: 'part', title: event.target.value } : { kind: 'overview' })} className={cn('h-10 min-w-0 max-w-full rounded-lg border border-line bg-surface px-3 text-[13px] text-ink sm:max-w-[240px]', focus)}>
+          <option value="">Choose a part</option>
+          {parts.map((item) => <option key={item.title} value={item.title}>{item.title} ({item.lines.length})</option>)}
+        </select>
+        <button type="button" aria-pressed={scope.kind === 'all' && !active} className={cn(button, scope.kind === 'all' && !active ? 'border-accent bg-accent-soft text-accent' : 'border-line text-muted hover:text-ink')} onClick={() => changeScope({ kind: 'all' })}>All lines</button>
+      </div>
+      <div className={fill ? 'min-h-0 flex-1 overflow-y-auto' : undefined}>
+        {overview ? (
+          <NetworkOverview key={scopeKey} parts={parts} part={part} onPart={(title) => changeScope({ kind: 'part', title })} onLine={pickLine} />
+        ) : (
+          <TransitDrawing {...props} key={scopeKey} network={shown} height={Math.min(props.height ?? 520, Math.max(340, shown.height + 100))} focusLine={active?.feature.id} onLine={pickLine} toolbar={
+            <div className="flex flex-wrap items-center gap-3">
+              {active ? <button type="button" onClick={() => pickLine(undefined)} className={cn('min-h-9 rounded-md text-[12px] font-bold text-accent hover:underline', focus)}>{`← Back to ${part?.title ?? (scope.kind === 'overview' ? 'overview' : 'all lines')}`}</button> : null}
+              <span className="text-[12px] text-muted" role="status">{active ? `${active.feature.title} · ` : part ? `${part.title} · ` : ''}{`${shown.lines.length} of ${network.lines.length} flows · ${shown.stations.length} stations`}</span>
+            </div>
+          } />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Stations are keyboard-accessible buttons. Tracks only connect traced neighbours. */
+function TransitDrawing({
   network,
   label,
   lens,
@@ -238,19 +304,8 @@ export function TransitMap({
   toolbar,
   height = 520,
   fill,
-}: {
-  network: Network;
-  label: string;
-  lens: Lens;
-  selected?: string | undefined;
-  focusLine?: string | undefined;
-  onSelect: (station: string) => void;
-  onLine?: (featureId: string) => void;
-  toolbar?: ReactNode;
-  height?: number;
-  /** Take all the height of the box it is in (full screen), instead of `height`. */
-  fill?: boolean;
-}) {
+}: TransitMapProps) {
+  const helpId = useId();
   const viewport = useRef<HTMLDivElement>(null);
   const camera = useCamera(network, viewport);
   const { view, box, smooth, setSmooth } = camera;
@@ -269,7 +324,7 @@ export function TransitMap({
     placed.current = true;
     const fit = camera.fitted();
     // Narrow screens start a little smaller, so more than one column shows.
-    const least = box.width < 640 ? 0.55 : 0.7;
+    const least = box.width < 640 ? 0.8 : 0.9;
     camera.setView(fit.k >= least ? fit : { k: least, x: 16, y: Math.max(8, (box.height - network.height * least) / 2) });
   }, [box, camera, network.height]);
   // A newly picked line is framed whole; back to every line, the whole map.
@@ -318,6 +373,8 @@ export function TransitMap({
       if (!first) return [];
       const nth = seen.get(first.id) ?? 0;
       seen.set(first.id, nth + 1);
+      // The overview and flow picker hold the full list; badges must not spill off the canvas.
+      if (nth >= 3) return [];
       return [{ line, x: first.x - 40 - nth * 28, y: first.y }];
     });
   }, [network, byId]);
@@ -326,14 +383,14 @@ export function TransitMap({
     <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">{toolbar}</div>
-        <ZoomControls k={view.k} onZoom={camera.zoomBy} onFit={camera.fit} fitLabel="Fit the whole app" />
+        <ZoomControls k={view.k} onZoom={camera.zoomBy} onFit={camera.fit} fitLabel="Fit the visible map" />
       </div>
       <div
         ref={viewport}
         role="group"
         aria-roledescription="transit map"
         aria-label={label}
-        aria-describedby="transit-help"
+        aria-describedby={helpId}
         onKeyDown={onViewportKey}
         {...camera.handlers}
         className={cn('codedna-map-grid relative mt-3 cursor-grab touch-pan-y select-none overflow-hidden rounded-xl border border-line active:cursor-grabbing', fill && 'min-h-[240px] flex-1')}
@@ -402,13 +459,17 @@ export function TransitMap({
               <LineBadge line={line} />
             </button>
           ))}
+          {network.stations.map((station) => {
+            const count = network.lines.filter((line) => line.visits[0] === station.id).length;
+            return count > 3 ? <span key={`more-${station.id}`} aria-hidden="true" title={`${count} flows start here. Find any flow in the overview.`} className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border border-line bg-code px-1.5 py-1 font-mono text-[11px] text-muted" style={{ left: station.x - 124, top: station.y }}>{`+${count - 3}`}</span> : null;
+          })}
           {order.map((station) => {
             const findings = lens.kind === 'quality' ? lens.findings.get(station.id) : undefined;
             const state = stationState(station);
             const interchange = station.lines.length > 1;
             const isSelected = station.id === selected;
             const faded = (focusLine !== undefined && !station.lines.includes(focusLine)) || (reached !== undefined && !reached.has(station.id));
-            const span = (station.lines.length - 1) * 7;
+            const span = (station.lines.length - 1) * LINE_GAP;
             const worst = findings?.some((finding) => finding.severity === 'high') ? 'high' : findings?.some((finding) => finding.severity === 'medium') ? 'medium' : 'low';
             const single = lineOf.get(station.lines[0]!)!;
             return (
@@ -424,7 +485,7 @@ export function TransitMap({
                 aria-label={stationLabel(network, station, lens, findings, reached)}
                 onClick={() => onSelect(station.id)}
                 onKeyDown={onKey}
-                className={cn('group absolute flex w-[188px] -translate-x-1/2 flex-col items-center rounded-lg pb-1 text-center transition-opacity duration-300', faded && 'opacity-35', focus)}
+                className={cn('group absolute flex w-[208px] -translate-x-1/2 flex-col items-center rounded-lg pb-1 text-center transition-opacity duration-300', faded && 'opacity-35', focus)}
                 style={{ left: station.x, top: station.y - 13 - span / 2 }}
               >
                 <span
@@ -444,8 +505,8 @@ export function TransitMap({
                   {findings?.length ? <span className={cn('absolute -right-3.5 -top-3.5 grid h-[19px] min-w-[19px] place-items-center rounded-full px-1 text-[10.5px] font-extrabold text-on-accent', worst === 'high' ? 'bg-danger' : worst === 'medium' ? 'bg-warning' : 'bg-muted')}>{findings.length}</span> : null}
                   {station.unknown ? <span className="absolute -bottom-2.5 -right-3 grid h-4 w-4 place-items-center rounded-full border border-line bg-bg text-[10px] font-bold text-muted">?</span> : null}
                 </span>
-                <span className={cn('mt-2 line-clamp-2 rounded px-1 text-[12.5px] font-bold leading-tight text-ink', isSelected && 'bg-accent text-on-accent')}>{station.label}</span>
-                <span className="mt-0.5 max-w-full truncate px-1 font-mono text-[10px] text-muted">{station.layer === 'database' ? 'data' : station.path.split('/').pop()}</span>
+                <span className={cn('mt-2 line-clamp-2 rounded bg-code/95 px-1.5 py-0.5 text-[13.5px] font-bold leading-tight text-ink', isSelected && 'bg-accent text-on-accent')}>{station.label}</span>
+                <span className="mt-0.5 max-w-full truncate rounded bg-code/95 px-1 font-mono text-[11px] text-muted">{station.layer === 'database' ? 'data' : station.path.split('/').pop()}</span>
               </button>
             );
           })}
@@ -463,8 +524,11 @@ export function TransitMap({
             {zone.rows === 0 ? <span className="font-medium normal-case tracking-normal">· nothing runs here</span> : null}
           </span>
         ))}
+        {box.width && (view.x < -8 || view.y < -8 || view.x + network.width * view.k > box.width + 8 || view.y + network.height * view.k > box.height + 8) ? (
+          <span className="pointer-events-none absolute bottom-3 right-3 rounded-lg border border-line bg-code/95 px-3 py-2 text-[11px] font-semibold text-muted">Drag to see more of this map</span>
+        ) : null}
       </div>
-      <p id="transit-help" className={cn('mt-2 text-[12px] text-muted', fill && 'max-md:sr-only')}>
+      <p id={helpId} className={cn('mt-2 text-[12px] text-muted', fill && 'max-md:sr-only')}>
         Each coloured line is one flow; each station is a file or the data it saves. Lines join only where the traced code goes. Drag to move · Ctrl + scroll or + / − to zoom · Tab to a station, then ← → to walk.
       </p>
     </div>
