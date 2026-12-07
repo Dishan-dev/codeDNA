@@ -1,6 +1,196 @@
 {
-  "name": "@codedna/vscode",
-  "version": "0.0.0",
+  "name": "codedna-vscode",
+  "displayName": "CodeDNA",
+  "version": "0.1.0",
   "private": true,
-  "description": "Placeholder for the future VS Code extension."
+  "description": "See every flow in your Next.js app, follow it through the code, and see whether it works.",
+  "publisher": "dishan-dev",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "homepage": "https://github.com/Dishan-dev/codeDNA#readme",
+  "bugs": {
+    "url": "https://github.com/Dishan-dev/codeDNA/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dishan-dev/codeDNA.git",
+    "directory": "apps/vscode"
+  },
+  "categories": [
+    "Visualization",
+    "Testing",
+    "Education"
+  ],
+  "keywords": [
+    "nextjs",
+    "react",
+    "flows",
+    "code map",
+    "qa"
+  ],
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "main": "./dist/extension.cjs",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "codedna",
+          "title": "CodeDNA",
+          "icon": "media/codedna.svg"
+        }
+      ]
+    },
+    "views": {
+      "codedna": [
+        {
+          "id": "codedna.flows",
+          "name": "Flows",
+          "icon": "media/codedna.svg",
+          "contextualTitle": "CodeDNA"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "codedna.flows",
+        "contents": "Open the folder of a Next.js app to see what people can do in it, and follow each flow through the code.\n[Open Folder](command:vscode.openFolder)",
+        "when": "workbenchState == empty"
+      }
+    ],
+    "commands": [
+      {
+        "command": "codedna.open",
+        "title": "Open CodeDNA",
+        "category": "CodeDNA",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "codedna.openInBrowser",
+        "title": "Open CodeDNA in the Browser",
+        "category": "CodeDNA",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "codedna.test",
+        "title": "Test My App",
+        "category": "CodeDNA",
+        "icon": "$(beaker)"
+      },
+      {
+        "command": "codedna.refresh",
+        "title": "Read the App Again",
+        "category": "CodeDNA",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "codedna.stop",
+        "title": "Stop the CodeDNA Page",
+        "category": "CodeDNA",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "codedna.showFlow",
+        "title": "Show in CodeDNA",
+        "category": "CodeDNA",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "codedna.openPlace",
+        "title": "Open in the Code",
+        "category": "CodeDNA"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "codedna.open",
+          "when": "view == codedna.flows",
+          "group": "navigation@1"
+        },
+        {
+          "command": "codedna.test",
+          "when": "view == codedna.flows",
+          "group": "navigation@2"
+        },
+        {
+          "command": "codedna.refresh",
+          "when": "view == codedna.flows",
+          "group": "navigation@3"
+        },
+        {
+          "command": "codedna.openInBrowser",
+          "when": "view == codedna.flows",
+          "group": "more@1"
+        },
+        {
+          "command": "codedna.stop",
+          "when": "view == codedna.flows",
+          "group": "more@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "codedna.showFlow",
+          "when": "view == codedna.flows && viewItem == flow",
+          "group": "inline"
+        },
+        {
+          "command": "codedna.showFlow",
+          "when": "view == codedna.flows && viewItem == flow",
+          "group": "navigation@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "codedna.showFlow",
+          "when": "false"
+        },
+        {
+          "command": "codedna.openPlace",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "CodeDNA",
+      "properties": {
+        "codedna.command": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The command that runs CodeDNA. Empty means `npx --yes codedna-cli@1`, which needs Node.js 20.19+. Set it to `codedna` if you installed it with `npm install -g codedna-cli`.",
+          "scope": "machine-overridable"
+        },
+        "codedna.appFolder": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Where the app is, inside the workspace folder, e.g. `apps/web` in a monorepo. Empty means the workspace folder itself.",
+          "scope": "resource"
+        },
+        "codedna.refreshOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Read the app again when you save one of its source files.",
+          "scope": "resource"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --outfile=dist/extension.cjs",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "package": "pnpm build && vsce package --no-dependencies --out dist/codedna.vsix"
+  },
+  "devDependencies": {
+    "@codedna/core": "workspace:*",
+    "@codedna/shared": "workspace:*",
+    "@types/node": "22.13.10",
+    "@types/vscode": "1.96.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.25.12"
+  }
 }

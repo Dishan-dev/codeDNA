@@ -32,6 +32,8 @@ npm install -g codedna-cli   # or install the `codedna` command
 
 Browser tests need Google Chrome or Microsoft Edge, or Playwright's Chromium (`npx playwright install chromium`). The npm package's own guide is [apps/cli/README.md](apps/cli/README.md).
 
+In VS Code, the CodeDNA extension ([apps/vscode](apps/vscode/README.md)) puts the flows in a sidebar with their test health, opens each step's line of code, and shows the full app in a tab. It runs the same `codedna-cli` package.
+
 From a clone of this repo, build once, then point CodeDNA at your project folder:
 
 ```sh
@@ -122,7 +124,7 @@ Learning your own folder (`pnpm codedna`):
 - Same file types as above. `.env*` files, anything in `.gitignore`, build output and symlinks are skipped.
 - It doesn't yet report other languages, so a folder of PHP just shows "no lessons yet".
 
-Not built yet: the "Test it" stage in lessons and the VS Code extension (see the [roadmap](docs/roadmap.md)). Progress is saved only in this browser, so clearing site data resets it.
+Not built yet: the "Test it" stage in lessons (see the [roadmap](docs/roadmap.md)). The VS Code extension is built but not yet on the Marketplace. Progress is saved only in this browser, so clearing site data resets it.
 
 ## Checks
 
