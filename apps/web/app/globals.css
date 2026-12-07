@@ -2,4 +2,377 @@
 @tailwind components;
 @tailwind utilities;
 
-body { margin: 0; }
+/*
+ * Theme tokens (RGB channels, so Tailwind can add opacity). "Night transit": the app is drawn as a
+ * transit map at night. A deep blue-black canvas, panels like station signage, a signal yellow for
+ * actions, selection and focus (as on wayfinding signs), and one bright colour per flow, its line.
+ * Meaning colours: accent = action/selection · success = test worked · warning (orange) = a check
+ * or something to look at · danger = broken · dashed = unknown. Colour always comes with text or
+ * an icon. Contrast (WCAG AA): ink/bg ≈ 17:1, muted/surface ≈ 6.8:1, on-accent/accent ≈ 13:1,
+ * warning/surface ≈ 7.5:1, accent/bg ≈ 13:1.
+ */
+:root {
+  --font-sans: var(--font-overpass), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
+  --color-bg: 9 12 21;
+  --color-surface: 16 21 34;
+  --color-surface-2: 25 31 48;
+  --color-code: 7 10 18;
+  --color-ink: 236 240 247;
+  --color-muted: 151 162 186;
+  --color-line: 40 49 72;
+  --color-accent: 255 210 31;
+  --color-accent-soft: 46 41 17;
+  --color-on-accent: 12 14 20;
+  --color-success: 74 222 128;
+  --color-success-soft: 14 42 30;
+  --color-warning: 251 146 60;
+  --color-warning-soft: 54 31 14;
+  --color-danger: 248 113 113;
+  --color-danger-soft: 56 21 28;
+  /* Part colours: each part of an app gets one, so you always know where you are. */
+  --hue-teal: 45 212 191;
+  --hue-sky: 125 211 252;
+  --hue-violet: 196 181 253;
+  --hue-amber: 252 211 77;
+  --hue-rose: 253 164 175;
+  --hue-emerald: 110 231 183;
+  --hue-slate: 203 213 225;
+  /* The line a flow is drawn in; set per flow. */
+  --line: 56 189 248;
+  color-scheme: dark;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: rgb(var(--color-bg));
+  color: rgb(var(--color-ink));
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes codedna-pop {
+  0% {
+    transform: scale(0.9);
+    opacity: 0;
+  }
+  60% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.animate-pop {
+  animation: codedna-pop 320ms ease-out both;
+}
+
+@keyframes codedna-burst {
+  0% {
+    transform: translate(0, 0) scale(0.4);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--burst-x), var(--burst-y)) scale(1);
+    opacity: 0;
+  }
+}
+.codedna-burst {
+  animation: codedna-burst 650ms ease-out both;
+}
+
+/* The moving dashes on the journey map while a request or answer is on its way. */
+@keyframes codedna-flow {
+  to {
+    background-position: 16px 0;
+  }
+}
+.codedna-flow {
+  background-image: linear-gradient(90deg, rgb(var(--color-accent)) 0 50%, transparent 50% 100%);
+  background-size: 16px 4px;
+  animation: codedna-flow 0.7s linear infinite;
+}
+.codedna-flow-back {
+  animation-direction: reverse;
+}
+
+/* Flow strip: the stop the pulse has just reached bumps once (transform only, so contrast holds). */
+@keyframes codedna-hop-now {
+  0% {
+    transform: scale(0.94);
+  }
+  55% {
+    transform: scale(1.07);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.codedna-hop-now {
+  animation: codedna-hop-now 420ms ease-out both;
+}
+
+/* The lesson that's next on the strand breathes, with a soft ring (shadow only, so contrast holds). */
+@keyframes codedna-node-next {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(var(--part, var(--color-accent)) / 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgb(var(--part, var(--color-accent)) / 0);
+  }
+}
+.codedna-node-next {
+  animation: codedna-node-next 2.2s ease-in-out infinite;
+}
+
+/* A sheet that rises from the bottom on phones (transform only). */
+@keyframes codedna-sheet-up {
+  from {
+    transform: translateY(24px);
+  }
+  to {
+    transform: none;
+  }
+}
+.codedna-sheet-up {
+  animation: codedna-sheet-up 240ms ease-out both;
+}
+
+/* A panel that slides in when its tab is picked (transform only). */
+@keyframes codedna-slide-in {
+  from {
+    transform: translateY(6px);
+  }
+  to {
+    transform: none;
+  }
+}
+.codedna-slide-in {
+  animation: codedna-slide-in 260ms ease-out both;
+}
+
+/* Sequence diagram: the current arrow draws itself from start to end. */
+@keyframes codedna-seq-draw {
+  from {
+    stroke-dashoffset: var(--seq-length);
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.codedna-seq-draw {
+  stroke-dashoffset: 0;
+  animation: codedna-seq-draw 0.7s ease-out both;
+}
+
+/* Landing page: a soft grid backdrop and gentle motion (transform/opacity only, so text contrast never dips). */
+.codedna-grid {
+  background-image: linear-gradient(rgb(var(--color-line) / 0.55) 1px, transparent 1px), linear-gradient(90deg, rgb(var(--color-line) / 0.55) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 40%, transparent 100%);
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 40%, transparent 100%);
+}
+@keyframes codedna-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+.codedna-float {
+  animation: codedna-float 6s ease-in-out infinite;
+}
+.codedna-float-late {
+  animation: codedna-float 7s ease-in-out 1.5s infinite;
+}
+.codedna-float-slow {
+  animation: codedna-float 9s ease-in-out infinite;
+}
+@keyframes codedna-grow {
+  from {
+    transform: scaleX(0.1);
+  }
+  to {
+    transform: scaleX(0.6);
+  }
+}
+.codedna-grow {
+  transform-origin: left;
+  animation: codedna-grow 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) 0.3s both;
+}
+@keyframes codedna-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgb(var(--color-accent) / 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgb(var(--color-accent) / 0);
+  }
+}
+.codedna-ring {
+  animation: codedna-ring 1.8s ease-out infinite;
+}
+@keyframes codedna-ping {
+  75%,
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+.codedna-ping {
+  animation: codedna-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@keyframes codedna-rise {
+  from {
+    transform: translateY(14px);
+  }
+  to {
+    transform: none;
+  }
+}
+.codedna-rise {
+  animation: codedna-rise 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Developer mode: a turning strand of DNA. Each rung's two dots swap front and back. */
+.codedna-helix {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 84px;
+}
+.codedna-helix-rung {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 84px;
+}
+.codedna-helix-line {
+  position: absolute;
+  width: 2px;
+  height: 52px;
+  border-radius: 2px;
+  background: rgb(var(--color-accent) / 0.25);
+  transform: scaleY(var(--rung));
+  animation: codedna-helix-rung 2.4s linear infinite;
+  animation-delay: var(--delay);
+}
+.codedna-helix-dot {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  animation: codedna-helix-a 2.4s linear infinite;
+  animation-delay: var(--delay);
+}
+.codedna-helix-a {
+  background: rgb(var(--color-accent));
+  transform: translateY(var(--y)) scale(var(--depth));
+}
+.codedna-helix-b {
+  background: rgb(var(--hue-teal));
+  transform: translateY(calc(var(--y) * -1)) scale(calc(1.55 - var(--depth)));
+  animation-name: codedna-helix-b;
+}
+@keyframes codedna-helix-a {
+  0% { transform: translateY(0) scale(0.78); opacity: 0.85; }
+  25% { transform: translateY(26px) scale(0.55); opacity: 0.45; }
+  50% { transform: translateY(0) scale(0.78); opacity: 0.85; }
+  75% { transform: translateY(-26px) scale(1); opacity: 1; }
+  100% { transform: translateY(0) scale(0.78); opacity: 0.85; }
+}
+@keyframes codedna-helix-b {
+  0% { transform: translateY(0) scale(0.78); opacity: 0.85; }
+  25% { transform: translateY(-26px) scale(1); opacity: 1; }
+  50% { transform: translateY(0) scale(0.78); opacity: 0.85; }
+  75% { transform: translateY(26px) scale(0.55); opacity: 0.45; }
+  100% { transform: translateY(0) scale(0.78); opacity: 0.85; }
+}
+@keyframes codedna-helix-rung {
+  0%, 50%, 100% { transform: scaleY(0); }
+  25%, 75% { transform: scaleY(1); }
+}
+.codedna-build-bar {
+  animation: codedna-build 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes codedna-build {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
+}
+
+/* The green "live" signal light. */
+.codedna-signal {
+  background: rgb(var(--color-success));
+  box-shadow: 0 0 6px 1px rgb(var(--color-success) / 0.7), 0 0 18px 4px rgb(var(--color-success) / 0.25);
+}
+::selection {
+  background: rgb(var(--color-accent) / 0.25);
+}
+* {
+  scrollbar-color: rgb(var(--color-line)) transparent;
+}
+
+/* The flow map: data names travel once along the arrow the walk just crossed (off with reduced motion). */
+@keyframes codedna-travel {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  12%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+.codedna-travel {
+  offset-rotate: 0deg;
+  offset-anchor: center;
+  animation: codedna-travel 1s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+/* Transit map pieces. */
+.codedna-map-grid {
+  background-color: rgb(var(--color-code));
+  background-image: radial-gradient(rgb(var(--color-line) / 0.7) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+/* The line strip: a flow's colour down the edge of whatever belongs to it. */
+.codedna-strip {
+  box-shadow: inset 4px 0 0 rgb(var(--line));
+}
+/* A line drawing itself along its track (off with reduced motion). */
+@keyframes codedna-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.codedna-draw {
+  stroke-dasharray: 1;
+  animation: codedna-draw 900ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}

@@ -1,0 +1,101 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { checkAnswer, type FactPacket } from '@codedna/shared';
+import { explain, explainProviderFrom, type ExplainProvider } from './explain.js';
+
+const packet: FactPacket = {
+  kind: 'file-summary',
+  facts: { file: 'app/actions/orders.ts', usedInFlows: ['Place order'], receives: ['productId', 'quantity'] },
+  names: ['app/actions/orders.ts', 'orders.ts', 'productId', 'quantity', 'placeOrder'],
+  template: 'Server code for orders',
+};
+
+/** A stand-in for the Anthropic client: answers with the given text and counts calls. */
+function fakeAnthropic(answer: string) {
+  const calls: unknown[] = [];
+  const provider: ExplainProvider = {
+    kind: 'anthropic',
+    model: 'claude-opus-5-5',
+    client: { beta: { messages: { create: async (body: unknown) => (calls.push(body), { stop_reason: 'end_turn', content: [{ type: 'text', text: answer }] }) } } } as never,
+  };
+  return { provider, calls };
+}
+
+const dirs: string[] = [];
+const cacheFile = () => {
+  const dir = mkdtempSync(join(tmpdir(), 'codedna-ai-'));
+  dirs.push(dir);
+  return join(dir, '.codedna', 'ai-cache.json');
+};
+afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+describe('explain()', () => {
+  it('asks once, then answers from the cache for the same facts', async () => {
+    const { provider, calls } = fakeAnthropic('It saves a new order with the productId and quantity from the form.');
+    const cachePath = cacheFile();
+    const first = await explain(packet, { provider, cachePath, limit: 10 });
+    const again = await explain(packet, { provider, cachePath, limit: 10 });
+    expect(first).toMatchObject({ source: 'ai', model: 'claude-opus-5-5', facts: packet.facts });
+    expect(again).toMatchObject({ source: 'cache', text: first.text });
+    expect(calls).toHaveLength(1);
+    // Only the packet goes out: the fixed system prompt and the facts, never a whole file.
+    const body = calls[0] as { system: string; messages: { content: string }[]; output_config: unknown };
+    expect(body.messages[0]!.content).toContain('"file": "app/actions/orders.ts"');
+    expect(body.output_config).toEqual({ effort: 'low' });
+    expect(JSON.parse(readFileSync(cachePath, 'utf8'))).toMatchObject({ version: 1, calls: 1 });
+    expect(readFileSync(join(cachePath, '..', '.gitignore'), 'utf8')).toBe('*\n');
+  });
+
+  it('throws away an answer that names something the engine didn’t find', async () => {
+    const { provider } = fakeAnthropic('It calls `chargeCard` in lib/stripe.ts before saving.');
+    const result = await explain(packet, { provider, cachePath: cacheFile(), limit: 10 });
+    expect(result).toMatchObject({ source: 'template', text: 'Server code for orders' });
+    expect(result.source === 'template' && result.reason).toContain('chargeCard');
+  });
+
+  it('stops at the per-repo limit and shows the template', async () => {
+    const { provider, calls } = fakeAnthropic('It saves orders.');
+    const cachePath = cacheFile();
+    await explain(packet, { provider, cachePath, limit: 1 });
+    const over = await explain({ ...packet, facts: { ...packet.facts, other: 1 } }, { provider, cachePath, limit: 1 });
+    expect(over).toMatchObject({ source: 'template', reason: expect.stringContaining('limit of 1') });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('falls back to the template when the model fails', async () => {
+    const provider: ExplainProvider = { kind: 'anthropic', model: 'claude-opus-5-5', client: { beta: { messages: { create: async () => ({ stop_reason: 'refusal', content: [] }) } } } as never };
+    expect(await explain(packet, { provider, limit: 5 })).toMatchObject({ source: 'template', reason: 'The AI declined to answer this one.' });
+  });
+
+  it('talks to Ollama on this computer', async () => {
+    const asked: string[] = [];
+    const provider: ExplainProvider = {
+      kind: 'ollama',
+      model: 'llama3.2',
+      host: 'http://localhost:11434',
+      fetch: (async (url: string) => (asked.push(url), new Response(JSON.stringify({ message: { content: 'It saves the order.' } })))) as unknown as typeof fetch,
+    };
+    expect(await explain(packet, { provider, limit: 5 })).toMatchObject({ source: 'ai', text: 'It saves the order.', model: 'llama3.2' });
+    expect(asked).toEqual(['http://localhost:11434/api/chat']);
+  });
+
+  it('picks the provider from the environment, off by default without a key', () => {
+    expect(explainProviderFrom({}, 'claude-opus-5-5')).toHaveProperty('problem');
+    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', CODEDNA_AI: 'off' }, 'claude-opus-5-5')).toHaveProperty('problem');
+    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k' }, 'claude-opus-5-5')).toMatchObject({ provider: { kind: 'anthropic', model: 'claude-opus-5-5' } });
+    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', CODEDNA_AI_MODEL: 'claude-haiku-5-5' }, 'claude-opus-5-5')).toMatchObject({ provider: { model: 'claude-haiku-5-5' } });
+    expect(explainProviderFrom({ CODEDNA_AI_PROVIDER: 'ollama' }, 'x')).toMatchObject({ provider: { kind: 'ollama', host: 'http://localhost:11434' } });
+    expect(explainProviderFrom({ CODEDNA_AI_PROVIDER: 'ollama', OLLAMA_HOST: 'http://gpu.example.com:11434' }, 'x')).toHaveProperty('problem');
+  });
+});
+
+describe('the output check', () => {
+  it('lets through plain words and known names, and catches made-up ones', () => {
+    expect(checkAnswer('It saves the order with productId and quantity.', packet)).toEqual({ ok: true });
+    expect(checkAnswer('It saves the order from orders.ts.', packet)).toEqual({ ok: true });
+    expect(checkAnswer('It writes to db/schema.prisma via saveOrder.', packet)).toMatchObject({ ok: false, unknown: expect.arrayContaining(['db/schema.prisma', 'saveOrder']) });
+    expect(checkAnswer('It opens /admin/orders.', packet)).toMatchObject({ ok: false, unknown: ['/admin/orders'] });
+  });
+});
