@@ -28,6 +28,14 @@ export interface RepositorySnapshot {
   id: StableId;
   files: SourceFile[];
   revision?: string;
+  /** Optional, bounded untrusted text acquired at the same revision (READMEs). */
+  documents?: RepositoryText[];
+  /** Optional, bounded untrusted text acquired at the same revision (package.json files). */
+  manifests?: RepositoryText[];
+}
+export interface RepositoryText {
+  path: string;
+  content: string;
 }
 export interface AnalysisDiagnostic {
   id: StableId;
@@ -76,3 +84,17 @@ export interface AnalysisResult {
   dependencyGraph: DependencyGraph;
   uiFlowGraph: UIFlowGraph;
 }
+
+export * from './analysis.js';
+export * from './explain.js';
+export * from './plain.js';
+export * from './glossary.js';
+export * from './learning.js';
+export * from './qa.js';
+export * from './qa-plan.js';
+export * from './qa-target.js';
+export * from './qa-ci.js';
+export * from './qa-journey.js';
+export * from './qa-export.js';
+export * from './qa-lessons.js';
+export * from './ai.js';

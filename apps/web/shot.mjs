@@ -1,0 +1,12 @@
+import { chromium } from '@playwright/test';
+const [,, path, name, w = '1440', h = '1000', full = ''] = process.argv;
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: Number(w), height: Number(h) } });
+const errors = [];
+p.on('console', (m) => m.type() === 'error' && errors.push(m.text().slice(0, 200)));
+p.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));
+await p.goto(`http://localhost:3000/${path}`, { timeout: 180000 });
+await p.waitForTimeout(3500);
+await p.screenshot({ path: `C:/Users/User/AppData/Local/Temp/claude/s/151205412395/scratchpad/${name}.png`, fullPage: full === 'full' });
+console.log(errors.length ? errors.join('\n') : 'no errors');
+await b.close();

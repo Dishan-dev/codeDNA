@@ -1,0 +1,182 @@
+#!/usr/bin/env node
+/**
+ * Builds the publishable `codedna` npm package from the workspace, then packs it.
+ *
+ * The workspace's apps/cli stays private (it depends on workspace:* packages). This script makes
+ * a separate, self-contained package in apps/cli/.release/package:
+ *
+ *   package.json          public manifest: pinned third-party dependencies only
+ *   dist/                 the compiled CLI (.js only)
+ *   web/                  the built learning app (Next.js production build, no cache)
+ *   node_modules/@codedna/{core,github,node,shared}
+ *                         the engine packages, shipped inside the tarball (bundleDependencies),
+ *                         so nothing but `codedna` itself is published
+ *
+ * Then it packs that folder with `pnpm pack` into apps/cli/.release/ and checks the tarball for
+ * things that must never ship (env files, source maps, caches, this machine's paths, tokens).
+ *
+ * Usage: node apps/cli/scripts/pack.mjs [--skip-build]
+ */
+import { execFileSync, execSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath, URL } from 'node:url';
+
+const cliDir = fileURLToPath(new URL('..', import.meta.url));
+const root = join(cliDir, '..', '..');
+const webDir = join(root, 'apps', 'web');
+const releaseDir = join(cliDir, '.release');
+const stage = join(releaseDir, 'package');
+const ENGINE = ['shared', 'core', 'node', 'github'];
+const skipBuild = process.argv.includes('--skip-build');
+const isWindows = process.platform === 'win32';
+
+const log = (text) => process.stdout.write(`${text}\n`);
+const fail = (text) => {
+  process.stderr.write(`pack: ${text}\n`);
+  process.exit(1);
+};
+// Windows starts pnpm through its .cmd shim, which needs a shell: pass one quoted command line there.
+const quote = (arg) => (/^[\w./:=@-]+$/.test(arg) ? arg : `"${arg.replaceAll('"', '\\"')}"`);
+const run = (command, args, options = {}) =>
+  isWindows ? execSync([command, ...args].map(quote).join(' '), { stdio: 'inherit', ...options }) : execFileSync(command, args, { stdio: 'inherit', ...options });
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+
+// 1. Clean builds: stale files in dist/ or an old web build must never ship.
+if (!skipBuild) {
+  for (const name of ENGINE) rmSync(join(root, 'packages', name, 'dist'), { recursive: true, force: true });
+  rmSync(join(cliDir, 'dist'), { recursive: true, force: true });
+  rmSync(join(webDir, '.next'), { recursive: true, force: true });
+  log('Building the CLI and the engine packages…');
+  run('pnpm', ['turbo', 'run', 'build', '--force', '--filter=codedna...', '--filter=@codedna/github', '--filter=@codedna/learn-ui'], { cwd: root });
+  log('Building the learning app (production, developer mode off)…');
+  // Not through turbo: its cache doesn't know about CODEDNA_DEVELOPER_MODE.
+  const env = { ...process.env, CODEDNA_DEVELOPER_MODE: 'off', NODE_ENV: 'production' };
+  delete env.CODEDNA_DIST_DIR;
+  delete env.VERCEL;
+  run('pnpm', ['run', 'build'], { cwd: webDir, env });
+}
+if (!existsSync(join(webDir, '.next', 'BUILD_ID'))) fail('apps/web/.next is missing: run without --skip-build.');
+for (const name of ENGINE) if (!existsSync(join(root, 'packages', name, 'dist', 'index.js'))) fail(`packages/${name}/dist is missing: run without --skip-build.`);
+
+// 2. The manifest: every third-party package the CLI, the engine and the web server load at runtime.
+const cli = readJson(join(cliDir, 'package.json'));
+const web = readJson(join(webDir, 'package.json'));
+const dependencies = {};
+const add = (deps = {}, from) => {
+  for (const [name, version] of Object.entries(deps)) {
+    if (name.startsWith('@codedna/')) continue;
+    if (version.startsWith('workspace:')) fail(`${from} depends on ${name}@${version}`);
+    if (dependencies[name] && dependencies[name] !== version) fail(`${name} is ${dependencies[name]} in one package and ${version} in ${from}: pin one version.`);
+    dependencies[name] = version;
+  }
+};
+add(cli.dependencies, 'apps/cli');
+for (const name of ENGINE) add(readJson(join(root, 'packages', name, 'package.json')).dependencies, `packages/${name}`);
+// The web server needs only Next.js and React at runtime; everything else is compiled into .next.
+for (const name of ['next', 'react', 'react-dom']) add({ [name]: web.dependencies[name] }, 'apps/web');
+const bundled = ENGINE.map((name) => `@codedna/${name}`);
+const manifest = {
+  name: 'codedna',
+  version: cli.version,
+  description: cli.description,
+  keywords: ['nextjs', 'react', 'learning', 'code-analysis', 'qa', 'playwright', 'cli'],
+  homepage: 'https://github.com/Dishan-dev/codeDNA#readme',
+  bugs: { url: 'https://github.com/Dishan-dev/codeDNA/issues' },
+  repository: { type: 'git', url: 'git+https://github.com/Dishan-dev/codeDNA.git', directory: 'apps/cli' },
+  ...(cli.license ? { license: cli.license } : {}),
+  type: 'module',
+  bin: { codedna: './dist/cli.js' },
+  engines: readJson(join(root, 'package.json')).engines,
+  files: ['dist', 'web', 'README.md', ...(existsSync(join(root, 'LICENSE')) ? ['LICENSE'] : [])],
+  // Listed in dependencies too, as npm requires; the copies inside the tarball are used.
+  dependencies: { ...Object.fromEntries(bundled.map((name) => [name, cli.version])), ...Object.fromEntries(Object.entries(dependencies).sort()) },
+  bundleDependencies: bundled,
+};
+
+// 3. Stage the package.
+rmSync(releaseDir, { recursive: true, force: true });
+mkdirSync(stage, { recursive: true });
+const onlyJs = (source) => statSync(source).isDirectory() || (source.endsWith('.js') && !source.endsWith('.test.js'));
+cpSync(join(cliDir, 'dist'), join(stage, 'dist'), { recursive: true, filter: onlyJs });
+for (const name of ENGINE) {
+  const from = join(root, 'packages', name);
+  const to = join(stage, 'node_modules', '@codedna', name);
+  const source = readJson(join(from, 'package.json'));
+  cpSync(join(from, 'dist'), join(to, 'dist'), { recursive: true, filter: onlyJs });
+  const exports = JSON.parse(JSON.stringify(source.exports).replace(/"types":"[^"]*",?/g, ''));
+  writeFileSync(join(to, 'package.json'), `${JSON.stringify({ name: source.name, version: cli.version, private: true, type: source.type, exports }, null, 2)}\n`);
+}
+// The web app: its production build without the build cache, traces or type stubs.
+const SKIP_NEXT = new Set(['cache', 'trace', 'types', 'diagnostics']);
+cpSync(join(webDir, '.next'), join(stage, 'web', '.next'), {
+  recursive: true,
+  filter: (source) => {
+    const rel = relative(join(webDir, '.next'), source);
+    if (!rel) return true;
+    const first = rel.split(sep)[0];
+    return !SKIP_NEXT.has(first) && !source.endsWith('.nft.json') && !source.endsWith('.map');
+  },
+});
+// Next reads required-server-files.json at runtime; it records where the app was built. Those
+// paths only matter while building, so they ship as "." instead of this machine's folders.
+const serverFiles = join(stage, 'web', '.next', 'required-server-files.json');
+const required = readJson(serverFiles);
+required.appDir = '.';
+if (required.config?.outputFileTracingRoot) required.config.outputFileTracingRoot = '.';
+if (required.config?.turbopack?.root) required.config.turbopack.root = '.';
+writeFileSync(serverFiles, JSON.stringify(required));
+cpSync(join(webDir, 'public'), join(stage, 'web', 'public'), { recursive: true });
+cpSync(join(webDir, 'next.config.mjs'), join(stage, 'web', 'next.config.mjs'));
+writeFileSync(join(stage, 'web', 'package.json'), `${JSON.stringify({ name: '@codedna/web', version: cli.version, private: true }, null, 2)}\n`);
+cpSync(join(cliDir, 'README.md'), join(stage, 'README.md'));
+if (existsSync(join(root, 'LICENSE'))) cpSync(join(root, 'LICENSE'), join(stage, 'LICENSE'));
+writeFileSync(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+
+// 4. Pack.
+log('Packing…');
+// pnpm packs bundleDependencies only with the hoisted layout; the staged folder is plain files, so
+// this changes nothing but the check.
+run('pnpm', ['pack', '--config.node-linker=hoisted', '--pack-destination', releaseDir], { cwd: stage });
+const tarball = readdirSync(releaseDir).find((file) => file.endsWith('.tgz'));
+if (!tarball) fail('pnpm pack made no tarball.');
+const tarPath = join(releaseDir, tarball);
+
+// 5. Check what's inside.
+const listing = execFileSync('tar', ['-tzf', tarball], { cwd: releaseDir, encoding: 'utf8' })
+  .split('\n')
+  .map((line) => line.trim())
+  .filter(Boolean);
+const FORBIDDEN = [/(^|\/)\.env/, /\.map$/, /\.tsbuildinfo$/, /(^|\/)\.next\/cache\//, /\.nft\.json$/, /(^|\/)src\/.*\.tsx?$/, /\.test\.js$/, /(^|\/)\.codedna\//, /(^|\/)fixtures\//];
+const bad = listing.filter((path) => FORBIDDEN.some((pattern) => pattern.test(path)));
+if (bad.length) fail(`the tarball has files that must not ship:\n  ${bad.slice(0, 20).join('\n  ')}`);
+for (const name of bundled) if (!listing.some((path) => path.startsWith(`package/node_modules/${name}/dist/index.js`))) fail(`${name} isn't inside the tarball (bundleDependencies didn't pack).`);
+for (const needed of ['package/dist/cli.js', 'package/web/.next/BUILD_ID', 'package/web/next.config.mjs', 'package/web/.next/required-server-files.json', 'package/web/public/starters/index.json', 'package/node_modules/@codedna/node/dist/worker.js']) if (!listing.includes(needed)) fail(`${needed} is missing from the tarball.`);
+
+// No secrets and no paths from this machine in any packed file. Secret values are compared, never printed.
+const secrets = [];
+const envFile = join(webDir, '.env.local');
+if (existsSync(envFile))
+  for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const value = /^\s*[A-Z0-9_]+\s*=\s*(.+?)\s*$/.exec(line)?.[1]?.replace(/^["']|["']$/g, '');
+    if (value && value.length >= 8) secrets.push(value);
+  }
+for (const name of ['GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'CODEDNA_GITHUB_APP_PRIVATE_KEY', 'NPM_TOKEN']) if ((process.env[name] ?? '').length >= 8) secrets.push(process.env[name]);
+const machinePaths = [root, root.replaceAll('\\', '/'), root.replaceAll('\\', '\\\\'), process.env.USERPROFILE, process.env.HOME].filter((path) => path && path.length > 3);
+const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]));
+let secretHits = 0;
+const pathHits = [];
+for (const file of walk(stage)) {
+  const text = readFileSync(file, 'latin1');
+  if (secrets.some((secret) => text.includes(secret))) secretHits++;
+  if (machinePaths.some((path) => text.includes(path))) pathHits.push(relative(stage, file));
+}
+if (secretHits) fail(`${secretHits} packed file(s) contain a secret value from .env.local or the environment.`);
+if (pathHits.length) fail(`packed files mention this machine's paths:\n  ${pathHits.slice(0, 20).join('\n  ')}`);
+
+const size = statSync(tarPath).size;
+log(`\nPacked ${relative(root, tarPath)}: ${(size / 1024 / 1024).toFixed(1)} MB, ${listing.length} files.`);
+log(`Checked: no env files, source maps, caches, tests or fixtures; ${secrets.length} secret value(s) and this machine's paths not found in any file.`);
+log(`Dependencies: ${Object.keys(dependencies).sort().join(', ')}`);
+writeFileSync(join(releaseDir, 'contents.txt'), `${listing.join('\n')}\n`);
+log(`File list: ${relative(root, join(releaseDir, 'contents.txt'))}`);
