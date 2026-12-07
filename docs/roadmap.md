@@ -8,7 +8,7 @@
 6. **Test it:** branch scenarios, coverage view, test skeletons, `npx codedna test`.
 7. **Optional AI helper:** local CLI only, own key, consent dialog with the exact prompt; explain a step, explain it back, ask about a line; AI explorer for QA (`--ai`). Done.
 8. **Explore library:** starters plus real open-source repos with learning paths, opened through the GitHub import. Done. Also done: code view, developer view, example data, QA coverage on the story, boundary/duplicate/signed-out cases from the code's own rules, Copy as Playwright test, bug lessons.
-9. VS Code extension (later).
+9. VS Code extension: flows sidebar with test health, jump to each step's code, the app in a tab, Test my app (apps/vscode, 0.1.0; not yet on the Marketplace).
 
 ## Restructure (December 2026): two questions, flow first
 
