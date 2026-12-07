@@ -87,7 +87,7 @@ export function AiWordingSwitch() {
           ? `Facts go to ${provider}. Answers are saved in .codedna/ai-cache.json, so each is paid for once.`
           : (ai.wording.reason ?? 'Set ANTHROPIC_API_KEY, or CODEDNA_AI_PROVIDER=ollama, when you run “codedna”.');
   return (
-    <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
+    <div className="rounded-xl border border-line glass p-5 shadow-card">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p id={id} className="flex items-center gap-2 text-[15px] font-semibold text-ink">

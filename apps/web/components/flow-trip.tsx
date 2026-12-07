@@ -88,7 +88,7 @@ function Stop({ stop, selected, onSelect, base, slugPath, inline }: { stop: Trip
   const health = STOP_HEALTH[stop.state];
   const [open, setOpen] = useState(stop.state === 'failed');
   return (
-    <li id={`stop-${stop.id}`} className={cn('scroll-mt-20 rounded-xl lg:scroll-mt-6 border bg-surface shadow-card', stop.state === 'failed' ? 'border-danger/50' : stop.state === 'passed' ? 'border-success/30' : 'border-line')}>
+    <li id={`stop-${stop.id}`} className={cn('scroll-mt-20 rounded-xl lg:scroll-mt-6 border glass shadow-card', stop.state === 'failed' ? 'border-danger/50' : stop.state === 'passed' ? 'border-success/30' : 'border-line')}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn('flex w-full items-center gap-3 rounded-xl text-left', stop.returning ? 'px-3 py-2' : 'p-3', focus)}>
         <span className={cn('grid shrink-0 place-items-center rounded-xl border border-line bg-surface-2', stop.returning ? 'h-7 w-7' : 'h-[38px] w-[38px]', stop.state === 'failed' ? 'text-danger' : 'text-ink')} aria-hidden="true">
           <Icon name={stop.returning ? 'back' : LAYER_ICON[stop.layer]} className={stop.returning ? 'h-3.5 w-3.5' : 'h-[18px] w-[18px]'} />

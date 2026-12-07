@@ -120,7 +120,7 @@ export function RunReplay({ checkId }: { checkId: string }) {
         </ButtonLink>
       </header>
 
-      <section aria-label={`Test run: ${check.title}`} tabIndex={0} onKeyDown={onKey} className={cn('rounded-xl border border-line bg-surface', focus)}>
+      <section aria-label={`Test run: ${check.title}`} tabIndex={0} onKeyDown={onKey} className={cn('rounded-xl border border-line glass', focus)}>
         <div className="flex flex-wrap items-start gap-x-6 gap-y-4 border-b border-line p-4 sm:p-5">
           <div className="min-w-0 flex-1 basis-[420px]">
             <p className="flex flex-wrap items-center gap-2 text-[12.5px] font-bold text-muted">

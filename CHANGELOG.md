@@ -27,7 +27,7 @@ The first public release: the `codedna` command on npm and the hosted site.
 
 ### Changed since the preview
 
-- A new look: the night transit map, with a signal-yellow accent, the Overpass typeface and the sidebar drawn as a line. The separate App map page is now part of Home.
+- A new look: the night transit map, with a signal-yellow accent, the Overpass typeface and the sidebar drawn as a line, liquid-glass panels and a loader drawn from the logo. The separate App map page is now part of Home.
 
 - Unexecuted checks are never counted as passing. A run that checked nothing says so.
 - Unreachable apps and browser failures are explained, and Stop ends a run and its browser promptly on Windows, macOS and Linux.

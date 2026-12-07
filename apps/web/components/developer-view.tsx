@@ -43,7 +43,7 @@ export function DeveloperView() {
         title="Developer view"
         eyebrow={<span className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Advanced</span>}
         actions={
-          <button type="button" onClick={download} className={cn('inline-flex min-h-[44px] items-center rounded-xl border border-line bg-surface px-4 text-[14px] font-medium text-ink shadow-card hover:border-accent/50', focus)}>
+          <button type="button" onClick={download} className={cn('inline-flex min-h-[44px] items-center rounded-xl border border-line glass px-4 text-[14px] font-medium text-ink shadow-card hover:border-accent/50', focus)}>
             Download the bundle (JSON)
           </button>
         }
@@ -53,7 +53,7 @@ export function DeveloperView() {
 
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {stats.map(([label, value]) => (
-          <div key={label} className="rounded-xl border border-line bg-surface p-3 shadow-card">
+          <div key={label} className="rounded-xl border border-line glass p-3 shadow-card">
             <dt className="text-[12px] text-muted">{label}</dt>
             <dd className="mt-0.5 text-[20px] font-semibold tabular-nums text-ink">{value}</dd>
           </div>

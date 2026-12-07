@@ -51,7 +51,7 @@ export function ConceptSteps({ concept, check, uses, onChecked, onDone, doneLabe
 
   return (
     <div>
-      <article className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+      <article className="overflow-hidden rounded-xl border border-line glass shadow-card">
         <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-line px-5 py-4 sm:px-7">
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-lg font-bold text-white" style={{ backgroundColor: tint }} aria-hidden="true">
             {concept.name.charAt(0)}

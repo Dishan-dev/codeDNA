@@ -636,7 +636,7 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
               { id: 'detail', label: 'Details', hint: 'Also file paths, checks in the code, steps and unknown parts' },
             ]}
           />
-          <div className="flex items-center gap-0.5 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Zoom">
+          <div className="glass-pane flex items-center gap-0.5 rounded-lg border border-line p-1" role="group" aria-label="Zoom">
             <ZoomButton label="Zoom out" onClick={() => zoomBy(1 / 1.2)}>
               −
             </ZoomButton>

@@ -67,7 +67,7 @@ function CheckRow({ check }: { check: QaCheck }) {
   const slug = check.featureId ? bundle.slugs[check.featureId] : undefined;
   const look = QA_STATUS[check.status];
   return (
-    <li className="rounded-xl border border-line bg-surface p-3.5 sm:p-4">
+    <li className="rounded-xl border border-line glass p-3.5 sm:p-4">
       <div className="flex items-start gap-3">
         <span className={cn('mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold', look.chip)}>
           <Icon name={look.icon} className="h-3 w-3" />
@@ -135,7 +135,7 @@ export function QaResults({ qa }: { qa: QaReportState }) {
           if (file) void qa.loadFile(file).then(setProblem);
         }}
       />
-      <button type="button" onClick={() => input.current?.click()} className={cn('inline-flex h-10 items-center gap-2 rounded-xl border border-line bg-surface px-4 text-[14px] font-medium text-ink hover:border-accent/50', focus)}>
+      <button type="button" onClick={() => input.current?.click()} className={cn('inline-flex h-10 items-center gap-2 rounded-xl border border-line glass px-4 text-[14px] font-medium text-ink hover:border-accent/50', focus)}>
         <Icon name="form" className="h-4 w-4" /> Load a report file
       </button>
     </>
@@ -190,7 +190,7 @@ export function QaResults({ qa }: { qa: QaReportState }) {
             type="button"
             aria-pressed={filter === status}
             onClick={() => setFilter(filter === status ? 'all' : status)}
-            className={cn('rounded-xl border bg-surface p-4 text-left shadow-card transition-colors', filter === status ? 'border-accent' : 'border-line hover:border-accent/40', focus)}
+            className={cn('rounded-xl border glass p-4 text-left shadow-card transition-colors', filter === status ? 'border-accent' : 'border-line hover:border-accent/40', focus)}
           >
             <span className="flex items-center gap-2 text-[13px] text-muted">
               <span className={cn('h-2.5 w-2.5 rounded-full', QA_STATUS[status].dot)} aria-hidden="true" />

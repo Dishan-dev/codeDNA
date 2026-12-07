@@ -12,7 +12,7 @@ import { ButtonLink, Card, PageMessage } from './ui';
 
 const StoryPlayer = dynamic(() => import('@codedna/learn-ui').then((module) => module.StoryPlayer), {
   ssr: false,
-  loading: () => <div className="h-[520px] animate-pulse rounded-xl border border-line bg-surface" aria-label="Loading the story" />,
+  loading: () => <div className="h-[520px] animate-pulse rounded-xl border border-line glass" aria-label="Loading the story" />,
 });
 
 const STAGES: Record<LessonStage, { label: string; note: string; icon: IconName }> = {
@@ -31,7 +31,7 @@ const stagesOf = (lesson: Lesson) => LESSON_STAGES.filter((stage) => stage !== '
 function Stepper({ stages, current, reached, onSelect }: { stages: LessonStage[]; current: LessonStage; reached: number; onSelect: (stage: LessonStage) => void }) {
   return (
     <nav aria-label="Lesson steps">
-      <ol className="grid gap-1.5 rounded-xl border border-line bg-surface p-2 shadow-card" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
+      <ol className="grid gap-1.5 rounded-xl border border-line glass p-2 shadow-card" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
         {stages.map((stage, index) => {
           const position = LESSON_STAGES.indexOf(stage);
           const done = position < reached;

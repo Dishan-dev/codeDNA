@@ -199,7 +199,7 @@ export function Home() {
         <>
           {fill ? null : <FullScreenButton onClick={() => setFull(true)} />}
           {line ? (
-            <button type="button" onClick={() => setLine(undefined)} className={cn('inline-flex h-[42px] items-center gap-2 rounded-lg border border-line bg-surface px-3 text-[13px] font-bold text-muted hover:text-ink', focus)}>
+            <button type="button" onClick={() => setLine(undefined)} className={cn('glass-pane inline-flex h-[42px] items-center gap-2 rounded-lg border border-line px-3 text-[13px] font-bold text-muted hover:text-ink', focus)}>
               {lineOf(line) ? <LineBadge line={lineOf(line)!} size="sm" /> : null}
               Show every line
             </button>
@@ -301,7 +301,7 @@ export function Home() {
             >
               <div className="flex h-full min-h-0 flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px]">
                 <div className="flex min-h-[55vh] min-w-0 flex-1 flex-col lg:min-h-0">{transitMap(true)}</div>
-                <aside aria-label="On the map" className="min-h-0 min-w-0 overflow-y-auto rounded-xl border border-line bg-surface p-4 max-lg:max-h-[40vh]">
+                <aside aria-label="On the map" className="min-h-0 min-w-0 overflow-y-auto rounded-xl border border-line glass p-4 max-lg:max-h-[40vh]">
                   {panel}
                 </aside>
               </div>
@@ -309,7 +309,7 @@ export function Home() {
           ) : (
             <div className="mt-4 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
               <div className="min-w-0">{transitMap(false)}</div>
-              <aside aria-label="On the map" className="min-w-0 rounded-xl border border-line bg-surface p-4 xl:self-start">
+              <aside aria-label="On the map" className="min-w-0 rounded-xl border border-line glass p-4 xl:self-start">
                 {panel}
               </aside>
             </div>
@@ -331,7 +331,7 @@ export function Home() {
                 <span className="font-semibold normal-case tracking-normal">{part.main.length ? `· ${part.main.length} flow${part.main.length === 1 ? '' : 's'}` : ''}</span>
               </h3>
               {part.main.length ? (
-                <ul className="mt-2 rounded-xl border border-line bg-surface">
+                <ul className="mt-2 rounded-xl border border-line glass">
                   {part.main.map((item) => (
                     <LineRow
                       key={item.feature.id}

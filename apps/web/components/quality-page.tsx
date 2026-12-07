@@ -128,7 +128,7 @@ export function QualityPage() {
               shown.length ? (
                 <>
                 {selected ? (
-                  <div className="mb-3 rounded-xl border border-line bg-surface p-4">
+                  <div className="mb-3 rounded-xl border border-line glass p-4">
                     <StationInfo network={network} station={selected} />
                     <button type="button" onClick={() => setStation(undefined)} className={cn('mt-3 text-[13px] font-semibold text-accent hover:underline', focus)}>
                       Show every finding
@@ -167,7 +167,7 @@ export function QualityPage() {
                   if (!feature) return null;
                   const done = cases.filter((item) => tried.has(`${id}|${item}`)).length;
                   return (
-                    <li key={id} className="rounded-xl border border-line bg-surface p-4 sm:p-5">
+                    <li key={id} className="rounded-xl border border-line glass p-4 sm:p-5">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <h3 className="text-[16px] font-semibold text-ink">{feature.title}</h3>
                         <span className="text-[12.5px] tabular-nums text-muted">{`${done} of ${cases.length} tried`}</span>
