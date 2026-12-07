@@ -27,6 +27,8 @@ The first public release: the `codedna` command on npm and the hosted site.
 
 ### Changed since the preview
 
+- The hosted site is live: developer mode is off unless `CODEDNA_DEVELOPER_MODE=on` is set.
+
 - A new look: the night transit map, with a signal-yellow accent, the Overpass typeface and the sidebar drawn as a line, liquid-glass panels and a loader drawn from the logo. The separate App map page is now part of Home.
 
 - Unexecuted checks are never counted as passing. A run that checked nothing says so.
