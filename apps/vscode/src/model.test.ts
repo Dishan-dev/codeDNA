@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { analyzeRepository, buildRepoBundle, featureSlug as coreSlug } from '@codedna/core';
 import type { QaReport } from '@codedna/shared';
 import { loadFixture } from '../../../packages/core/fixtures/load.js';
-import { cliCommand, DEFAULT_COMMAND, featureSlug, flowTree, healthSummary, isMain, serverUrlFrom, shellQuote } from './model.js';
+import { cliCommand, DEFAULT_COMMAND, failurePlace, featureSlug, flowTree, healthSummary, isMain, problemsFrom, serverUrlFrom, shellQuote } from './model.js';
 
 const shop = analyzeRepository(loadFixture('shop-app'));
 
@@ -38,6 +38,43 @@ describe('the sidebar list', () => {
     expect(part.flows[0]?.health).toBe('broken');
     expect(healthSummary(flowTree(shop.features, report))).toMatch(/1 broken · 1 work$/);
     expect(healthSummary(flowTree(shop.features))).toMatch(/flows? · not tested yet$/);
+  });
+});
+
+describe('failures in the code', () => {
+  const order = shop.features.find((feature) => feature.title === 'Place order')!;
+  const serverStep = order.steps.find((step) => step.stage === 'server')!;
+  const failed = {
+    id: `flow:${order.id}:reach`,
+    title: 'Place order — It can be reached',
+    status: 'failed' as const,
+    featureId: order.id,
+    page: '/checkout',
+    detail: 'The server answered 500.',
+    steps: [
+      { kind: 'open' as const, label: 'Open /checkout', status: 'passed' as const },
+      { kind: 'server' as const, label: 'Server answers', status: 'failed' as const, featureStepId: serverStep.id },
+    ],
+  };
+
+  it('points at the step that failed, or where the flow starts', () => {
+    expect(failurePlace(failed, order)).toEqual({ path: serverStep.code.path, line: serverStep.code.highlightLine, endLine: serverStep.code.highlightEndLine ?? serverStep.code.highlightLine });
+    expect(failurePlace({ ...failed, steps: [] }, order).path).toBe(order.entry.path);
+  });
+
+  it('lists one problem per flow, its worst, from flows and journeys', () => {
+    const report = {
+      suites: [
+        { runner: 'flows', checks: [{ ...failed, id: 'a', status: 'warning', detail: 'Slow.' }] },
+        { runner: 'journeys', checks: [{ ...failed, id: 'b', journeyId: 'j-1', title: 'Place order' }] },
+        { runner: 'walk', checks: [{ ...failed, id: 'c' }] },
+      ],
+    } as unknown as QaReport;
+    const problems = problemsFrom(shop.features, report);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatchObject({ severity: 'error', path: serverStep.code.path, featureId: order.id });
+    expect(problems[0]!.message).toBe('Broken: journey “Place order” on /checkout. The server answered 500.');
+    expect(problemsFrom(shop.features, undefined)).toEqual([]);
   });
 });
 

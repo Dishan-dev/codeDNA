@@ -29,7 +29,7 @@ export interface LocalSnapshot {
 }
 
 /** Folders that never hold the learner's own source. Dot-folders are skipped too. */
-const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'vendor', '.git', '.next', '.turbo', '.vercel', '.output', '.expo']);
+const SKIPPED_DIRS = new Set(['node_modules', 'dist', 'build', 'out', 'coverage', 'vendor', '.git', '.next', '.turbo', '.vercel', '.output', '.expo', 'fixtures', '__fixtures__', '__mocks__', '__tests__', 'e2e', 'cypress', 'examples']);
 const MANIFEST = /(?:^|\/)package\.json$/;
 const DOCUMENT = /^(?:[^/]+\/)?readme(?:\.[\w-]+)?\.md$/i;
 const MAX_TEXTS = 50;

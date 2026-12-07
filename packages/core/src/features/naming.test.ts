@@ -75,6 +75,12 @@ describe('app parts, page names and main flows', () => {
     expect(pageTitleOf('/admin/bank-officer-management/add')).toBe('Add bank officer');
     expect(pageTitleOf('/dashboard/invoices/[id]/edit')).toBe('Edit invoice');
     expect(pageTitleOf('/orders/[id]')).toBe('Order details');
+    // A one-letter prefix names nothing; a lone parameter says what the page shows; acronyms stay acronyms.
+    expect(pageTitleOf('/r/[repo]')).toBe('Repo details');
+    expect(pageTitleOf('/r/[repo]/qa')).toBe('QA');
+    expect(pageTitleOf('/[id]')).toBeUndefined();
+    expect(sectionOf('/r/[repo]/learn')).toBe('learn');
+    expect(sectionOf('/r/[repo]')).toBeUndefined();
     expect(routeOfFile('app/bank-officer/add-customer/components/step-two.tsx')).toBe('/bank-officer/add-customer');
   });
 
@@ -102,6 +108,31 @@ export default function Page() {
     expect(row('Type in “Branch name”')).toEqual(['Admin', 'Branch management', 'Add branch', 'detail']);
     // "-&gt;" is read as "->", then dropped as decoration.
     expect(row('Show all')).toEqual(['Admin', 'Audit logs', 'Audit logs', 'detail']);
+  });
+
+  it('counts controls as details, not flows: wordless buttons, badges and made-up event names', () => {
+    const features = analyzeRepository(
+      snap({
+        'app/r/[repo]/flow/page.tsx': `'use client';
+import { useState } from 'react';
+export default function Page() {
+  const [zoom, setZoom] = useState(1);
+  const [step, setStep] = useState(0);
+  function more() { setZoom(zoom + 1); setStep(step + 1); setZoom(zoom * 2); }
+  return <div onKeyDown={() => more()}>
+    <button onClick={() => { more(); more(); }}>+</button>
+    <button onClick={() => { more(); more(); }}>edited</button>
+    <button onClick={() => { more(); more(); }}>Next</button>
+    <button onClick={() => { more(); more(); }}>Replay the run</button>
+  </div>;
+}`,
+      }),
+    ).features;
+    const importance = Object.fromEntries(features.map((feature) => [feature.title, feature.importance]));
+    expect(importance['+']).toBe('detail');
+    expect(importance['edited']).toBe('detail');
+    expect(importance['Next']).toBe('detail');
+    expect(features.find((feature) => feature.title === 'Replay the run')?.section).toBe('Flow');
   });
 
   it('follows a request through the app’s own axios client, even behind a default export', () => {

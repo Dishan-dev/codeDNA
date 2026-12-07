@@ -82,6 +82,13 @@ const ignored = new Set([
   'vendor',
   '.output',
   'out',
+  'fixtures',
+  '__fixtures__',
+  '__mocks__',
+  '__tests__',
+  'e2e',
+  'cypress',
+  'examples',
 ]);
 
 /** Accept only an unambiguous canonical HTTPS GitHub repository URL. */
