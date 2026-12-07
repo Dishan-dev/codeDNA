@@ -4,7 +4,7 @@ import { useMemo, useState, type CSSProperties } from 'react';
 import { Icon } from '@codedna/learn-ui';
 import type { Feature } from '@codedna/shared';
 import { flowTrip } from '@/lib/flow-model';
-import { buildNetwork, lineColors } from '@/lib/network';
+import { buildNetwork, lineColors, needsOverview } from '@/lib/network';
 import { isMain, pageText, partIcon, partsOf, uniqueFlows } from '@/lib/flows';
 import { flowViews } from '@/lib/qa-flows';
 import { useLiveQa } from '@/lib/qa-live';
@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { findingsByFeature } from './finding-card';
 import { HomeTest } from './home-test';
 import { LineRoute, MapKey, StationInfo } from './network-panel';
-import { LineBadge, TransitMap, type Lens } from './transit-map';
+import { LineBadge, TransitMap, type Lens, type MapScope } from './transit-map';
 import { Glossed } from './glossary';
 import { HEALTH, HealthLight, healthOf, type Health } from './health';
 import { FlowSwitcher, FullScreenButton, MapStage, setFlowsFull } from './map-stage';
@@ -169,6 +169,7 @@ export function Home() {
   const [station, setStation] = useState<string>();
   const [line, setLine] = useState<string>();
   const [full, setFull] = useState(false);
+  const [mapScope, setMapScope] = useState<MapScope>(() => ({ kind: needsOverview(network.lines) ? 'overview' : 'all' }));
   const lineOf = (id: string) => network.lines.find((item) => item.feature.id === id);
   /** The network's line for a flow (repeats of a flow share one line). */
   const networkId = (id: string) => network.lines.find((item) => colors.get(item.feature.id) === colors.get(id))?.feature.id ?? id;
@@ -184,6 +185,8 @@ export function Home() {
   const transitMap = (fill: boolean) => (
     <TransitMap
       network={network}
+      scope={mapScope}
+      onScope={setMapScope}
       label={`Transit map of ${short}`}
       lens={LINES}
       selected={station}
@@ -198,12 +201,6 @@ export function Home() {
       toolbar={
         <>
           {fill ? null : <FullScreenButton onClick={() => setFull(true)} />}
-          {line ? (
-            <button type="button" onClick={() => setLine(undefined)} className={cn('glass-pane inline-flex h-[42px] items-center gap-2 rounded-lg border border-line px-3 text-[13px] font-bold text-muted hover:text-ink', focus)}>
-              {lineOf(line) ? <LineBadge line={lineOf(line)!} size="sm" /> : null}
-              Show every line
-            </button>
-          ) : null}
         </>
       }
     />
@@ -277,7 +274,7 @@ export function Home() {
           <h2 id="network-heading" className="text-[22px] font-extrabold tracking-tight text-ink">
             The app as a map
           </h2>
-          <p className="mt-1 max-w-3xl text-[14px] text-muted">Every flow is a line from what a person does to where it ends. Pick a station to see the file and every flow that goes through it.</p>
+          <p className="mt-1 max-w-3xl text-[14px] text-muted">Explore one part or flow at a time, or switch to all lines. Pick a station to see its file and the flows that use it.</p>
           {full ? (
             <MapStage
               label={`Transit map of ${short}, full screen`}
