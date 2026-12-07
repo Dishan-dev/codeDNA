@@ -23,7 +23,7 @@ CI=true pnpm --filter @codedna/web e2e
 ## 3. Package
 
 ```sh
-pnpm --filter codedna pack:release      # clean build, then apps/cli/.release/codedna-<version>.tgz
+pnpm --filter codedna pack:release      # clean build, then apps/cli/.release/codedna-cli-<version>.tgz
 ```
 
 - [ ] It ends with `Packed …: <size>, <n> files. Checked: …`. The script fails if the tarball holds env files, source maps, caches, tests, fixtures, source `.ts` files, a value from `apps/web/.env.local`, or a path from this machine.
@@ -34,7 +34,7 @@ pnpm --filter codedna pack:release      # clean build, then apps/cli/.release/co
 
 ```sh
 mkdir /tmp/codedna-check && cd /tmp/codedna-check && npm init -y
-npm install <repo>/apps/cli/.release/codedna-1.0.0.tgz
+npm install <repo>/apps/cli/.release/codedna-cli-1.0.0.tgz
 npx codedna --version                         # 1.0.0
 npx codedna analyze <sample-next-app>
 npx codedna <sample-next-app> --no-open --no-test --port 4795
@@ -58,7 +58,7 @@ npx codedna ci <copy-of-sample>
 ## 6. Publish (owner, only after all of the above)
 
 ```sh
-cd apps/cli/.release && npm publish codedna-1.0.0.tgz --access public
+cd apps/cli/.release && npm publish codedna-cli-1.0.0.tgz --access public
 git tag v1.0.0 && git push origin v1.0.0
 ```
 
@@ -67,6 +67,6 @@ git tag v1.0.0 && git push origin v1.0.0
 
 ## 7. After publishing
 
-- [ ] In an empty folder on a machine that never had the tarball: `npx codedna@1.0.0 --version` and `npx codedna@1.0.0 analyze <sample>`. Only after this works can the docs and announcement say `npx codedna` works.
+- [ ] In an empty folder on a machine that never had the tarball: `npx codedna-cli@1.0.0 --version` and `npx codedna-cli@1.0.0 analyze <sample>`. Only after this works can the docs and announcement say `npx codedna-cli` works.
 - [ ] Check the npm page shows the README, licence, repository and Node requirement.
 - [ ] Optionally switch the `codedna ci` workflow to install from npm instead of building from the repo.

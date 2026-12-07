@@ -26,7 +26,7 @@ type NextFactory = (options: { dev: boolean; dir: string; quiet?: boolean }) => 
 /** Serve the already-built web app with Next.js in production mode. Only CodeDNA's own app runs. */
 export async function loadWebUi(webDir: string = defaultWebDir()): Promise<UiHandler> {
   if (!existsSync(join(webDir, '.next', 'BUILD_ID')))
-    throw new CliError(installed() ? 'This CodeDNA install is missing its learning app. Reinstall it (npm install -g codedna, or run npx codedna@latest), then try again.' : 'The CodeDNA learning app isn’t built yet. Run “pnpm build” in the CodeDNA folder, then try again.');
+    throw new CliError(installed() ? 'This CodeDNA install is missing its learning app. Reinstall it (npm install -g codedna-cli, or run npx codedna-cli@latest), then try again.' : 'The CodeDNA learning app isn’t built yet. Run “pnpm build” in the CodeDNA folder, then try again.');
   process.env.NODE_ENV ??= 'production';
   // On the learner's own machine, importing a public GitHub repo is fine to allow.
   process.env.CODEDNA_GITHUB_IMPORT ??= 'on';

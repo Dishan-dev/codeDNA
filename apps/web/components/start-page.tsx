@@ -494,7 +494,7 @@ export function StartPage() {
                   </span>
                   <h3 className="mt-5 text-xl font-semibold text-ink">Learn my app</h3>
                   <p className="mt-2 text-[15px] leading-relaxed text-muted">Run this in your project folder. Your code is read on your computer and never leaves it.</p>
-                  <CopyCommand command="npx codedna" />
+                  <CopyCommand command="npx codedna-cli" />
                   <p className="mt-3 text-[13px] leading-relaxed text-muted">
                     Not on npm yet — from the CodeDNA folder run <code className="font-mono text-ink">pnpm codedna path/to/your-app</code>.
                   </p>
