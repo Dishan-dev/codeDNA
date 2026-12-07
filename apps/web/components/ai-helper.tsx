@@ -51,7 +51,7 @@ function HowToTurnOn({ ai }: { ai: AiState }) {
       )}
       <p>To use it, run CodeDNA in your project with your own key:</p>
       <pre className="overflow-x-auto rounded-lg border border-line bg-code p-3 font-mono text-[12.5px]" tabIndex={0}>
-        {'export ANTHROPIC_API_KEY=sk-ant-…\nnpx codedna'}
+        {'export ANTHROPIC_API_KEY=sk-ant-…\nnpx codedna-cli'}
       </pre>
       <p className="text-[13px] text-muted">Every request shows exactly what will be sent and asks first. Everything else in CodeDNA works without AI.</p>
     </div>
@@ -255,7 +255,7 @@ export function AiSettings() {
       : ai.where === 'checking'
         ? 'Checking…'
         : ai.where === 'hosted'
-          ? 'Runs only through “npx codedna” on your computer, with your own Anthropic key. This hosted page never sends code.'
+          ? 'Runs only through “npx codedna-cli” on your computer, with your own Anthropic key. This hosted page never sends code.'
           : (ai.reason ?? 'Needs ANTHROPIC_API_KEY when you run “codedna”.');
   return (
     <div className="rounded-xl border border-line glass p-5 shadow-card">

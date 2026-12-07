@@ -25,9 +25,9 @@ pnpm --filter @codedna/web start
 With Node.js 20.19+, 22.13+ or 24+, run CodeDNA in your project folder:
 
 ```sh
-npx codedna                  # read the app and open it at http://localhost:3737
-npx codedna test             # your own tests, then every page, flow and user journey
-npm install -g codedna       # or install the `codedna` command
+npx codedna-cli              # read the app and open it at http://localhost:3737
+npx codedna-cli test         # your own tests, then every page, flow and user journey
+npm install -g codedna-cli   # or install the `codedna` command
 ```
 
 Browser tests need Google Chrome or Microsoft Edge, or Playwright's Chromium (`npx playwright install chromium`). The npm package's own guide is [apps/cli/README.md](apps/cli/README.md).

@@ -13,8 +13,8 @@ CodeDNA reads a TypeScript/JavaScript app (Next.js App Router works best), trace
 ## Install
 
 ```sh
-npx codedna            # run without installing, in your project folder
-npm install -g codedna # or install the command
+npx codedna-cli        # run without installing, in your project folder
+npm install -g codedna-cli # or install the command
 ```
 
 ## Use

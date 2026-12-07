@@ -179,7 +179,7 @@ test('the AI helper is off by default and, on the hosted site, explains how to u
   await expect(page.getByRole('button', { name: 'Explain this more simply' })).toHaveCount(0);
   await page.goto('/r/snackshop/more');
   await page.getByRole('switch', { name: /AI helper/ }).click();
-  await expect(page.getByText('npx codedna').first()).toBeVisible();
+  await expect(page.getByText('npx codedna-cli').first()).toBeVisible();
   await page.goto(`/r/snackshop/story/${bundle().slugs[order.id]}`);
   await page.getByRole('button', { name: 'Explain this more simply' }).click();
   await expect(page.getByRole('dialog', { name: 'Turn on the AI helper' })).toContainText('never sent anywhere from here');
