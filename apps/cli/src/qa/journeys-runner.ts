@@ -458,6 +458,14 @@ export const journeysRunner: QaRunner = {
           context.onCheck?.(check);
           continue;
         }
+        // An address like /r/[repo] can't be opened as it is: say so instead of failing on a not-found page.
+        const unopenable = journey.steps.find((step) => step.kind === 'open' && /[[(]/.test(step.page));
+        if (unopenable?.kind === 'open') {
+          const check: QaCheck = { ...base, ...extra, status: 'skipped', detail: `Its page (${unopenable.page}) needs a value, like an id, that a test can’t pick by itself yet. Edit the journey to open a real address, like ${unopenable.page.replace(/\[+(?:\.\.\.)?([^\]]+)\]+/g, '<$1>')}.` };
+          checks.push(check);
+          context.onCheck?.(check);
+          continue;
+        }
         context.log(`  ${journey.title}…`);
         context.onJourney?.(journey.id, []);
         const started = Date.now();

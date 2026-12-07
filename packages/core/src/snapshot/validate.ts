@@ -39,7 +39,11 @@ export interface ValidatedSnapshot {
   partial: boolean;
 }
 
-const IGNORED_DIR = /(?:^|\/)(?:node_modules|\.git|\.next|\.turbo|\.vercel|\.output|\.expo|dist|build|out|coverage|vendor)(?:\/|$)/i;
+/**
+ * Folders that never hold the app itself: installed and built code, and test material. Sample apps
+ * under fixtures/ or examples/ would otherwise show up as pages of the real app, and fail its tests.
+ */
+const IGNORED_DIR = /(?:^|\/)(?:node_modules|\.git|\.next|\.turbo|\.vercel|\.output|\.expo|dist|build|out|coverage|vendor|fixtures|__fixtures__|__mocks__|__tests__|e2e|cypress|examples)(?:\/|$)/i;
 const BUNDLED = /\.(?:min|bundle)\.(?:js|jsx|ts|tsx|mjs|cjs)$/i;
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
