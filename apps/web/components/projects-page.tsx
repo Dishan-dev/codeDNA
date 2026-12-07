@@ -4,6 +4,7 @@ import { Icon, type IconName } from '@codedna/learn-ui';
 import { projectStore, useProjects, type ProjectRecord } from '@/lib/projects';
 import { cn } from '@/lib/utils';
 import { Brand, ButtonLink, focus } from './ui';
+import { SiteFooter } from './site-footer';
 
 const SOURCE: Record<ProjectRecord['source'], { label: string; icon: IconName }> = {
   github: { label: 'GitHub', icon: 'github' },
@@ -117,6 +118,7 @@ export function ProjectsPage() {
           </div>
         )}
       </main>
+      <SiteFooter />
     </>
   );
 }
