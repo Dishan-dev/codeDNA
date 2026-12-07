@@ -1,4 +1,4 @@
-import { conditionText, defaultChoices, exampleFields, visibleSteps, type StepCoverage } from '@codedna/learn-ui';
+import { conditionText, defaultChoices, exampleFields, visibleSteps, type Choices, type StepCoverage } from '@codedna/learn-ui';
 import type { Branch, DataItem, Feature, Gate, GateKind, QaReport, Step } from '@codedna/shared';
 import { storyCoverage } from './coverage';
 
@@ -64,10 +64,25 @@ export interface TripLink {
   label: string;
 }
 
+/**
+ * The data names on an arrow, only where there is evidence: read from the code (`fields`), or
+ * recorded by the last test (`tested`). Arrows without evidence have no entry.
+ */
+export interface LinkData {
+  /** Field names the code shows travelling here, e.g. ["productId", "quantity"]. */
+  fields: string[];
+  /** True when the code passes more than CodeDNA could name. */
+  more: boolean;
+  /** Field names the last test really sent on this arrow. */
+  tested?: string[];
+}
+
 export interface FlowTrip {
   items: TripItem[];
   /** Labels on the way between stops, keyed by the index of the item they follow. */
   links: Map<number, string>;
+  /** The data on each arrow, keyed like `links`; only arrows with evidence are here. */
+  data: Map<number, LinkData>;
   gates: TripGate[];
   /** True when a gate (sign-in, role or owner) stands in front of the flow. */
   needsSignIn: boolean;
@@ -172,7 +187,8 @@ export function tripGate(gate: Gate, index: number): TripGate {
     ...(where ? { where } : {}),
     ...(gate.condition ? { condition: gate.condition } : {}),
     step: {
-      id: gate.stepId ?? `gate-${index}`,
+      // The database's rules sit on the step that saves, which is also on the trip: keep their ids apart.
+      id: unknown ? `${gate.stepId ?? `gate-${index}`}#rules` : (gate.stepId ?? `gate-${index}`),
       title: label,
       plain: unknown ? 'The database may also check who can do this; CodeDNA can’t see that from the code.' : `${where ? `Checked ${where}. ` : ''}${exit.replace('No → ', 'If not, it goes to ')}.`,
       code: gate.code,
@@ -227,7 +243,7 @@ function sendLabel(feature: Feature, request: Step | undefined): string {
  * Build the trip for a flow: the usual path through its steps, grouped into stops by file and
  * layer, with sign-in gates in place and the last test's colours on each stop.
  */
-export function flowTrip(feature: Feature, report?: Pick<QaReport, 'suites'>): FlowTrip {
+export function flowTrip(feature: Feature, report?: Pick<QaReport, 'suites'>, choices: Choices = {}): FlowTrip {
   // 2.1 bundles carry every gate from the engine; older ones fall back to sign-in checks in the flow.
   const engine = feature.gates?.map(tripGate);
   const gates = engine ?? signInGates(feature);
@@ -239,16 +255,23 @@ export function flowTrip(feature: Feature, report?: Pick<QaReport, 'suites'>): F
   const before = new Map<string, TripGate>(scoped(['database']).flatMap((item) => (item.gate.stepId ? [[item.gate.stepId, item.trip] as const] : [])));
   if (!engine) for (const gate of gates) gateAt.set(gate.step.id, gate);
   const { coverage, failures, flowFailure, sent } = testedSteps(feature, report);
-  const steps = visibleSteps(feature, defaultChoices(feature));
+  const steps = visibleSteps(feature, { ...defaultChoices(feature), ...choices });
   const startLayer: Layer = feature.entryKind === 'route-handler' || feature.entryKind === 'server-action' ? 'server' : 'screen';
 
   const items: TripItem[] = [...outer];
   const links = new Map<number, string>();
+  const data = new Map<number, LinkData>();
   outer.forEach((_, index) => links.set(index, 'yes, carries on'));
   let current: TripStop | undefined;
   let layer: Layer = startLayer;
   let lastRequest: Step | undefined;
 
+  const defaults = defaultChoices(feature);
+  /** True when the map shows a gate's other way (its exit), not the way most of the code takes. */
+  const exitTaken = (gate: TripGate) => {
+    const branch = feature.branches.find((item) => item.stepId === gate.step.id);
+    return branch !== undefined && (choices[branch.id] ?? defaults[branch.id]) !== defaults[branch.id];
+  };
   const close = () => {
     current = undefined;
   };
@@ -277,7 +300,9 @@ export function flowTrip(feature: Feature, report?: Pick<QaReport, 'suites'>): F
               ? step.data?.in.length
                 ? `saves: ${listed(step.data.in)}`
                 : 'saves data'
-              : 'yes, carries on'
+              : exitTaken(items[before] as TripGate)
+                ? 'no, takes the exit'
+                : 'yes, carries on'
             : previous.layer === 'screen' && next === 'server'
             ? sendLabel(feature, lastRequest)
             : previous.layer === 'server' && next === 'screen'
@@ -296,6 +321,11 @@ export function flowTrip(feature: Feature, report?: Pick<QaReport, 'suites'>): F
         // Beside what the code says, what the last test really sent on this arrow.
         const recorded = previous.layer === 'screen' && next === 'server' ? (lastRequest && sent.get(lastRequest.id)) ?? [...sent.values()][0] : undefined;
         links.set(before, recorded ? `${label} · the test sent: ${recorded.slice(0, 6).join(', ')}` : label);
+        // The same names as data, for drawing them on the arrow. Only what the code or the test shows.
+        const carried = label.startsWith('sends: ') ? lastRequest?.data?.out : label.startsWith('saves: ') ? step.data?.in : undefined;
+        const fields = (carried ?? []).filter((item) => item.name !== '…').map((item) => item.name);
+        if (fields.length || recorded?.length)
+          data.set(before, { fields, more: (carried ?? []).some((item) => item.name === '…'), ...(recorded?.length ? { tested: recorded } : {}) });
       }
       const again = next !== 'database' && items.some((item) => item.type === 'stop' && item.path === step.code.path && item.layer === next);
       const purpose = next === 'database' ? step.title : again ? `Back in ${step.code.path.split('/').pop()}` : filePurpose(step.code.path, next);
@@ -313,5 +343,5 @@ export function flowTrip(feature: Feature, report?: Pick<QaReport, 'suites'>): F
   }
   const guarding = gates.filter((gate) => !gate.unknown);
   const roles = [...new Set((feature.gates ?? []).flatMap((gate) => (gate.kind === 'role' && gate.role ? [gate.role] : [])))];
-  return { items, links, gates, needsSignIn: guarding.length > 0, roles, ...(flowFailure ? { failure: flowFailure } : {}) };
+  return { items, links, data, gates, needsSignIn: guarding.length > 0, roles, ...(flowFailure ? { failure: flowFailure } : {}) };
 }

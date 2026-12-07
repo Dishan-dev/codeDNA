@@ -7,8 +7,16 @@ import type { UiHandler } from './server.js';
 
 export class CliError extends Error {}
 
-/** The learning UI next to this CLI in the CodeDNA workspace (apps/web). */
-export const defaultWebDir = () => fileURLToPath(new URL('../../web', import.meta.url));
+/**
+ * Where the learning UI is: inside the installed package (`web/` beside `dist/`), or, when run from
+ * the CodeDNA workspace, the web app next to this CLI (apps/web).
+ */
+export const defaultWebDir = () => {
+  const packaged = fileURLToPath(new URL('../web', import.meta.url));
+  return existsSync(join(packaged, 'package.json')) ? packaged : fileURLToPath(new URL('../../web', import.meta.url));
+};
+/** True when running from an installed package rather than the CodeDNA workspace. */
+const installed = () => existsSync(fileURLToPath(new URL('../web/package.json', import.meta.url)));
 
 type NextFactory = (options: { dev: boolean; dir: string; quiet?: boolean }) => {
   prepare: () => Promise<void>;
@@ -17,7 +25,8 @@ type NextFactory = (options: { dev: boolean; dir: string; quiet?: boolean }) => 
 
 /** Serve the already-built web app with Next.js in production mode. Only CodeDNA's own app runs. */
 export async function loadWebUi(webDir: string = defaultWebDir()): Promise<UiHandler> {
-  if (!existsSync(join(webDir, '.next', 'BUILD_ID'))) throw new CliError('The CodeDNA learning app isn’t built yet. Run “pnpm build” in the CodeDNA folder, then try again.');
+  if (!existsSync(join(webDir, '.next', 'BUILD_ID')))
+    throw new CliError(installed() ? 'This CodeDNA install is missing its learning app. Reinstall it (npm install -g codedna, or run npx codedna@latest), then try again.' : 'The CodeDNA learning app isn’t built yet. Run “pnpm build” in the CodeDNA folder, then try again.');
   process.env.NODE_ENV ??= 'production';
   // On the learner's own machine, importing a public GitHub repo is fine to allow.
   process.env.CODEDNA_GITHUB_IMPORT ??= 'on';

@@ -5,7 +5,7 @@ import { access, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import { worstStatus, type QaCheck, type QaStatus, type QaStepResult, type QaSuite } from '@codedna/shared';
-import { launchBrowser, mark, openSession, pause, watchPage } from './browser.js';
+import { explainNavigationError, launchBrowser, mark, openSession, pause, watchPage } from './browser.js';
 import { pathOf } from './flows-runner.js';
 import type { QaContext, QaRunner } from './types.js';
 import { walkTargets } from './walk-runner.js';
@@ -114,7 +114,7 @@ async function explorePage(page: Page, context: QaContext, decider: ExploreDecid
   let before = mark(seen);
   const response = await page.goto(new URL(path, context.appUrl).toString(), { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch((error: Error) => error);
   if (response instanceof Error) {
-    steps.push({ kind: 'open', label: `Open ${path}`, status: 'failed', detail: `It didn’t open: ${response.message.split('\n')[0]}` });
+    steps.push({ kind: 'open', label: `Open ${path}`, status: 'failed', detail: explainNavigationError(response.message, new URL(path, context.appUrl).toString()) });
     return { steps, detail: 'The page didn’t open.' };
   }
   await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);

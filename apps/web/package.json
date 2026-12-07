@@ -10,6 +10,7 @@
     "build": "next build",
     "lint": "eslint app components lib scripts e2e",
     "typecheck": "tsc --noEmit",
+    "pretest": "node scripts/build-starters.mjs",
     "test": "vitest run --passWithNoTests --exclude \"e2e/**\" --exclude \"node_modules/**\"",
     "e2e": "playwright test"
   },

@@ -14,7 +14,15 @@ export interface PlaywrightExportInput {
   appUrl?: string;
 }
 
-const quote = (text: string) => `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+/** A single-quoted JS string literal for any text: line breaks of every kind are escaped, so it can't end early. */
+const quote = (text: string) =>
+  `'${text
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')}'`;
 const comment = (text: string) => text.replace(/\s+/g, ' ').replace(/\*\//g, '* /').trim();
 /** "/orders/*" → a RegExp source that matches "/orders/42". */
 const urlPattern = (path: string) => path.replace(/[.+?^${}()|[\]\\/]/g, '\\$&').replace(/\*/g, '[^/]+');

@@ -12,7 +12,7 @@ import { ButtonLink, Card, PageMessage } from './ui';
 
 const StoryPlayer = dynamic(() => import('@codedna/learn-ui').then((module) => module.StoryPlayer), {
   ssr: false,
-  loading: () => <div className="h-[520px] animate-pulse rounded-2xl border border-line bg-surface" aria-label="Loading the story" />,
+  loading: () => <div className="h-[520px] animate-pulse rounded-xl border border-line bg-surface" aria-label="Loading the story" />,
 });
 
 const STAGES: Record<LessonStage, { label: string; note: string; icon: IconName }> = {
@@ -31,7 +31,7 @@ const stagesOf = (lesson: Lesson) => LESSON_STAGES.filter((stage) => stage !== '
 function Stepper({ stages, current, reached, onSelect }: { stages: LessonStage[]; current: LessonStage; reached: number; onSelect: (stage: LessonStage) => void }) {
   return (
     <nav aria-label="Lesson steps">
-      <ol className="grid gap-1.5 rounded-2xl border border-line bg-surface p-2 shadow-card" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
+      <ol className="grid gap-1.5 rounded-xl border border-line bg-surface p-2 shadow-card" style={{ gridTemplateColumns: `repeat(${stages.length}, minmax(0, 1fr))` }}>
         {stages.map((stage, index) => {
           const position = LESSON_STAGES.indexOf(stage);
           const done = position < reached;
@@ -309,7 +309,7 @@ export function LessonFlow({ lessonId }: { lessonId: string }) {
       <ButtonLink href={`${base}/learn`} variant="quiet" icon="back" className="-ml-2 text-sm">
         All lessons
       </ButtonLink>
-      <header className="mt-4 rounded-3xl border border-line bg-gradient-to-br from-accent-soft/70 via-surface to-surface px-5 py-6 shadow-card sm:px-8 sm:py-8">
+      <header className="mt-4 rounded-xl border border-line bg-gradient-to-br from-accent-soft/70 via-surface to-surface px-5 py-6 shadow-card sm:px-8 sm:py-8">
       <p className="text-xs font-semibold uppercase tracking-[0.14em] text-accent">Lesson</p>
       <h1 className="mt-2 text-[32px] font-semibold leading-tight tracking-tight text-ink sm:text-[44px]">{lesson.title}</h1>
       {feature.area || feature.codeName ? (

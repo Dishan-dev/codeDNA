@@ -15,3 +15,4 @@ coverage/
 apps/web/public/starters/
 test-results/
 playwright-report/
+apps/cli/.release/

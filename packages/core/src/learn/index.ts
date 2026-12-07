@@ -124,12 +124,18 @@ export function findHiddenLessons(analysis: RepoAnalysis): HiddenLesson[] {
     const onServer = feature.steps.some((step) => step.stage === 'server');
     if (!writeStep || !onServer) continue;
     const model = modelOf(write.label) ?? 'data';
-    if (!feature.steps.some((step) => step.concepts.includes('authentication')))
+    // A check in the middleware, a layout or the page around the flow protects it too.
+    const guarded = (feature.gates ?? []).some((gate) => gate.kind !== 'database');
+    // When part of the flow couldn't be followed, a check may be hiding there: say so, don't claim.
+    const unsure = feature.partial || feature.steps.some((step) => step.confidence === 'gap');
+    if (!guarded && !feature.steps.some((step) => step.concepts.includes('authentication')))
       hidden.push({
         id: `hidden:missing-auth-check:${feature.id}`,
         kind: 'missing-auth-check',
-        title: `${quoted(feature.title)} changes data without a sign-in check`,
-        plain: `This saves ${code(model)} without checking who is signed in, so anyone who can send the request could do it. There’s a security lesson here.`,
+        title: `${quoted(feature.title)} ${unsure ? 'may change' : 'changes'} data without a sign-in check`,
+        plain: unsure
+          ? `CodeDNA found no sign-in check before this saves ${code(model)}, but part of this flow can’t be followed, so a check may be there. Worth a look: there may be a security lesson here.`
+          : `CodeDNA followed this flow and found no sign-in check before it saves ${code(model)}, so anyone who can send the request may be able to do it. The database may have its own rules, which CodeDNA can’t see. There’s a security lesson here.`,
         code: writeStep.code,
         featureId: feature.id,
         conceptId: 'authentication',

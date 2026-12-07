@@ -172,3 +172,21 @@ describe('file roles', () => {
     ]);
   });
 });
+
+describe('sign-in gates need evidence', () => {
+  const DB = "import { PrismaClient } from '@prisma/client';\nexport const prisma = new PrismaClient();\n";
+  const action = (body: string) =>
+    analyzeRepository(snap({ 'tsconfig.json': TSCONFIG, 'lib/db.ts': DB, 'app/actions.ts': `'use server';\nimport { prisma } from '@/lib/db';\nimport { redirect } from 'next/navigation';\nexport async function go(id: string) {\n${body}\n  await prisma.note.update({ where: { id }, data: {} });\n}\n` })).features[0];
+
+  it('does not call a check that a database record exists a sign-in check', () => {
+    expect(gatesOf(action("  const user = await prisma.user.findUnique({ where: { id } });\n  if (!user) redirect('/');"))).toEqual([['database', 'database', null, null]]);
+  });
+
+  it('still counts a session read from the database, and a check on a sign-in call', () => {
+    expect(gatesOf(action("  const session = await prisma.session.findUnique({ where: { id } });\n  if (!session) redirect('/login');"))[0]).toEqual(['signed-in', 'flow', null, '/login']);
+    const authed = analyzeRepository(
+      snap({ 'tsconfig.json': TSCONFIG, 'lib/db.ts': DB, 'app/actions.ts': "'use server';\nimport { auth } from 'next-auth';\nimport { redirect } from 'next/navigation';\nimport { prisma } from '@/lib/db';\nexport async function go(id: string) {\n  const user = await auth();\n  if (!user) redirect('/login');\n  await prisma.note.update({ where: { id }, data: {} });\n}\n" }),
+    ).features[0];
+    expect(gatesOf(authed)[0]).toEqual(['signed-in', 'flow', null, '/login']);
+  });
+});

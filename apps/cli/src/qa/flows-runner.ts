@@ -5,7 +5,7 @@ import { access, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, Locator, Page } from 'playwright-core';
 import { boundaryRules, featureStepFor, isDestructiveFlow, qaPlanFor, ruleText, worstStatus, type Feature, type QaCasePlan, type QaCheck, type QaHttp, type QaPlan, type QaStatus, type QaStepKind, type QaStepResult, type QaSuite, type ValidationRule } from '@codedna/shared';
-import { findTrigger, launchBrowser, mark, openSession, pause, watchPage, type WatchMark } from './browser.js';
+import { closeOnAbort, explainNavigationError, findTrigger, launchBrowser, mark, openSession, pageStatusOf, pause, watchPage, type WatchMark } from './browser.js';
 import type { QaContext, QaRunner } from './types.js';
 import { readApiFields, specValue } from './inputs.js';
 
@@ -182,7 +182,7 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
     const url = new URL(plan.page!, context.appUrl).toString();
     const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch((error: Error) => error);
     if (response instanceof Error || (response && response.status() >= 400)) {
-      add('open', `Open ${plan.page}`, 'failed', response instanceof Error ? `It didn’t open: ${response.message.split('\n')[0]}` : `The page answered ${response.status()}.`);
+      add('open', `Open ${plan.page}`, 'failed', response instanceof Error ? explainNavigationError(response.message, url) : pageStatusOf(response.status()).detail);
       stopHere([['find', `Find ${triggerName}`], ...(testCase.kind === 'reach' ? [] : later)]);
       await shoot();
       return { steps, inputs, evidence, detail: 'The page didn’t open.' };
@@ -325,6 +325,7 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
     const shouldRefuse = testCase.kind === 'empty' || testCase.kind === 'wrong-format' || testCase.kind === 'boundary' || testCase.kind === 'signed-out';
     const toSignIn = /log-?in|sign-?in|auth/i.test(pathOf(page.url())) && !/log-?in|sign-?in|auth/i.test(urlBefore);
     const refusedStatus = matching.some((item) => item.status === 401 || item.status === 403);
+    const unanswered = matching.filter((item) => item.status === undefined);
     let detail = '';
 
     if (plan.expectations.sendsData || wanted) {
@@ -336,7 +337,8 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
       else add('request', 'Send to the server', feedback ? 'warning' : 'failed', feedback ? `Nothing was sent. ${feedback}` : `Nothing was sent${wanted?.path ? ` to ${wanted.path}` : ''}, and no message said why.`);
       if (serverErrors.length) add('server', 'Server answers', 'failed', `The server answered with an error: ${serverErrors[0]}`, recorded);
       else if (failed.length) add('server', 'Server answers', 'failed', `The request didn’t get an answer: ${failed[0]}`);
-      else if (matching.length) add('server', 'Server answers', 'passed', `Answered ${matching.map((item) => item.status ?? '…').join(', ')}.`);
+      else if (unanswered.length === matching.length && matching.length) add('server', 'Server answers', 'warning', `No answer came back within the wait for ${first!.method} ${pathOf(first!.url)}. The server may be slow or stuck.`, recorded);
+      else if (matching.length) add('server', 'Server answers', testCase.kind === 'happy-path' && !accepted ? 'warning' : 'passed', `Answered ${matching.map((item) => item.status ?? '…').join(', ')}.`, recorded);
       else add('server', 'Server answers', 'skipped', 'Nothing was sent.');
     }
 
@@ -366,6 +368,7 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
       if (moved && allowed.length && !allowed.some((target) => matches(landedAfter, target))) [result, detail] = ['warning', `It went to ${landedAfter}; the code sends people to ${allowed.join(' or ')}.`];
       else if (moved) detail = `It went on to ${landedAfter}.`;
       else if (feedback) [result, detail] = ['warning', `It stayed on the page. ${feedback} Our test values may not fit this form.`];
+      else if (matching.length && !accepted) [result, detail] = ['warning', refusalOf(matching, unanswered.length)];
       else detail = matching.length ? 'Sent and answered without errors.' : 'Ran without errors.';
     } else detail = 'Handled without errors.';
     add('result', 'What happens next', result, detail);
@@ -374,6 +377,16 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
   } finally {
     await session.close().catch(() => undefined);
   }
+}
+
+/** Why a send with good test data wasn't accepted, in words a person can act on. */
+export function refusalOf(answers: readonly { status?: number }[], unanswered: number): string {
+  if (unanswered === answers.length) return 'It was sent, but no answer came back, so CodeDNA can’t say it worked.';
+  const status = answers.find((item) => item.status !== undefined && item.status >= 400)?.status;
+  if (status === 401) return 'The server refused (401): it needs you to be signed in. Give a test account so the run can sign in first.';
+  if (status === 403) return 'The server refused (403): this account isn’t allowed to do this. Use a test account with the right access.';
+  if (status === 404) return 'The server answered 404: the address it sent to wasn’t found.';
+  return `The server refused the test data (${String(status)}). Our test values may not fit what it expects, so this isn’t a pass.`;
 }
 
 const MAX_FEATURES = 60;
@@ -413,6 +426,7 @@ export const flowsRunner: QaRunner = {
     const folder = join(context.root, '.codedna', 'qa', context.runId);
     await mkdir(folder, { recursive: true });
     const browser = await launchBrowser();
+    const release = closeOnAbort(browser, context.signal);
     const checks: QaCheck[] = [];
     const deadline = Date.now() + context.timeoutMs;
     let serial = 0;
@@ -444,7 +458,16 @@ export const flowsRunner: QaRunner = {
           context.onCase?.(feature.id, testCase.kind);
           const file = `${slug(feature.title)}-${feature.id.slice(-6).replace(/[^a-z0-9]/gi, '')}-${testCase.kind}.jpg`;
           const started = Date.now();
-          const outcome = await runCase(browser, context, feature, plan, testCase, join(folder, file), ++serial);
+          const outcome = await runCase(browser, context, feature, plan, testCase, join(folder, file), ++serial).catch((error: Error) => error);
+          // Stopping closes the browser mid-case: what it saw by then is not a result.
+          if (context.signal?.aborted) {
+            record({ ...base, status: 'skipped', detail: 'Skipped: the run was stopped while this case was running.', durationMs: Date.now() - started });
+            continue;
+          }
+          if (outcome instanceof Error) {
+            record({ ...base, status: 'failed', detail: `CodeDNA couldn’t run this case: ${outcome.message.split('\n')[0]}`, durationMs: Date.now() - started });
+            continue;
+          }
           record({
             ...base,
             status: outcome.skipped ? 'skipped' : worstStatus(outcome.steps.map((step) => step.status).filter((status) => status !== 'skipped')),
@@ -460,6 +483,7 @@ export const flowsRunner: QaRunner = {
         }
       }
     } finally {
+      release();
       await browser.close().catch(() => undefined);
     }
     return { runner: 'flows', title: 'Flows', status: worstStatus(checks.map((check) => check.status)), note: context.appUrl ?? '', checks, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime() };

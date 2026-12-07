@@ -1,9 +1,10 @@
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { buildLearningPlan, buildRepoBundle, githubRepoId, repoKey } from '@codedna/core';
 import { AnalysisWorkerError, readLocalSnapshot, runAnalysis } from '@codedna/node';
-import { QA_WORKFLOW_PATH, qaTargetOf, qaWorkflowYaml, type RepoAnalysis, type RepoBundle } from '@codedna/shared';
+import { QA_WORKFLOW_PATH, qaTargetOf, qaTotals, qaVerdict, qaWorkflowYaml, type RepoAnalysis, type RepoBundle } from '@codedna/shared';
 import { createAiHelper, createExploreDecider } from './ai.js';
 import { RUNNERS, checkOwnership, formatMarkdown, formatReport, newRunId, pruneRuns, reportPath, runQa, saveReport } from './qa/index.js';
 import { readAccount } from './qa/journeys-runner.js';
@@ -12,7 +13,8 @@ import { startLocalServer, type LocalServer, type UiHandler } from './server.js'
 import { formatSummary } from './summary.js';
 import { CliError, loadWebUi, openBrowser } from './web-ui.js';
 
-export const VERSION = '0.0.0';
+/** The version in this package's package.json (one level up from dist/), so --version and reports match what was installed. */
+export const VERSION = (createRequire(import.meta.url)('../package.json') as { version: string }).version;
 export interface Io {
   out: (text: string) => void;
   err: (text: string) => void;
@@ -325,6 +327,11 @@ async function qa(root: string, bundle: RepoBundle, options: Options, io: Io): P
   // On GitHub Actions, the summary shows on the run's page.
   if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, markdown, 'utf8').catch(() => undefined);
   io.out('Run “codedna” in this folder to see what broke inside each flow, or load the file on the Testing page.');
+  // A run where every check was skipped proved nothing, so it must not pass a CI job.
+  if (qaVerdict(qaTotals(outcome.report)) === 'nothing-ran') {
+    io.err('Nothing was actually checked: every check was skipped (see the reasons above), so this counts as a failed run.');
+    return 1;
+  }
   return outcome.report.suites.some((suite) => suite.status === 'failed') ? 1 : 0;
 }
 

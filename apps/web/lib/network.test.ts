@@ -1,0 +1,85 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { RepoBundle } from '@codedna/shared';
+import { buildNetwork, lineColors, lineOffset, reach, stationsAt, trackPath } from './network';
+
+const bundle = JSON.parse(readFileSync(join(__dirname, '..', 'public', 'starters', 'snackshop.json'), 'utf8')) as RepoBundle;
+const net = buildNetwork(bundle);
+const line = (title: string) => net.lines.find((item) => item.feature.title === title)!;
+const station = (id: string) => net.stations.find((item) => item.id === id)!;
+
+describe('the app as a transit map', () => {
+  it('makes one line per flow and one station per file or kind of data, shared files as interchanges', () => {
+    expect(net.lines.map((item) => item.feature.title).sort()).toEqual(['Apply coupon', 'Export orders', 'Place order', 'Save to favorites']);
+    expect(line('Place order').visits).toEqual(['screen:components/order-form.tsx', 'server:app/actions/orders.ts', 'server:lib/auth.ts', 'database:session', 'server:app/actions/orders.ts', 'database:order', 'server:app/actions/orders.ts', 'server:lib/notify.ts', 'server:app/actions/orders.ts']);
+    const form = station('screen:components/order-form.tsx');
+    expect(form.lines.map((id) => bundle.features.find((feature) => feature.id === id)!.title)).toEqual(expect.arrayContaining(['Place order', 'Apply coupon']));
+    expect(form.lines).toHaveLength(2);
+    expect(station('database:order')).toMatchObject({ layer: 'database', label: 'Order data', path: 'app/actions/orders.ts' });
+    // Every station is in its zone.
+    for (const item of net.stations) {
+      const zone = net.zones.find((entry) => entry.layer === item.layer)!;
+      expect(item.y).toBeGreaterThan(zone.top);
+      expect(item.y).toBeLessThan(zone.top + zone.height);
+    }
+  });
+
+  it('joins only stations that follow each other in a traced flow', () => {
+    const real = new Set(net.lines.flatMap((item) => item.visits.slice(1).map((to, at) => [item.visits[at]!, to].sort().join('|'))));
+    expect(net.tracks.map((track) => track.id).sort()).toEqual([...real].sort());
+    // Each track lists exactly the lines that really run along it.
+    for (const track of net.tracks)
+      for (const id of track.lines) {
+        const visits = net.lines.find((item) => item.feature.id === id)!.visits;
+        expect(visits.some((to, at) => at > 0 && [visits[at - 1], to].sort().join('|') === track.id)).toBe(true);
+      }
+    // No two stations share a place.
+    expect(new Set(net.stations.map((item) => `${item.x},${item.y}`)).size).toBe(net.stations.length);
+  });
+
+  it('puts each check on the stretch where it runs', () => {
+    const order = line('Place order');
+    const signIn = net.barriers.find((barrier) => barrier.featureId === order.feature.id && barrier.gate.label === 'Signed in?')!;
+    expect(signIn).toMatchObject({ from: 'database:session', to: 'server:app/actions/orders.ts' });
+    const rules = net.barriers.filter((barrier) => barrier.featureId === order.feature.id && barrier.gate.unknown);
+    expect(rules.map((barrier) => [barrier.from, barrier.to])).toEqual([['server:app/actions/orders.ts', 'database:order']]);
+  });
+
+  it('turns only in the gutters between columns, with 45° corners, and sends long jumps along a channel', () => {
+    const jump = net.tracks.find((track) => track.id === 'database:order|server:app/actions/orders.ts')!;
+    expect(jump.route).toBe('channel');
+    for (const track of net.tracks)
+      for (const id of track.lines) {
+        const d = trackPath(station(track.a), station(track.b), track, lineOffset(track, id));
+        const points = [...d.matchAll(/[ML] ([\d.-]+) ([\d.-]+)/g)].map((match) => ({ x: Number(match[1]), y: Number(match[2]) }));
+        for (let at = 1; at < points.length; at++) {
+          const [dx, dy] = [Math.abs(points[at]!.x - points[at - 1]!.x), Math.abs(points[at]!.y - points[at - 1]!.y)];
+          // Every piece is across, up and down, or at 45°.
+          expect(dx < 0.02 || dy < 0.02 || Math.abs(dx - dy) < 0.05).toBe(true);
+        }
+        // A track never runs through a station it doesn't stop at.
+        for (const other of net.stations) {
+          if (other.id === track.a || other.id === track.b) continue;
+          for (let at = 1; at < points.length; at++) {
+            const [p, q] = [points[at - 1]!, points[at]!];
+            const near = Math.abs(p.y - q.y) < 0.02 ? Math.abs(other.y - p.y) < 10 && other.x > Math.min(p.x, q.x) && other.x < Math.max(p.x, q.x) : Math.abs(p.x - q.x) < 0.02 ? Math.abs(other.x - p.x) < 10 && other.y > Math.min(p.y, q.y) && other.y < Math.max(p.y, q.y) : false;
+            expect(near, `${track.id} crosses ${other.id}`).toBe(false);
+          }
+        }
+      }
+    expect(lineOffset({ lines: ['a', 'b'] }, 'a')).toBeLessThan(0);
+    expect(lineOffset({ lines: ['a'] }, 'a')).toBe(0);
+  });
+
+  it('knows how far a visitor gets, and keeps colours steady across pages', () => {
+    const order = line('Place order');
+    const at = reach(order, { kind: 'visitor' })!;
+    expect(order.trip.items[at]).toMatchObject({ type: 'gate', label: 'Signed in?' });
+    expect(reach(order, { kind: 'signed-in' })).toBeUndefined();
+    expect(reach(line('Save to favorites'), { kind: 'visitor' })).toBeUndefined();
+    const colors = lineColors(bundle);
+    for (const item of net.lines) expect(colors.get(item.feature.id)).toEqual({ color: item.color, code: item.code });
+    expect(stationsAt(net, 'app/actions/favorites.ts:6').map((item) => item.id)).toEqual(['server:app/actions/favorites.ts']);
+  });
+});

@@ -113,7 +113,7 @@ export function FileCard({ path }: { path: string }) {
             const lines = [...new Set(feature.steps.filter((step) => step.code.path === path).map((step) => step.code.highlightLine))].sort((a, b) => a - b);
             return (
               <li key={feature.id}>
-                <Link href={`${base}/flow/${bundle.slugs[feature.id]}`} className={cn('codedna-sheen flex items-center gap-3 rounded-2xl border border-line bg-surface p-4 shadow-card hover:border-white/20', focus)}>
+                <Link href={`${base}/flow/${bundle.slugs[feature.id]}`} className={cn('flex items-center gap-3 rounded-xl border border-line bg-surface p-4 shadow-card hover:border-accent/60', focus)}>
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold text-ink">{feature.title}</span>
                     <span className="block font-mono text-[12px] text-muted">{`line${lines.length === 1 ? '' : 's'} ${lines.slice(0, 6).join(', ')}${lines.length > 6 ? ', …' : ''}`}</span>
@@ -135,7 +135,7 @@ export function FileCard({ path }: { path: string }) {
             {gates.map((gate, index) => {
               const trip = tripGate(gate, index);
               return (
-                <li key={trip.id} className="flex flex-wrap items-center gap-3 rounded-2xl border border-warning/40 bg-warning-soft/60 p-3">
+                <li key={trip.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning-soft/60 p-3">
                   <Icon name="lock" className="h-4 w-4 text-warning" />
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold text-ink">{trip.label}</span>

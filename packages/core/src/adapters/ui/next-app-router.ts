@@ -35,16 +35,25 @@ function routeFromDirs(dirs: readonly string[]): { route: string; dynamic: boole
   return { route: `/${kept.join('/')}`, dynamic: kept.some((dir) => /^\[.+\]$/.test(dir)) };
 }
 
-/** Exported HTTP method handlers: functions, consts and `export { handler as GET }`. */
+/** Names bound by `const { GET, POST } = handlers` (and nested or array patterns). */
+function boundNames(name: ts.BindingName, into: Set<string>): void {
+  if (ts.isIdentifier(name)) into.add(name.text);
+  else for (const element of name.elements) if (ts.isBindingElement(element)) boundNames(element.name, into);
+}
+
+/**
+ * Exported HTTP method handlers: functions, consts, `export const { GET, POST } = handlers`,
+ * `export { handler as GET }` and `export { GET } from './auth'`.
+ */
 export function exportedMethods(source: ts.SourceFile): string[] {
   const methods = new Set<string>();
   const exported = (node: ts.Node) => ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
   for (const statement of source.statements) {
     if (ts.isFunctionDeclaration(statement) && statement.name && exported(statement)) methods.add(statement.name.text);
     else if (ts.isVariableStatement(statement) && exported(statement)) {
-      for (const declaration of statement.declarationList.declarations) if (ts.isIdentifier(declaration.name)) methods.add(declaration.name.text);
-    } else if (ts.isExportDeclaration(statement) && !statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
-      for (const element of statement.exportClause.elements) methods.add(element.name.text);
+      for (const declaration of statement.declarationList.declarations) boundNames(declaration.name, methods);
+    } else if (ts.isExportDeclaration(statement) && !statement.isTypeOnly && statement.exportClause && ts.isNamedExports(statement.exportClause)) {
+      for (const element of statement.exportClause.elements) if (!element.isTypeOnly) methods.add(element.name.text);
     }
   }
   return [...methods].filter((name) => HTTP_METHODS.has(name)).sort();

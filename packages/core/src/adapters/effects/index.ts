@@ -38,6 +38,9 @@ function signInOut(name: string, provider: string | undefined, module: string): 
   return undefined;
 }
 
+/** "Updates a" + "order" → "Updates an"; "user" and "unit" keep "a" (they start with a "you" sound). */
+const withArticle = (verb: string, word: string) => (verb.endsWith(' a') && /^(?:[aeio]|u(?!s|ni|ti))/i.test(word) ? `${verb}n` : verb);
+
 const short = (text: string, max = 60) => {
   const value = text.replace(/\s+/g, ' ').trim();
   return value.length > max ? `${value.slice(0, max - 1)}…` : value;
@@ -164,7 +167,7 @@ export function classifyCall(callee: Callee, call: ts.CallExpression): EffectMat
       const model = chain[0]!;
       const confidence: Confidence = init ? 'conventional' : 'heuristic';
       if (PRISMA_WRITE[last])
-        return { effect: 'db-write', stage: 'database', title: `${PRISMA_WRITE[last]} ${model}`.replace(/ a ([aeiou])/i, ' an $1'), plain: `${PRISMA_WRITE[last]} ${code(model)} in the database with Prisma.`.replace(/ a `([aeiou])/i, ' an `$1'), label: `writes ${model}`, confidence };
+        return { effect: 'db-write', stage: 'database', title: `${withArticle(PRISMA_WRITE[last], model)} ${model}`, plain: `${withArticle(PRISMA_WRITE[last], model)} ${code(model)} in the database with Prisma.`, label: `writes ${model}`, confidence };
       if (PRISMA_READ.has(last))
         return { effect: 'db-read', stage: 'database', title: `Reads ${model} from the database`, plain: `Looks up ${code(model)} records in the database with Prisma.`, label: `reads ${model}`, confidence };
     }

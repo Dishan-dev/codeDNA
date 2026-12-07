@@ -20,6 +20,12 @@ describe('who can do what', () => {
     expect(table.complete).toBe(true);
   });
 
+  it('says "may" instead of "can" when part of an unprotected flow is unknown', () => {
+    const base = feature('Save to favorites');
+    const unknown = { ...base, id: 'u', steps: [...base.steps, { ...base.steps[0]!, id: 'u#gap', title: 'Runs code CodeDNA can’t follow', confidence: 'gap' as const }] };
+    expect(accessTable([unknown]).warnings.map((warning) => warning.text)).toEqual(['Anyone may be able to save to favorites']);
+  });
+
   it('adds a column per role and marks owner-only flows', () => {
     const base = feature('Place order');
     const admin = { ...base, id: 'a', title: 'Delete product', gates: [{ kind: 'role' as const, role: 'admin', scope: 'layout' as const, code: base.entry, onFail: { redirect: '/' }, confidence: 'conventional' as const }] };

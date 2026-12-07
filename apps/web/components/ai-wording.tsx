@@ -15,7 +15,7 @@ function Tagged({ result, label }: { result: AiText; label?: string | undefined 
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <div className="rounded-2xl border border-line bg-surface-2/50 p-4">
+    <div className="rounded-xl border border-line bg-surface-2/50 p-4">
       {label ? <p className="text-[12px] font-semibold uppercase tracking-[0.1em] text-muted">{label}</p> : null}
       <p className={cn('whitespace-pre-line text-[15px] leading-relaxed text-ink', label && 'mt-1')}>{result.text}</p>
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className={cn('mt-2 inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-0.5 text-[12px] font-medium text-muted hover:text-ink', focus)}>
@@ -87,7 +87,7 @@ export function AiWordingSwitch() {
           ? `Facts go to ${provider}. Answers are saved in .codedna/ai-cache.json, so each is paid for once.`
           : (ai.wording.reason ?? 'Set ANTHROPIC_API_KEY, or CODEDNA_AI_PROVIDER=ollama, when you run “codedna”.');
   return (
-    <div className="rounded-2xl border border-line bg-surface p-5 shadow-card">
+    <div className="rounded-xl border border-line bg-surface p-5 shadow-card">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p id={id} className="flex items-center gap-2 text-[15px] font-semibold text-ink">

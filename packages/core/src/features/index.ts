@@ -136,19 +136,6 @@ function labelOf(element: ts.JsxOpeningLikeElement, event: string): string | und
   return attributeText(element, 'title') ?? attributeText(element, 'placeholder') ?? attributeText(element, 'name');
 }
 
-function exportedFunction(file: ParsedFile, name: string): FunctionNode | undefined {
-  for (const statement of file.source.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name && statement.body) return statement;
-    if (ts.isVariableStatement(statement))
-      for (const declaration of statement.declarationList.declarations)
-        if (ts.isIdentifier(declaration.name) && declaration.name.text === name && declaration.initializer) {
-          const value = unwrap(declaration.initializer);
-          if (isFunctionNode(value)) return value;
-        }
-  }
-  return undefined;
-}
-const isExported = (node: ts.Node) => ts.canHaveModifiers(node) && !!ts.getModifiers(node)?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword);
 
 /** Route matching with Next.js segment rules; `${…}` in a URL template matches any segment. */
 export function matchRoute(route: string, url: string): number {
@@ -194,8 +181,9 @@ export function detectFeatures(
     const file = byPath.get(route.file);
     if (!file) continue;
     for (const method of route.methods ?? []) {
-      const fn = exportedFunction(file, method);
-      if (fn) handlers.push({ route: route.route, method, file, fn });
+      // Followed through the checker, so `export { handler as GET }` and re-exports are found too.
+      const found = input.resolver.exportOf(file.source, method);
+      if (found) handlers.push({ route: route.route, method, file, node: found.node, ...(found.fn ? { fn: found.fn.fn } : {}), ...(found.made ? { made: found.made } : {}) });
     }
   }
   const findRoute = (url: string, method: string) => {
@@ -250,7 +238,7 @@ export function detectFeatures(
   }
 
   const reached = new Set<ts.Node>();
-  const env: TraceEnvironment = { program, resolver, findRoute, reached };
+  const env: TraceEnvironment = { program, resolver, findRoute, reached, answered: new Set() };
   const features: Feature[] = [];
   let partial = false;
   /** The function each feature runs, for naming it afterwards. */
@@ -265,10 +253,9 @@ export function detectFeatures(
     let title: string;
 
     if (entry.kind === 'route-handler' || entry.kind === 'server-action') {
-      const fn = entry.route?.fn ?? entry.serverFn!.fn;
       handlerName = entry.route ? `${entry.route.method} ${entry.route.route}` : entry.serverFn!.name;
       title = entry.route ? `${entry.route.method} ${entry.route.route}` : humanize(entry.serverFn!.name);
-      const startStep = trace.addStep(root, fn, {
+      const startStep = trace.addStep(root, entry.node, {
         title: entry.route ? `A ${entry.route.method} request arrives at ${entry.route.route}` : `The server runs ${handlerName}`,
         stage: 'server',
         plain: entry.route
@@ -279,7 +266,9 @@ export function detectFeatures(
         context: 0,
         maxLines: 3,
       });
-      trace.walkFunction(fn, { ...root, depth: 1, entry: true, ...(startStep ? { parentId: startStep.id } : {}) }, handlerName);
+      const inner: TraceContext = { ...root, depth: 1, entry: true, ...(startStep ? { parentId: startStep.id } : {}) };
+      if (entry.route) trace.routeBody(entry.route, inner);
+      else trace.walkFunction(entry.serverFn!.fn, inner, handlerName);
     } else {
       const element = entry.node as ts.JsxOpeningLikeElement;
       const component = componentOf(element);
@@ -404,19 +393,21 @@ export function detectFeatures(
   // 2. Server code that no screen reaches: API routes and exported server actions.
   if (!partial) {
     for (const handler of handlers)
-      if (!reached.has(handler.fn) && !add({ kind: 'route-handler', file: handler.file, node: handler.fn, event: 'request', tag: '', component: 'module', route: handler })) break;
+      if (!env.answered.has(handler) && !add({ kind: 'route-handler', file: handler.file, node: handler.node, event: 'request', tag: '', component: 'module', route: handler })) break;
     for (const file of program.files) {
       if (partial) break;
       if (SKIPPED_FILE.test(file.path)) continue;
       const first = file.source.statements[0];
       if (!first || !ts.isExpressionStatement(first) || !ts.isStringLiteral(first.expression) || first.expression.text !== 'use server') continue;
-      for (const statement of file.source.statements) {
-        const names = ts.isFunctionDeclaration(statement) && statement.name && isExported(statement) ? [statement.name.text] : ts.isVariableStatement(statement) && isExported(statement) ? statement.declarationList.declarations.flatMap((item) => (ts.isIdentifier(item.name) ? [item.name.text] : [])) : [];
-        for (const name of names) {
-          const fn = exportedFunction(file, name);
-          if (fn && !reached.has(fn)) add({ kind: 'server-action', file, node: fn, event: 'call', tag: '', component: 'module', serverFn: { fn, name } });
-        }
-      }
+      // Every export, including `export { purge }` lists; only functions written in this file, in source order.
+      const actions = input.resolver
+        .exportNames(file.source)
+        .flatMap((name) => {
+          const found = input.resolver.exportOf(file.source, name)?.fn;
+          return found && found.fn.getSourceFile() === file.source ? [{ fn: found.fn, name: name === 'default' ? found.name : name }] : [];
+        })
+        .sort((a, b) => a.fn.getStart() - b.fn.getStart());
+      for (const { fn, name } of actions) if (!reached.has(fn)) add({ kind: 'server-action', file, node: fn, event: 'call', tag: '', component: 'module', serverFn: { fn, name } });
     }
   }
 
