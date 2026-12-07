@@ -7,7 +7,10 @@ See what people can do in your Next.js app, follow each flow through the code, a
 - **Flows sidebar.** The CodeDNA icon in the activity bar lists every main flow in your app (“Place order”, “Apply coupon”…) by part of the app, with its health from the last test: Works, Broken, To look at, or Not tested. Broken ones come first.
 - **Follow a flow through the code.** Expand a flow to see its steps, from the button a person presses, through the server and the database, and back. Click a step to open its line of code.
 - **The full app in a tab.** “Open CodeDNA” shows the CodeDNA page for this folder (the transit maps, the stories, Testing and Learn) in a VS Code tab. “Show in CodeDNA” on a flow opens that flow’s map.
-- **Test my app.** Runs `codedna test` in a terminal: your own tests, then every page, flow and user journey in a real browser. The sidebar picks up the results when the run finishes.
+- **Flows in the Testing panel.** Every flow is a test, grouped by part of the app, with its cases under it. Press ▶ on one flow, a part, or all of them (also ▶ in the sidebar). Results come in one by one as the browser works, with a ✓ or ✕ in the editor's gutter where each flow starts.
+- **Failures at the line that broke.** A failed flow shows its message right in the editor and in the Problems panel, at the step where it went wrong (“Broken: “Place order” on /checkout. The server answered 500.”), with what was expected and a screenshot path.
+- **Look only, or for real.** The default run only looks: it opens pages and finds buttons, sending nothing. “Test for real” fills in forms with test data and presses their buttons (it asks first; deleting, paying and signing out are always skipped). Use a test copy of your app.
+- **The full test in a terminal.** “Run the Full Test in a Terminal” runs `codedna test`: your own tests, then every page, flow and user journey. Results from there (and from CI) show up in the sidebar, the Testing panel and Problems too.
 - **Stays up to date.** Saving a source file reads the app again.
 
 ## Requirements
@@ -22,6 +25,7 @@ Your code is read on this computer only; nothing is uploaded.
 
 | Setting | What it does |
 |---|---|
+| `codedna.appUrl` | The running app to test, e.g. `http://localhost:3000`. Empty: CodeDNA finds it on localhost and asks once. |
 | `codedna.appFolder` | Where the app is inside the workspace folder, e.g. `apps/web` in a monorepo. |
 | `codedna.command` | How to run CodeDNA. Empty means `npx --yes codedna-cli@1`; set it to `codedna` after `npm install -g codedna-cli`. |
 | `codedna.refreshOnSave` | Read the app again when you save a source file (on by default). |
@@ -30,7 +34,9 @@ Your code is read on this computer only; nothing is uploaded.
 
 - **CodeDNA: Open CodeDNA**: the app in a tab.
 - **CodeDNA: Open CodeDNA in the Browser**
-- **CodeDNA: Test My App**
+- **CodeDNA: Test All Flows** / **Test All Flows for Real**
+- **CodeDNA: Change the App Address to Test**
+- **CodeDNA: Run the Full Test in a Terminal**
 - **CodeDNA: Read the App Again**
 - **CodeDNA: Stop the CodeDNA Page**: stops the local page the extension started.
 

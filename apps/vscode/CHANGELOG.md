@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Flows in VS Code's Testing panel: run one flow, a part or all, and watch results come in live.
+- Failures show at the line where the flow broke, in the editor and in the Problems panel.
+- “Test for real” fills in forms (asks first); the default run only looks.
+- Results from a terminal run or CI show in the Testing and Problems panels too.
+- The app address to test is found on localhost and asked once (or set `codedna.appUrl`).
+
 ## 0.1.0
 
 - Flows sidebar: every main flow by part of the app, with its health from the last test.

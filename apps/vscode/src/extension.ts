@@ -2,8 +2,10 @@ import * as vscode from 'vscode';
 import { readFile } from 'node:fs/promises';
 import type { QaReport, RepoAnalysis } from '@codedna/shared';
 import { analyze } from './cli.js';
-import { cliCommand, featureSlug, flowTree, healthSummary, shellQuote, type FlowItem } from './model.js';
+import { answers } from './api.js';
+import { cliCommand, DEV_PORTS, featureSlug, flowTree, healthSummary, problemsFrom, shellQuote, type FlowItem, type PartItem } from './model.js';
 import { AppPanel } from './panel.js';
+import { FlowTests } from './testing.js';
 import { FlowTree, type Node, type Place } from './tree.js';
 
 /**
@@ -28,6 +30,14 @@ function findRoot(): vscode.Uri | undefined {
   return sub ? vscode.Uri.joinPath(folder.uri, sub) : folder.uri;
 }
 
+/** What was read and tested, for the Testing and Problems panels. */
+interface Shown {
+  root: vscode.Uri;
+  parts: PartItem[];
+  analysis: RepoAnalysis;
+  report: QaReport | undefined;
+}
+
 class Sidebar implements vscode.Disposable {
   readonly tree = new FlowTree(undefined);
   readonly view: vscode.TreeView<Node>;
@@ -41,6 +51,7 @@ class Sidebar implements vscode.Disposable {
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly log: vscode.OutputChannel,
+    private readonly onShow: (shown: Shown | undefined) => void,
   ) {
     this.view = vscode.window.createTreeView('codedna.flows', { treeDataProvider: this.tree, showCollapseAll: true });
     this.disposables.push(
@@ -59,6 +70,7 @@ class Sidebar implements vscode.Disposable {
     if (!root) {
       this.analysis = undefined;
       this.tree.clear();
+      this.onShow(undefined);
       this.view.message = '';
       return;
     }
@@ -85,12 +97,18 @@ class Sidebar implements vscode.Disposable {
     }
   }
 
+  /** Reads the app if it hasn't been read yet (the Testing panel asks for its tests). */
+  ensureLoaded(): void {
+    if (!this.analysis && !this.running) void this.load();
+  }
+
   /** Re-reads only the last test report: quick, so it follows every test run. */
   async showHealth(): Promise<void> {
     const { analysis, root } = this;
     if (!analysis || !root) return;
     if (!analysis.supported) {
       this.tree.clear();
+      this.onShow(undefined);
       this.view.message = `CodeDNA reads Next.js (App Router) apps. This folder looks like ${analysis.framework.label}. If your app is in a subfolder, set “CodeDNA: App Folder”.`;
       return;
     }
@@ -99,6 +117,7 @@ class Sidebar implements vscode.Disposable {
       .catch(() => undefined);
     const parts = flowTree(analysis.features, report);
     this.tree.show(parts, root);
+    this.onShow({ root, parts, analysis, report });
     this.view.message = parts.length ? '' : 'No flows found yet: no buttons or forms that do something.';
     this.view.description = parts.length ? healthSummary(parts) : '';
   }
@@ -108,6 +127,7 @@ class Sidebar implements vscode.Disposable {
     this.root = root;
     this.analysis = undefined;
     this.tree.clear();
+    this.onShow(undefined);
     this.watcher?.dispose();
     this.watcher = undefined;
     if (!root) return;
@@ -137,8 +157,65 @@ class Sidebar implements vscode.Disposable {
 
 export function activate(context: vscode.ExtensionContext): void {
   const log = vscode.window.createOutputChannel('CodeDNA');
-  const sidebar = new Sidebar(context, log);
   const panel = new AppPanel(log, context.extensionUri);
+  const problems = vscode.languages.createDiagnosticCollection('codedna');
+  const show = (shown: Shown | undefined) => {
+    problems.clear();
+    if (!shown) return tests.clear();
+    tests.sync(shown.parts, shown.root, shown.report);
+    const byFile = new Map<string, vscode.Diagnostic[]>();
+    for (const problem of problemsFrom(shown.analysis.features, shown.report)) {
+      const diagnostic = new vscode.Diagnostic(new vscode.Range(problem.line - 1, 0, problem.endLine - 1, 1000), problem.message, problem.severity === 'error' ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
+      diagnostic.source = 'CodeDNA';
+      diagnostic.code = 'flow';
+      byFile.set(problem.path, [...(byFile.get(problem.path) ?? []), diagnostic]);
+    }
+    for (const [path, list] of byFile) problems.set(vscode.Uri.joinPath(shown.root, path), list);
+  };
+  /** The app to test: the setting, else the address used last time, else what answers on localhost (asked once). */
+  const appUrl = async (folder: vscode.Uri): Promise<string | undefined> => {
+    const set = config(folder).get<string>('appUrl', '').trim();
+    if (set) return set;
+    const key = `codedna.appUrl:${folder.fsPath}`;
+    const last = context.workspaceState.get<string>(key);
+    if (last && (await answers(last))) return last;
+    const own = panel.running ? await panel.url(command(folder), folder.fsPath).then((url) => new URL(url).port, () => '') : '';
+    let found: string | undefined;
+    for (const port of DEV_PORTS) {
+      if (String(port) === own) continue;
+      if (await answers(`http://localhost:${port}`, 800)) {
+        found = `http://localhost:${port}`;
+        break;
+      }
+    }
+    const picked = await vscode.window.showInputBox({
+      title: 'Which app should CodeDNA test?',
+      value: found ?? last ?? 'http://localhost:3000',
+      prompt: found ? `Found an app at ${found}. Press Enter to test it, or type another address.` : 'Nothing answers on the usual ports. Start your app (e.g. npm run dev), then give its address.',
+      validateInput: (value) => (/^https?:\/\/\S+$/i.test(value.trim()) ? undefined : 'An address like http://localhost:3000'),
+      ignoreFocusOut: true,
+    });
+    if (!picked) return undefined;
+    await context.workspaceState.update(key, picked.trim());
+    return picked.trim();
+  };
+  const tests = new FlowTests({
+    log,
+    page: async () => {
+      const folder = sidebar.root ?? findRoot();
+      return folder ? panel.serverFor(command(folder), folder.fsPath) : undefined;
+    },
+    appUrl: async () => {
+      const folder = sidebar.root ?? findRoot();
+      return folder ? appUrl(folder) : undefined;
+    },
+  });
+  // Made after the Testing panel's tests, which it fills in.
+  const sidebar = new Sidebar(context, log, show);
+  tests.controller.resolveHandler = (item) => {
+    if (!item) sidebar.ensureLoaded();
+  };
+
   const root = () => {
     const found = sidebar.root ?? findRoot();
     if (!found) void vscode.window.showInformationMessage('Open the folder of a Next.js app first.');
@@ -154,6 +231,17 @@ export function activate(context: vscode.ExtensionContext): void {
     log,
     sidebar,
     panel,
+    problems,
+    tests,
+    vscode.commands.registerCommand('codedna.testFlows', () => tests.runFlows(undefined, 'look')),
+    vscode.commands.registerCommand('codedna.testFlowsForReal', () => tests.runFlows(undefined, 'full')),
+    vscode.commands.registerCommand('codedna.testFlow', (node?: Node) => node && node.kind !== 'part' && tests.runFlows([node.flow.feature.id], 'look')),
+    vscode.commands.registerCommand('codedna.changeAppUrl', async () => {
+      const folder = root();
+      if (!folder) return;
+      await context.workspaceState.update(`codedna.appUrl:${folder.fsPath}`, undefined);
+      await appUrl(folder);
+    }),
     vscode.commands.registerCommand('codedna.refresh', () => sidebar.load({ newRoot: true, loud: true })),
     vscode.commands.registerCommand('codedna.open', async () => {
       const folder = root();
