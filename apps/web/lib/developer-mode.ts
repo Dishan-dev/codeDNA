@@ -8,9 +8,9 @@ export const developerModeOn = () => process.env.CODEDNA_DEVELOPER_MODE_ACTIVE =
 export const DEVELOPER_MODE_PATH = '/developer-mode';
 export const DEVELOPER_MODE_MESSAGE = 'CodeDNA is in developer mode while it’s being built. The full app opens soon.';
 
-/** What stays open in developer mode: the landing page, its own files, and the "being built" screen. */
+/** Public help and privacy information stay available even while the app is closed. */
 export function isOpenPath(pathname: string): boolean {
-  if (pathname === '/' || pathname === DEVELOPER_MODE_PATH) return true;
+  if (['/', '/docs', '/privacy', DEVELOPER_MODE_PATH].includes(pathname)) return true;
   if (pathname.startsWith('/_next/')) return true;
   // Static files the landing page uses: icons, fonts, the starter list.
   if (/^\/(?:icon|apple-icon|favicon)/.test(pathname)) return true;

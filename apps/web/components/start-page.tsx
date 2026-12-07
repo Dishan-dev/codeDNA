@@ -4,7 +4,8 @@ import { useState, type FormEvent } from 'react';
 import { Icon, type IconName } from '@codedna/learn-ui';
 import { useStarters } from '@/lib/bundle';
 import { cn } from '@/lib/utils';
-import { Brand, ButtonLink, Card, Logo, focus } from './ui';
+import { Brand, ButtonLink, Card, focus } from './ui';
+import { SiteFooter } from './site-footer';
 
 const GITHUB_URL = /^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+\/?$/;
 
@@ -179,6 +180,7 @@ function GithubForm() {
         <p className="text-[13px] text-muted">Public repos only. The code is downloaded and read, never run.</p>
       )}
       <ImportLimits />
+      <p className="text-[12px] leading-relaxed text-muted">Hosted imports cache public code on our server. <a href="/privacy#repository-data" className={cn('rounded text-accent underline underline-offset-2', focus)}>How your code is handled</a></p>
     </form>
   );
 }
@@ -392,6 +394,7 @@ export function StartPage() {
               ['Features', '#features'],
               ['Starter repos', '#starters'],
               ['My projects', '/projects'],
+              ['Docs', '/docs'],
             ].map(([label, href]) => (
               <a key={href} href={href} className={cn('rounded-lg px-3 py-2 text-sm font-medium text-muted transition-colors hover:bg-surface hover:text-ink', focus)}>
                 {label}
@@ -493,7 +496,7 @@ export function StartPage() {
                     <Icon name="terminal" className="h-6 w-6" />
                   </span>
                   <h3 className="mt-5 text-xl font-semibold text-ink">Learn my app</h3>
-                  <p className="mt-2 text-[15px] leading-relaxed text-muted">Run this in your project folder. Your code is read on your computer and never leaves it.</p>
+                  <p className="mt-2 text-[15px] leading-relaxed text-muted">Run this in your project folder. Local analysis reads your code on your computer. Optional AI sharing is explained before you enable it.</p>
                   <CopyCommand command="npx codedna-cli" />
                   <p className="mt-3 text-[13px] leading-relaxed text-muted">
                     Not on npm yet — from the CodeDNA folder run <code className="font-mono text-ink">pnpm codedna path/to/your-app</code>.
@@ -550,14 +553,7 @@ export function StartPage() {
           </div>
         </section>
       </main>
-      <footer className="border-t border-line">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-8 text-sm text-muted sm:px-6 lg:px-8">
-          <span className="flex items-center gap-2.5">
-            <Logo className="h-6 w-6 rounded-lg" /> CodeDNA — learn from real code.
-          </span>
-          <span>No account. Progress stays in your browser.</span>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 }

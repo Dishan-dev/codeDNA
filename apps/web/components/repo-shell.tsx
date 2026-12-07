@@ -204,6 +204,11 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
             <Icon name="github" className="h-4 w-4 shrink-0" />
             <span className={cn(!wide && 'lg:sr-only')}>Learn another repo</span>
           </Link>
+          {([{ href: '/docs', label: 'Documentation', icon: 'book' }, { href: '/privacy', label: 'Privacy policy', icon: 'lock' }] as const).map((item) => (
+            <Link key={item.href} href={item.href} title={!wide ? item.label : undefined} className={cn('flex h-9 items-center gap-2 rounded-xl px-3 text-[13px] font-medium text-muted hover:bg-surface-2 hover:text-ink', !wide && 'lg:justify-center lg:px-0', focus)}>
+              <Icon name={item.icon} className="h-4 w-4 shrink-0" /><span className={cn(!wide && 'lg:sr-only')}>{item.label}</span>
+            </Link>
+          ))}
         </div>
       </nav>
     </>
