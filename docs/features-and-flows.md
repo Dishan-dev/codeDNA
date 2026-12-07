@@ -361,7 +361,7 @@ It only looks unless `CODEDNA_QA_INTERACT` is `true`. The report and screenshots
 
 ## 7. Command line reference
 
-Run these with `npx codedna …` (or `codedna …` after `npm install -g codedna`), or from a clone of the CodeDNA repo with `pnpm codedna …`.
+Run these with `npx codedna-cli …` (or `codedna …` after `npm install -g codedna-cli`), or from a clone of the CodeDNA repo with `pnpm codedna …`.
 
 ```text
 codedna [folder] [--port <number>] [--no-open]

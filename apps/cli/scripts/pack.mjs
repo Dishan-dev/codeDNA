@@ -77,7 +77,8 @@ for (const name of ENGINE) add(readJson(join(root, 'packages', name, 'package.js
 for (const name of ['next', 'react', 'react-dom']) add({ [name]: web.dependencies[name] }, 'apps/web');
 const bundled = ENGINE.map((name) => `@codedna/${name}`);
 const manifest = {
-  name: 'codedna',
+  // npm refuses “codedna” as too close to “code-dna”; the command it installs is still `codedna`.
+  name: 'codedna-cli',
   version: cli.version,
   description: cli.description,
   keywords: ['nextjs', 'react', 'learning', 'code-analysis', 'qa', 'playwright', 'cli'],
