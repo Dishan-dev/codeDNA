@@ -1,6 +1,7 @@
 **
 !dist/extension.cjs
 !media/**
+!themes/**
 !package.json
 !README.md
 !CHANGELOG.md

@@ -1,14 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- The CodeDNA mark, as drawn by <Logo>: two lines meeting at an interchange, on the glossy yellow disc. -->
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4f46e5"/>
-      <stop offset="1" stop-color="#8b7cf8"/>
-    </linearGradient>
+    <radialGradient id="shine" cx="30%" cy="25%" r="62%">
+      <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="32" height="32" rx="8" fill="url(#g)"/>
-  <g transform="translate(4 4)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round">
-    <path d="M7 3c0 6 10 6 10 12s-10 3-10 6"/>
-    <path d="M17 3c0 6-10 6-10 12" opacity=".6"/>
-    <path d="M8.5 7h7M8.5 17h7"/>
+  <circle cx="16" cy="16" r="16" fill="#ffd21f"/>
+  <circle cx="16" cy="16" r="16" fill="url(#shine)"/>
+  <g transform="translate(6 6) scale(.8333)" fill="none" stroke="#0c0e14" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 17h5l6-10h5"/>
+    <path d="M4 7h4" opacity=".55"/>
+    <circle cx="12" cy="12" r="2.6" fill="#0c0e14" stroke="none"/>
   </g>
 </svg>
