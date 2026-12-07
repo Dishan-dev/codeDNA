@@ -24,7 +24,7 @@ import { StationInfo } from './network-panel';
 import { useRepo } from './repo-shell';
 import { TransitMap, type Lens } from './transit-map';
 import { STATE, STEP_ICON } from './qa-state';
-import { Card, PageHeader, focus } from './ui';
+import { Card, PageHeader, Segmented, focus } from './ui';
 
 const TESTS_LENS: Lens = { kind: 'tests' };
 const ORDER: FlowState[] = [
@@ -558,11 +558,6 @@ export function QaFlowsPage() {
   return (
     <>
       <PageHeader
-        eyebrow={
-          <span className="text-[12px] font-semibold uppercase tracking-wider text-accent">
-            More
-          </span>
-        }
         title="Testing"
       >
         Every user journey of the app, run live in a real browser the way a
@@ -571,35 +566,16 @@ export function QaFlowsPage() {
         exact point: the button, the request and the server’s answer.
       </PageHeader>
 
-      <div
-        className="mt-8 inline-flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1"
-        role="group"
-        aria-label="What to test"
-      >
-        {(
-          [
-            ['journeys', 'User journeys', 'Features joined end to end'],
-            ['features', 'Single features', 'Each one, case by case'],
-          ] as const
-        ).map(([id, text, note]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={tab === id}
-            onClick={() => setTab(id)}
-            className={cn(
-              'rounded-xl px-4 py-2 text-left transition-colors',
-              tab === id
-                ? 'bg-accent-soft text-ink'
-                : 'text-muted hover:text-ink',
-              focus,
-            )}
-          >
-            <span className="block text-[14px] font-semibold">{text}</span>
-            <span className="block text-[12px] text-muted">{note}</span>
-          </button>
-        ))}
-      </div>
+      <Segmented
+        className="mt-8"
+        label="What to test"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: 'journeys', label: 'User journeys', note: 'Features joined end to end' },
+          { id: 'features', label: 'Single features', note: 'Each one, case by case' },
+        ]}
+      />
       {qa.report ? (
         <p className="mt-3 text-[13px] text-muted">{`Last run ${new Date(qa.report.createdAt).toLocaleString()}${qa.report.appUrl ? ` on ${qa.report.appUrl}` : ''}${qa.report.mode === 'look' ? ' (looked only)' : ''}.`}</p>
       ) : null}

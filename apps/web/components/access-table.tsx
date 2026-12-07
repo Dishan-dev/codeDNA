@@ -9,7 +9,7 @@ import { Glossed } from './glossary';
 import { StationInfo } from './network-panel';
 import { LineBadge, TransitMap, type Lens } from './transit-map';
 import { useRepo } from './repo-shell';
-import { Card, PageHeader, focus } from './ui';
+import { Card, PageHeader, Segmented, focus } from './ui';
 
 const CELL: Record<Cell, { text: string; label: string; className: string }> = {
   yes: { text: '✓', label: 'can', className: 'text-success' },
@@ -63,7 +63,7 @@ export function AccessPage() {
           <ul className="space-y-2">
             {table.warnings.map((warning) => (
               <li key={warning.feature.id}>
-                <Link href={`${base}/flow/${bundle.slugs[warning.feature.id]}`} className={cn('flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-warning/50 bg-warning-soft/60 px-4 py-3 hover:border-warning', focus)}>
+                <Link href={`${base}/flow/${bundle.slugs[warning.feature.id]}`} className={cn('flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-lg border border-warning/50 bg-warning-soft/60 px-4 py-3 hover:border-warning', focus)}>
                   <span className="font-semibold text-warning">{`⚠ ${warning.text}`}</span>
                   <span className="text-[13px] text-muted">No sign-in check in front of it. The database may also check; CodeDNA can’t see that.</span>
                 </Link>
@@ -90,13 +90,7 @@ export function AccessPage() {
               onSelect={(id) => setStation(id === station ? undefined : id)}
               height={Math.min(720, Math.max(360, network.height * 0.7 + 56))}
               toolbar={
-                <div role="group" aria-label="Who is using the app" className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-0.5">
-                  {people.map((item, index) => (
-                    <button key={item.label} type="button" aria-pressed={who === index} onClick={() => setWho(index)} className={cn('rounded-md px-3 py-1.5 text-[13px] font-bold', who === index ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink', focus)}>
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
+                <Segmented label="Who is using the app" value={String(who)} onChange={(id) => setWho(Number(id))} options={people.map((item, index) => ({ id: String(index), label: item.label }))} />
               }
             />
           </div>

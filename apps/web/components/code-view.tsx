@@ -90,7 +90,7 @@ export function CodeView() {
 
   return (
     <div>
-      <PageHeader title="Code" eyebrow={<span className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Understand</span>}>
+      <PageHeader title="Code">
         {`The parts of your code the lessons use, file by file. Coloured lines show an idea in action; click a line number to see which steps point at it.`}
       </PageHeader>
       {!files.length ? (

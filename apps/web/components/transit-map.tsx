@@ -88,6 +88,16 @@ export function useCamera(content: { width: number; height: number }, viewport: 
     },
     [box, reduced],
   );
+  /** Frame one part of the map (a line, say), no bigger than life size. */
+  const frame = useCallback(
+    (area: { x: number; y: number; width: number; height: number }, padding = 72) => {
+      if (!box.width) return;
+      const k = Math.min(1, Math.max(MIN_ZOOM, Math.min((box.width - padding * 2) / Math.max(1, area.width), (box.height - padding * 2) / Math.max(1, area.height))));
+      setSmooth(!reduced);
+      setView({ k, x: (box.width - area.width * k) / 2 - area.x * k, y: (box.height - area.height * k) / 2 - area.y * k });
+    },
+    [box, reduced],
+  );
   /** Bring a point of the map into sight, moving as little as possible. */
   const reveal = useCallback(
     (x: number, y: number, margin = 120) => {
@@ -149,13 +159,13 @@ export function useCamera(content: { width: number; height: number }, viewport: 
       drag.current = undefined;
     },
   };
-  return { box, view, setView, smooth, setSmooth, fit, fitted, zoomBy, reveal, handlers, reduced };
+  return { box, view, setView, smooth, setSmooth, fit, fitted, zoomBy, reveal, frame, handlers, reduced };
 }
 
 export function ZoomControls({ k, onZoom, onFit, fitLabel }: { k: number; onZoom: (factor: number) => void; onFit: () => void; fitLabel: string }) {
   const button = cn('grid h-8 min-w-8 place-items-center rounded-md px-2 text-[13px] font-semibold text-muted hover:bg-surface-2 hover:text-ink', focus);
   return (
-    <div className="flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5" role="group" aria-label="Zoom">
+    <div className="flex items-center gap-0.5 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Zoom">
       <button type="button" className={button} onClick={() => onZoom(1 / 1.2)} aria-label="Zoom out" title="Zoom out">
         −
       </button>
@@ -227,6 +237,7 @@ export function TransitMap({
   onLine,
   toolbar,
   height = 520,
+  fill,
 }: {
   network: Network;
   label: string;
@@ -237,6 +248,8 @@ export function TransitMap({
   onLine?: (featureId: string) => void;
   toolbar?: ReactNode;
   height?: number;
+  /** Take all the height of the box it is in (full screen), instead of `height`. */
+  fill?: boolean;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const camera = useCamera(network, viewport);
@@ -259,6 +272,17 @@ export function TransitMap({
     const least = box.width < 640 ? 0.55 : 0.7;
     camera.setView(fit.k >= least ? fit : { k: least, x: 16, y: Math.max(8, (box.height - network.height * least) / 2) });
   }, [box, camera, network.height]);
+  // A newly picked line is framed whole; back to every line, the whole map.
+  const lastLine = useRef(focusLine);
+  useEffect(() => {
+    if (!placed.current || lastLine.current === focusLine) return;
+    lastLine.current = focusLine;
+    const line = focusLine ? lineOf.get(focusLine) : undefined;
+    const points = line ? line.visits.map((id) => byId.get(id)).filter((station): station is Station => !!station) : [];
+    if (!points.length) return camera.fit();
+    const [xs, ys] = [points.map((point) => point.x), points.map((point) => point.y)];
+    camera.frame({ x: Math.min(...xs) - 60, y: Math.min(...ys) - 40, width: Math.max(...xs) - Math.min(...xs) + 120, height: Math.max(...ys) - Math.min(...ys) + 80 });
+  }, [focusLine, lineOf, byId, camera]);
   // A newly picked station comes into sight.
   useEffect(() => {
     if (!placed.current || !selected) return;
@@ -299,7 +323,7 @@ export function TransitMap({
   }, [network, byId]);
 
   return (
-    <div>
+    <div className={fill ? 'flex h-full min-h-0 flex-col' : undefined}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">{toolbar}</div>
         <ZoomControls k={view.k} onZoom={camera.zoomBy} onFit={camera.fit} fitLabel="Fit the whole app" />
@@ -312,8 +336,8 @@ export function TransitMap({
         aria-describedby="transit-help"
         onKeyDown={onViewportKey}
         {...camera.handlers}
-        className="codedna-map-grid relative mt-3 cursor-grab touch-pan-y select-none overflow-hidden rounded-xl border border-line active:cursor-grabbing"
-        style={{ height }}
+        className={cn('codedna-map-grid relative mt-3 cursor-grab touch-pan-y select-none overflow-hidden rounded-xl border border-line active:cursor-grabbing', fill && 'min-h-[240px] flex-1')}
+        style={fill ? undefined : { height }}
       >
         <div className={cn('absolute left-0 top-0 origin-top-left', smooth && 'transition-transform duration-500 ease-[cubic-bezier(.22,.8,.3,1)]')} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, width: network.width, height: network.height }} onTransitionEnd={() => setSmooth(false)}>
           {network.zones.map((zone, index) => (
@@ -440,7 +464,7 @@ export function TransitMap({
           </span>
         ))}
       </div>
-      <p id="transit-help" className="mt-2 text-[12px] text-muted">
+      <p id="transit-help" className={cn('mt-2 text-[12px] text-muted', fill && 'max-md:sr-only')}>
         Each coloured line is one flow; each station is a file or the data it saves. Lines join only where the traced code goes. Drag to move · Ctrl + scroll or + / − to zoom · Tab to a station, then ← → to walk.
       </p>
     </div>

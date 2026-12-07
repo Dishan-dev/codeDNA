@@ -27,7 +27,11 @@ export type IconName =
   | 'lightbulb'
   | 'terminal'
   | 'github'
-  | 'book';
+  | 'book'
+  | 'expand'
+  | 'shrink'
+  | 'close'
+  | 'list';
 
 /** What each journey stage is called on screen, and its icon. */
 export const STAGES: Record<StepStage, { label: string; icon: IconName }> = {

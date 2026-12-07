@@ -170,6 +170,9 @@ Pick a person (**Visitor**, **Signed in**, or a role the code checks for) and th
 #### Quality and Testing on the map
 **Quality** pins each finding to the station of the file it is about, filtered by risk level; picking a station lists its findings. **Testing** paints each station as the last test left it (a tick, a cross, or grey) and lists each flow through a picked station with its result.
 
+#### Full screen maps
+**Full screen** on Home's map or a flow's map gives the map the whole window, with a sidebar of every flow (by part, broken first, with a search box when there are many). On Home, picking a flow frames its whole line and shows its stations; **Explore this flow** opens that flow, still full screen. On a flow, the sidebar switches straight to another flow and stays full screen. **Exit full screen** or Esc closes it and puts focus back.
+
 #### Test run replay — `/r/<repo>/qa/run/<case>`
 One tested case, replayed on its flow's map from the last report. Each step is a step the browser really took; it is placed on the map only when the run recorded which traced step it was, so nothing is guessed. Where the run went one way at a check (an empty form refused), the map follows that way. **Play the run** moves on every couple of seconds: stops the run reached light up, stops ahead are faded with dashed arrows, the fields it sent travel along the arrows, and each step shows its HTTP request, answer, time and line of code. Playing stops at the step that broke (**This is where the run broke.**, with **What to fix →**). Open it from **Replay a run** on the Testing map, or **Replay this run on the map** on a case. Only the latest report is kept, so each case has one run to replay, not a history.
 

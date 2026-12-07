@@ -437,7 +437,7 @@ test('Quality shows a QA report loaded from a file, tied to each flow', async ({
   await expect(failed.getByText('500 POST http://localhost:3000/checkout')).toBeVisible();
   // It is kept in this browser, and the Overview asks to fix what failed.
   await page.reload();
-  await page.getByRole('tab', { name: /Test runs · 2/ }).click();
+  await page.getByRole('tab', { name: /^Test runs\W*2$/ }).click();
   await expect(page.getByRole('region', { name: 'Walk the app' })).toBeVisible();
   await page.goto('/r/snackshop');
   await expect(page.getByRole('heading', { level: 1, name: 'Snackshop' })).toBeVisible();
