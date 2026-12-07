@@ -38,7 +38,8 @@ export class AppPanel implements vscode.Disposable {
     return (await this.serverFor(command, folder)).url;
   }
 
-  private serverFor(command: string, folder: string): Promise<LocalServer> {
+  /** The running page for this folder, started (and kept) if needed. */
+  serverFor(command: string, folder: string): Promise<LocalServer> {
     if (this.server?.folder === folder) return this.server.running;
     this.stop();
     this.log.appendLine(`Starting CodeDNA for ${folder}: ${command} "${folder}" --no-open --no-test`);

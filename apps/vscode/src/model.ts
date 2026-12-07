@@ -115,3 +115,56 @@ export function shellQuote(value: string, platform: NodeJS.Platform = process.pl
 /** The command that runs CodeDNA: the user's setting, or the published package through npx. */
 export const DEFAULT_COMMAND = 'npx --yes codedna-cli@1';
 export const cliCommand = (setting: string | undefined) => setting?.trim() || DEFAULT_COMMAND;
+
+/** A place in the app's code, relative to the app folder; lines count from 1. */
+export interface CodePlace {
+  path: string;
+  line: number;
+  endLine: number;
+}
+
+const placeOf = (code: { path: string; highlightLine: number; highlightEndLine?: number }): CodePlace => ({ path: code.path, line: code.highlightLine, endLine: code.highlightEndLine ?? code.highlightLine });
+
+/** Where a check went wrong in the code: the step that failed, else where the flow starts. */
+export function failurePlace(check: QaCheck, feature: Feature): CodePlace {
+  const bad = check.steps?.find((step) => (step.status === 'failed' || step.status === 'warning') && step.featureStepId);
+  const step = bad && feature.steps.find((item) => item.id === bad.featureStepId);
+  return placeOf(step ? step.code : feature.entry);
+}
+
+/** One line in the Problems panel. */
+export interface Problem extends CodePlace {
+  severity: 'error' | 'warning';
+  message: string;
+  featureId: string;
+}
+
+/**
+ * The last report's failures, for the Problems panel: one per flow (its worst check), at the
+ * line where it went wrong. Flows and journeys both count; a journey is filed under its task.
+ */
+export function problemsFrom(features: readonly Feature[], report: QaReport | undefined): Problem[] {
+  const byId = new Map(features.map((feature) => [feature.id, feature]));
+  const worst = new Map<string, QaCheck>();
+  for (const suite of report?.suites ?? []) {
+    if (suite.runner !== 'flows' && suite.runner !== 'journeys') continue;
+    for (const check of suite.checks) {
+      if ((check.status !== 'failed' && check.status !== 'warning') || !check.featureId || !byId.has(check.featureId)) continue;
+      const seen = worst.get(check.featureId);
+      if (!seen || (seen.status === 'warning' && check.status === 'failed')) worst.set(check.featureId, check);
+    }
+  }
+  return [...worst].map(([featureId, check]) => {
+    const feature = byId.get(featureId)!;
+    const what = check.journeyId ? `journey “${check.title}”` : `“${feature.title}”`;
+    return {
+      ...failurePlace(check, feature),
+      severity: check.status === 'failed' ? 'error' : 'warning',
+      message: `${check.status === 'failed' ? 'Broken' : 'To look at'}: ${what}${check.page ? ` on ${check.page}` : ''}. ${check.detail ?? ''}`.trim(),
+      featureId,
+    };
+  });
+}
+
+/** Local addresses where an app in development usually runs, as `codedna test` looks for them. */
+export const DEV_PORTS = [3000, 3001, 3002, 5173, 4321, 8080] as const;

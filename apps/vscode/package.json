@@ -1,7 +1,7 @@
 {
   "name": "codedna-vscode",
   "displayName": "CodeDNA",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "See every flow in your Next.js app, follow it through the code, and see whether it works.",
   "publisher": "dishan-dev",
@@ -32,7 +32,9 @@
     "vscode": "^1.96.0"
   },
   "main": "./dist/extension.cjs",
-  "activationEvents": [],
+  "activationEvents": [
+    "workspaceContains:**/next.config.{js,mjs,cjs,ts}"
+  ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -74,10 +76,34 @@
         "icon": "$(link-external)"
       },
       {
-        "command": "codedna.test",
-        "title": "Test My App",
+        "command": "codedna.testFlows",
+        "title": "Test All Flows",
         "category": "CodeDNA",
-        "icon": "$(beaker)"
+        "icon": "$(run-all)"
+      },
+      {
+        "command": "codedna.testFlowsForReal",
+        "title": "Test All Flows for Real (Fills In Forms)",
+        "category": "CodeDNA",
+        "icon": "$(run-all-coverage)"
+      },
+      {
+        "command": "codedna.testFlow",
+        "title": "Test This Flow",
+        "category": "CodeDNA",
+        "icon": "$(play)"
+      },
+      {
+        "command": "codedna.changeAppUrl",
+        "title": "Change the App Address to Test",
+        "category": "CodeDNA",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "codedna.test",
+        "title": "Run the Full Test in a Terminal",
+        "category": "CodeDNA",
+        "icon": "$(terminal)"
       },
       {
         "command": "codedna.refresh",
@@ -106,12 +132,12 @@
     "menus": {
       "view/title": [
         {
-          "command": "codedna.open",
+          "command": "codedna.testFlows",
           "when": "view == codedna.flows",
           "group": "navigation@1"
         },
         {
-          "command": "codedna.test",
+          "command": "codedna.open",
           "when": "view == codedna.flows",
           "group": "navigation@2"
         },
@@ -121,26 +147,51 @@
           "group": "navigation@3"
         },
         {
+          "command": "codedna.testFlowsForReal",
+          "when": "view == codedna.flows",
+          "group": "1_test@1"
+        },
+        {
+          "command": "codedna.test",
+          "when": "view == codedna.flows",
+          "group": "1_test@2"
+        },
+        {
+          "command": "codedna.changeAppUrl",
+          "when": "view == codedna.flows",
+          "group": "1_test@3"
+        },
+        {
           "command": "codedna.openInBrowser",
           "when": "view == codedna.flows",
-          "group": "more@1"
+          "group": "2_page@1"
         },
         {
           "command": "codedna.stop",
           "when": "view == codedna.flows",
-          "group": "more@2"
+          "group": "2_page@2"
         }
       ],
       "view/item/context": [
         {
-          "command": "codedna.showFlow",
+          "command": "codedna.testFlow",
           "when": "view == codedna.flows && viewItem == flow",
-          "group": "inline"
+          "group": "inline@1"
         },
         {
           "command": "codedna.showFlow",
           "when": "view == codedna.flows && viewItem == flow",
+          "group": "inline@2"
+        },
+        {
+          "command": "codedna.testFlow",
+          "when": "view == codedna.flows && viewItem == flow",
           "group": "navigation@1"
+        },
+        {
+          "command": "codedna.showFlow",
+          "when": "view == codedna.flows && viewItem == flow",
+          "group": "navigation@2"
         }
       ],
       "commandPalette": [
@@ -150,6 +201,10 @@
         },
         {
           "command": "codedna.openPlace",
+          "when": "false"
+        },
+        {
+          "command": "codedna.testFlow",
           "when": "false"
         }
       ]
@@ -173,6 +228,12 @@
           "type": "boolean",
           "default": true,
           "description": "Read the app again when you save one of its source files.",
+          "scope": "resource"
+        },
+        "codedna.appUrl": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The running app to test, e.g. `http://localhost:3000` or a test copy online. Empty means: find it on localhost and ask once.",
           "scope": "resource"
         }
       }
