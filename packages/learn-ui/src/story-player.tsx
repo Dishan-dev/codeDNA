@@ -221,14 +221,14 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
   const progress = ((position + 1) / steps.length) * 100;
 
   return (
-    <section aria-label={`Story: ${feature.title}`} tabIndex={0} onKeyDown={onKeyDown} className="overflow-hidden rounded-xl border border-line bg-surface shadow-card outline-none focus-visible:ring-2 focus-visible:ring-accent">
+    <section aria-label={`Story: ${feature.title}`} tabIndex={0} onKeyDown={onKeyDown} className="overflow-hidden rounded-xl border border-line glass shadow-card outline-none focus-visible:ring-2 focus-visible:ring-accent">
       {/* Where it is happening */}
       <div className="border-b border-line bg-gradient-to-b from-surface-2/80 to-surface">
         <div className="h-1 bg-line/60" aria-hidden="true">
           <div className={`h-full bg-accent ${reduced ? '' : 'transition-[width] duration-500'}`} style={{ width: `${progress}%` }} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pt-4 sm:px-8 sm:pt-5">
-          <div role="tablist" aria-label="Diagram" className="inline-flex gap-1 rounded-xl border border-line bg-surface p-1">
+          <div role="tablist" aria-label="Diagram" className="inline-flex gap-1 rounded-xl border border-line glass p-1">
             {VIEWS.map((item) => (
               <button
                 key={item.id}
@@ -296,7 +296,7 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
                       type="button"
                       onClick={() => choose(branch.id, outcome.id)}
                       aria-pressed={picked}
-                      className={`flex min-h-[48px] items-center gap-3 rounded-xl border-2 px-4 py-2.5 text-left transition-all hover:-translate-y-px hover:border-accent hover:shadow-card ${focusRing} ${picked ? 'border-accent bg-surface' : 'border-line bg-surface'}`}
+                      className={`flex min-h-[48px] items-center gap-3 rounded-xl border-2 px-4 py-2.5 text-left transition-all hover:-translate-y-px hover:border-accent hover:shadow-card ${focusRing} ${picked ? 'border-accent glass' : 'border-line bg-surface'}`}
                     >
                       <span className="w-9 shrink-0 font-semibold text-ink">{outcome.label}</span>
                       <span className="flex-1 text-[15px] text-muted">{target ? `→ ${target.title}` : '→ nothing more happens'}</span>

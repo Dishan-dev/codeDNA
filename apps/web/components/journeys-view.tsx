@@ -24,7 +24,7 @@ import { Card, focus } from './ui';
 
 const label = 'text-[12px] font-semibold uppercase tracking-wider text-muted';
 const smallButton = cn(
-  'inline-flex h-9 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-[13px] font-medium text-ink hover:border-accent/50 disabled:cursor-not-allowed disabled:opacity-50',
+  'inline-flex h-9 items-center gap-1.5 rounded-xl border border-line glass px-3 text-[13px] font-medium text-ink hover:border-accent/50 disabled:cursor-not-allowed disabled:opacity-50',
   focus,
 );
 const primaryButton = cn(
@@ -452,7 +452,7 @@ function JourneyEditor({
     setProblem(reason);
   };
   return (
-    <div className="space-y-4 rounded-xl border border-accent/40 bg-surface p-4 sm:p-5">
+    <div className="space-y-4 rounded-xl border border-accent/40 glass p-4 sm:p-5">
       <div>
         <label htmlFor={titleId} className={label}>
           Journey name
@@ -462,7 +462,7 @@ function JourneyEditor({
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           className={cn(
-            'mt-2 h-10 w-full rounded-xl border border-line bg-surface px-3 text-[14px] text-ink',
+            'mt-2 h-10 w-full rounded-xl border border-line glass px-3 text-[14px] text-ink',
             focus,
           )}
         />
@@ -547,7 +547,7 @@ function JourneyEditor({
               ]);
           }}
           className={cn(
-            'mt-2 h-10 w-full rounded-xl border border-dashed border-line bg-surface px-3 text-[13.5px] text-ink',
+            'mt-2 h-10 w-full rounded-xl border border-dashed border-line glass px-3 text-[13.5px] text-ink',
             focus,
           )}
         >
@@ -716,7 +716,7 @@ function TestAccount({
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             className={cn(
-              'mt-1.5 h-10 w-full rounded-xl border border-line bg-surface px-3 text-[13.5px] text-ink',
+              'mt-1.5 h-10 w-full rounded-xl border border-line glass px-3 text-[13.5px] text-ink',
               focus,
             )}
           />
@@ -732,7 +732,7 @@ function TestAccount({
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             className={cn(
-              'mt-1.5 h-10 w-full rounded-xl border border-line bg-surface px-3 text-[13.5px] text-ink',
+              'mt-1.5 h-10 w-full rounded-xl border border-line glass px-3 text-[13.5px] text-ink',
               focus,
             )}
           />
@@ -854,7 +854,7 @@ export function JourneysView({
             aria-pressed={filter === id}
             onClick={() => setFilter(filter === id ? 'all' : id)}
             className={cn(
-              'rounded-xl border bg-surface p-4 text-left shadow-card transition-colors',
+              'rounded-xl border glass p-4 text-left shadow-card transition-colors',
               filter === id
                 ? 'border-accent'
                 : 'border-line hover:border-accent/40',

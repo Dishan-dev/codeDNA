@@ -90,7 +90,7 @@ export function CodeView() {
 
   return (
     <div>
-      <PageHeader title="Code" eyebrow={<span className="text-xs font-semibold uppercase tracking-[0.12em] text-muted">Understand</span>}>
+      <PageHeader title="Code">
         {`The parts of your code the lessons use, file by file. Coloured lines show an idea in action; click a line number to see which steps point at it.`}
       </PageHeader>
       {!files.length ? (
@@ -100,8 +100,8 @@ export function CodeView() {
       ) : (
         <div className="mt-6 grid gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
           <nav aria-label="Files" className="min-w-0 space-y-3">
-            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a file" aria-label="Find a file" className={cn('h-10 w-full rounded-xl border border-line bg-surface px-3 text-[14px] text-ink', focus)} />
-            <select value={concept} onChange={(event) => setConcept(event.target.value as ConceptId | '')} aria-label="Only files that show an idea" className={cn('h-10 w-full rounded-xl border border-line bg-surface px-3 text-[14px] text-ink', focus)}>
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a file" aria-label="Find a file" className={cn('h-10 w-full rounded-xl border border-line glass px-3 text-[14px] text-ink', focus)} />
+            <select value={concept} onChange={(event) => setConcept(event.target.value as ConceptId | '')} aria-label="Only files that show an idea" className={cn('h-10 w-full rounded-xl border border-line glass px-3 text-[14px] text-ink', focus)}>
               <option value="">Every idea</option>
               {allConcepts.map((id) => (
                 <option key={id} value={id}>
