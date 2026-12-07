@@ -126,6 +126,23 @@ required.appDir = '.';
 if (required.config?.outputFileTracingRoot) required.config.outputFileTracingRoot = '.';
 if (required.config?.turbopack?.root) required.config.turbopack.root = '.';
 writeFileSync(serverFiles, JSON.stringify(required));
+// Next also writes each source file's absolute path into its server files: in module ids, error
+// messages and client-reference keys. Rewrite this checkout's folder to a neutral "/codedna",
+// the same way in every file, so the ids still match one another and no path from this machine
+// ships. (Escaped form first: JSON and JS strings double the backslashes.)
+const rootForms = [root.replaceAll('\\', '\\\\'), root.replaceAll('\\', '/'), root].filter((form, index, all) => all.indexOf(form) === index);
+const listFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? listFiles(join(dir, entry.name)) : [join(dir, entry.name)]));
+let neutralised = 0;
+for (const file of listFiles(join(stage, 'web', '.next'))) {
+  if (!/\.(js|cjs|mjs|json|html|rsc|body|meta|txt)$/.test(file)) continue;
+  const text = readFileSync(file, 'utf8');
+  const next = rootForms.reduce((value, form) => value.split(form).join('/codedna'), text);
+  if (next !== text) {
+    writeFileSync(file, next);
+    neutralised += 1;
+  }
+}
+log(`Build paths: this checkout's folder rewritten to /codedna in ${neutralised} file(s).`);
 cpSync(join(webDir, 'public'), join(stage, 'web', 'public'), { recursive: true });
 cpSync(join(webDir, 'next.config.mjs'), join(stage, 'web', 'next.config.mjs'));
 writeFileSync(join(stage, 'web', 'package.json'), `${JSON.stringify({ name: '@codedna/web', version: cli.version, private: true }, null, 2)}\n`);
