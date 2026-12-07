@@ -20,9 +20,10 @@ export default defineConfig({
     { name: 'reduced-motion', use: { ...devices['Desktop Chrome'], contextOptions: { reducedMotion: 'reduce' } } },
   ],
   webServer: {
-    command: `node scripts/build-starters.mjs && next build && next start -p ${PORT}`,
+    // Match Vercel's runtime: CommonJS require() must not load our ESM-only workspace packages.
+    command: `node scripts/build-starters.mjs && next build && node --no-experimental-require-module node_modules/next/dist/bin/next start -p ${PORT}`,
     url: `http://localhost:${PORT}`,
-    env: { CODEDNA_DIST_DIR: '.next-e2e' },
+    env: { CODEDNA_DIST_DIR: '.next-e2e', CODEDNA_GITHUB_IMPORT: 'off', CODEDNA_DEVELOPER_MODE: 'off' },
     timeout: 240_000,
     reuseExistingServer: false,
   },

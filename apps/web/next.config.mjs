@@ -37,13 +37,14 @@ export default function config(phase) {
     // file that bundling would break, and the TypeScript compiler is too big to bundle.
     serverExternalPackages: ['@codedna/core', '@codedna/github', '@codedna/node', 'typescript'],
     // pnpm links workspace packages from outside node_modules, which Next would otherwise bundle
-    // anyway; load them from disk at runtime on the server. (Node 20.19+ can require ESM.)
+    // anyway; load them from disk with native import(). Vercel disables require(ESM), even on
+    // recent Node versions, so CommonJS externals crash these routes before a handler can run.
     webpack(webpackConfig, { isServer }) {
       if (isServer) {
         const externals = Array.isArray(webpackConfig.externals) ? webpackConfig.externals : [webpackConfig.externals].filter(Boolean);
         webpackConfig.externals = [
           ...externals,
-          ({ request }, callback) => (request && /^@codedna\/(?:core|github|node)$/.test(request) ? callback(null, `commonjs ${request}`) : callback()),
+          ({ request }, callback) => (request && /^@codedna\/(?:core|github|node)$/.test(request) ? callback(null, `import ${request}`) : callback()),
         ];
       }
       return webpackConfig;
