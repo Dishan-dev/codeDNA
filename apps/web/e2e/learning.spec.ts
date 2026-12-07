@@ -287,7 +287,7 @@ test('Home draws the whole app as a transit map: lines, shared stations, and eac
   const route = panel.getByRole('list', { name: 'Stations on Place order' });
   await expect(route.getByRole('listitem').first()).toHaveText(/The order form/);
   await expect(route).toContainText('Order data');
-  await expect(page.getByRole('button', { name: 'Show every line' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to all lines' })).toBeVisible();
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
 });
