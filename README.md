@@ -4,6 +4,8 @@ CodeDNA helps beginners and vibe coders understand real apps — including the o
 
 ## Getting started
 
+Product guides are available at **`/docs`** in the web app, covering imports, maps, lessons, testing, and troubleshooting. **`/privacy`** describes the data used by local analysis, hosted imports, and optional integrations. Before finalizing the policy for a deployment, supply the operator details and review [privacy operations](docs/privacy-operations.md).
+
 Install Node.js 20.19+, 22.13+, or 24+ and pnpm 9.15.9 (Corepack can provision the version in `packageManager`). Then run:
 
 ```sh
