@@ -94,7 +94,7 @@ export function AccessPage() {
               }
             />
           </div>
-          <aside aria-label="What they can do" className="min-w-0 rounded-xl border border-line bg-surface p-4 xl:self-start">
+          <aside aria-label="What they can do" className="min-w-0 rounded-xl border border-line glass p-4 xl:self-start">
             {selected ? (
               <StationInfo network={network} station={selected} lineExtra={(line) => (blocked.has(line.feature.id) ? <Icon name="lock" className="h-3.5 w-3.5 text-warning" /> : null)} />
             ) : (

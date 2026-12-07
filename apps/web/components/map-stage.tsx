@@ -136,7 +136,7 @@ export function FlowSwitcher({ current, hrefOf, onPick, heading = 'Flows' }: { c
 /** The button that opens a map full screen. */
 export function FullScreenButton({ onClick, label = 'Full screen' }: { onClick: () => void; label?: string }) {
   return (
-    <button type="button" onClick={onClick} className={cn('inline-flex h-[42px] items-center gap-2 rounded-lg border border-line bg-surface px-3 text-[13px] font-bold text-ink hover:border-accent/60', focus)}>
+    <button type="button" onClick={onClick} className={cn('glass-pane inline-flex h-[42px] items-center gap-2 rounded-lg border border-line px-3 text-[13px] font-bold text-ink hover:border-accent/60', focus)}>
       <Icon name="expand" className="h-4 w-4" />
       {label}
     </button>
@@ -180,7 +180,7 @@ export function MapStage({ label, title, sidebar, onClose, children, style }: { 
       {panel ? <div className="fixed inset-0 z-10 bg-black/60 lg:hidden" onClick={() => setPanel(false)} aria-hidden="true" /> : null}
       <aside
         className={cn(
-          'flex w-[288px] shrink-0 flex-col border-r border-line bg-surface',
+          'glass-bar flex w-[288px] shrink-0 flex-col border-r border-line',
           'max-lg:fixed max-lg:inset-y-0 max-lg:left-0 max-lg:z-20 max-lg:shadow-lift max-lg:transition-transform',
           panel ? 'max-lg:translate-x-0' : 'max-lg:invisible max-lg:-translate-x-full',
         )}
@@ -191,12 +191,12 @@ export function MapStage({ label, title, sidebar, onClose, children, style }: { 
         {sidebar}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-[60px] items-center gap-3 border-b border-line px-3 sm:px-4">
+        <header className="glass-bar flex min-h-[60px] items-center gap-3 border-b border-line px-3 sm:px-4">
           <button type="button" onClick={() => setPanel(true)} className={cn('grid h-9 w-9 place-items-center rounded-lg border border-line text-ink lg:hidden', focus)} aria-label="Show the flows">
             <Icon name="list" className="h-4 w-4" />
           </button>
           <div className="flex min-w-0 flex-1 items-center gap-3">{title}</div>
-          <button ref={closeButton} type="button" onClick={onClose} title="Exit full screen (Esc)" className={cn('inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-surface px-3 text-[13px] font-bold text-ink hover:border-accent/60', focus)}>
+          <button ref={closeButton} type="button" onClick={onClose} title="Exit full screen (Esc)" className={cn('glass-pane inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-[13px] font-bold text-ink hover:border-accent/60', focus)}>
             <Icon name="shrink" className="h-4 w-4" />
             <span className="max-sm:sr-only">Exit full screen</span>
           </button>

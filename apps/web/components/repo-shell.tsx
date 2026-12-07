@@ -11,7 +11,7 @@ import { flowCounts, flowViews } from '@/lib/qa-flows';
 import type { QaReportState } from '@/lib/qa-results';
 import { cn } from '@/lib/utils';
 import { ConceptDrawer } from './concept-drawer';
-import { Brand, ButtonLink, Logo, PageMessage, buttonClass, focus } from './ui';
+import { Brand, ButtonLink, Logo, LogoLoader, PageMessage, buttonClass, focus } from './ui';
 
 interface RepoContextValue {
   bundle: RepoBundle;
@@ -100,8 +100,8 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
           if ((event.target as HTMLElement).closest('a')) onClose();
         }}
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col border-r border-line bg-surface transition-[transform,width] duration-300 ease-out',
-          open ? 'translate-x-0 shadow-lift' : '-translate-x-full max-lg:invisible',
+          'glass-bar fixed inset-y-0 left-0 z-50 flex w-[280px] flex-col border-r border-line transition-[transform,width] duration-300 ease-out',
+          open ? 'translate-x-0 shadow-lift max-lg:bg-surface' : '-translate-x-full max-lg:invisible',
           'lg:translate-x-0 lg:shadow-none',
           wide ? 'lg:w-[264px]' : 'lg:w-[76px]',
         )}
@@ -282,9 +282,8 @@ export function RepoShell({ repo, children }: { repo: string; children: ReactNod
   const state = useBundle(repo);
   if (state.status === 'loading')
     return (
-      <div className="mx-auto max-w-xl px-4 py-24 text-center" role="status">
-        <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-accent-soft border-t-accent" aria-hidden="true" />
-        <p className="mt-4 text-muted">Getting your lessons ready…</p>
+      <div className="grid min-h-[70vh] place-items-center px-4">
+        <LogoLoader message="Getting your app ready…" />
       </div>
     );
   const local = repo.startsWith('local-');

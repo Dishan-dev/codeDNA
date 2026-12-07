@@ -165,7 +165,7 @@ export function useCamera(content: { width: number; height: number }, viewport: 
 export function ZoomControls({ k, onZoom, onFit, fitLabel }: { k: number; onZoom: (factor: number) => void; onFit: () => void; fitLabel: string }) {
   const button = cn('grid h-8 min-w-8 place-items-center rounded-md px-2 text-[13px] font-semibold text-muted hover:bg-surface-2 hover:text-ink', focus);
   return (
-    <div className="flex items-center gap-0.5 rounded-lg border border-line bg-surface p-1" role="group" aria-label="Zoom">
+    <div className="glass-pane flex items-center gap-0.5 rounded-lg border border-line p-1" role="group" aria-label="Zoom">
       <button type="button" className={button} onClick={() => onZoom(1 / 1.2)} aria-label="Zoom out" title="Zoom out">
         −
       </button>

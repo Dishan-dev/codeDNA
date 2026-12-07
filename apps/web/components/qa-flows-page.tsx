@@ -199,7 +199,7 @@ function CopyPlaywright({ view, item }: { view: FlowView; item: CaseView }) {
     [view, item, qa.report?.appUrl],
   );
   return (
-    <div className="rounded-xl border border-line bg-surface p-4">
+    <div className="rounded-xl border border-line glass p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-[13.5px] font-semibold text-ink">Keep this as a test</p>
@@ -289,7 +289,7 @@ function CaseDetail({
         <StepStrip steps={steps} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-line bg-surface p-4">
+        <div className="rounded-xl border border-line glass p-4">
           <p className="text-[12px] font-semibold uppercase tracking-wider text-muted">
             What should happen
           </p>
@@ -413,7 +413,7 @@ function TestsOnMap() {
         <div className="min-w-0">
           <TransitMap network={network} label="Test results on the map of the app" lens={TESTS_LENS} selected={station} onSelect={(id) => setStation(id === station ? undefined : id)} height={Math.min(600, Math.max(320, network.height * 0.62 + 56))} />
         </div>
-        <aside aria-label="Test results here" className="min-w-0 rounded-xl border border-line bg-surface p-4 xl:self-start">
+        <aside aria-label="Test results here" className="min-w-0 rounded-xl border border-line glass p-4 xl:self-start">
           {selected ? (
             <StationInfo
               network={network}
@@ -652,7 +652,7 @@ export function QaFlowsPage() {
                   aria-pressed={filter === id}
                   onClick={() => setFilter(filter === id ? 'all' : id)}
                   className={cn(
-                    'rounded-xl border bg-surface p-4 text-left shadow-card transition-colors',
+                    'rounded-xl border glass p-4 text-left shadow-card transition-colors',
                     filter === id
                       ? 'border-accent'
                       : 'border-line hover:border-accent/40',
