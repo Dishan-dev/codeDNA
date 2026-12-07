@@ -11,8 +11,18 @@
  * an icon. Contrast (WCAG AA): ink/bg ≈ 17:1, muted/surface ≈ 6.8:1, on-accent/accent ≈ 13:1,
  * warning/surface ≈ 7.5:1, accent/bg ≈ 13:1.
  */
+/*
+ * Overpass draws the middle dot (·) hard against the word after it, so "All · 6" reads "All ·6".
+ * This face covers only that one character, from a system font with an even dot, and comes first.
+ */
+@font-face {
+  font-family: 'CodeDNA Dot';
+  src: local('Segoe UI'), local('SegoeUI'), local('Helvetica Neue'), local('Helvetica'), local('Arial'), local('Roboto'), local('DejaVu Sans');
+  unicode-range: U+00B7;
+}
+
 :root {
-  --font-sans: var(--font-overpass), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'CodeDNA Dot', var(--font-overpass), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace;
   --color-bg: 9 12 21;
   --color-surface: 16 21 34;

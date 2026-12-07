@@ -7,7 +7,7 @@ import { saveAppUrl, savedAppUrl, type LiveQa } from '@/lib/qa-live';
 import { cn } from '@/lib/utils';
 import { Command } from './qa-results';
 import { useRepo } from './repo-shell';
-import { Card, focus } from './ui';
+import { Card, Segmented, focus } from './ui';
 
 const button = (tone: 'primary' | 'secondary' | 'danger') =>
   cn(
@@ -489,13 +489,7 @@ export function QaRunPanel({ live, settings, onRun, runLabel = 'Test all flows',
         <Icon name="play" className="h-4 w-4 text-accent" /> Test in a browser
       </h2>
       <p className="mt-0.5 text-[13px] text-muted">The browser runs on your computer or on GitHub — never on CodeDNA’s servers — then the results show up here.</p>
-      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Where to test">
-        {tabs.map(([id, text]) => (
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={cn('h-9 rounded-xl border px-3 text-[13px] font-medium transition-colors', tab === id ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-muted hover:text-ink', focus)}>
-            {text}
-          </button>
-        ))}
-      </div>
+      <Segmented className="mt-4" label="Where to test" value={tab} onChange={setTab} options={tabs.map(([id, text]) => ({ id, label: text }))} />
       <div className="mt-4">
         {tab === 'deployed' ? (
           <div className="space-y-4">

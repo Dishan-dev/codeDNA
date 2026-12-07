@@ -297,7 +297,7 @@ export function MyApp() {
 
   return (
     <>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] xl:grid-cols-[300px_minmax(0,1fr)_420px] xl:gap-8 2xl:grid-cols-[320px_minmax(0,1fr)_460px]" style={{ '--part': partHue(parts, part.title) } as CSSProperties}>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] xl:grid-cols-[260px_minmax(0,1fr)_360px] xl:gap-8 2xl:grid-cols-[300px_minmax(0,1fr)_420px]" style={{ '--part': partHue(parts, part.title) } as CSSProperties}>
         {/* 1 · The app and its parts */}
         <aside aria-label="Your app" className="min-w-0 overflow-x-hidden lg:col-span-2 xl:sticky xl:top-8 xl:col-span-1 xl:max-h-[calc(100vh-4rem)] xl:self-start xl:overflow-y-auto xl:pb-4">
           <Eyebrow>{bundle.framework.label}</Eyebrow>

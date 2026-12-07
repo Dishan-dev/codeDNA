@@ -131,3 +131,75 @@ export function PageHeader({ eyebrow, title, children, actions }: { eyebrow?: Re
     </div>
   );
 }
+
+export interface SegmentOption<T extends string> {
+  id: T;
+  label: ReactNode;
+  /** Shown as a badge after the label, never typed into it. */
+  count?: number | string;
+  /** A colour dot before the label (a Tailwind bg class). */
+  dot?: string;
+  /** A second, smaller line under the label. */
+  note?: string;
+  hint?: string;
+}
+
+/**
+ * The one segmented control: a row of options in a track, the picked one in signal yellow.
+ * Counts sit in their own badge and dots in their own slot, so every option lines up the same.
+ * As `tabs` it is a tablist that drives `controls`; otherwise a group of pressed buttons.
+ */
+export function Segmented<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  tabs,
+  controls,
+  className,
+}: {
+  label: string;
+  value: T;
+  options: readonly SegmentOption<T>[];
+  onChange: (value: T) => void;
+  tabs?: boolean;
+  controls?: string;
+  className?: string;
+}) {
+  return (
+    <div role={tabs ? 'tablist' : 'group'} aria-label={label} className={cn('inline-flex max-w-full flex-wrap items-stretch gap-0.5 rounded-lg border border-line bg-surface p-1', className)}>
+      {options.map((option) => {
+        const on = option.id === value;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            {...(tabs ? { role: 'tab', 'aria-selected': on, ...(controls ? { 'aria-controls': controls } : {}) } : { 'aria-pressed': on })}
+            title={option.hint}
+            onClick={() => onChange(option.id)}
+            className={cn(
+              'inline-flex min-h-8 items-center gap-2 whitespace-nowrap rounded-md px-3 text-left text-[13px] font-bold leading-none transition-colors',
+              option.note && 'py-1.5',
+              on ? 'bg-accent text-on-accent' : 'text-muted hover:bg-surface-2 hover:text-ink',
+              focus,
+            )}
+          >
+            {option.dot ? <span className={cn('h-2 w-2 shrink-0 rounded-full', option.dot, on && 'ring-2 ring-on-accent/30')} aria-hidden="true" /> : null}
+            <span className={option.note ? 'flex flex-col gap-1' : undefined}>
+              <span>{option.label}</span>
+              {option.note ? <span className={cn('text-[11.5px] font-medium', on ? 'text-on-accent/75' : 'text-muted')}>{option.note}</span> : null}
+            </span>
+            {option.count !== undefined ? (
+              <>
+                <span className={cn('rounded px-1.5 py-[3px] text-[11px] font-extrabold tabular-nums leading-none', on ? 'bg-on-accent/15 text-on-accent' : 'bg-surface-2 text-ink/80')} aria-hidden="true">
+                  {option.count}
+                </span>
+                <span className="sr-only">{`: ${option.count}`}</span>
+              </>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

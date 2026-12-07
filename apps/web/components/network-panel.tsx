@@ -144,7 +144,7 @@ export function StationInfo({ network, station, children, lineExtra }: { network
 }
 
 /** One line, station by station: the same route as the map, in order, for every reader. */
-export function LineRoute({ network, line, onStation }: { network: Network; line: NetLine; onStation: (id: string) => void }) {
+export function LineRoute({ network, line, onStation, onExplore }: { network: Network; line: NetLine; onStation: (id: string) => void; /** Called as the link to the flow is followed (to keep full screen on). */ onExplore?: () => void }) {
   const { bundle, base } = useRepo();
   return (
     <div className="space-y-3">
@@ -169,7 +169,7 @@ export function LineRoute({ network, line, onStation }: { network: Network; line
           );
         })}
       </ol>
-      <Link href={`${base}/flow/${bundle.slugs[line.feature.id]}`} className={cn('inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-accent px-3.5 text-[14px] font-bold text-on-accent hover:brightness-110', focus)}>
+      <Link href={`${base}/flow/${bundle.slugs[line.feature.id]}`} {...(onExplore ? { onClick: onExplore } : {})} className={cn('inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-accent px-3.5 text-[14px] font-bold text-on-accent hover:brightness-110', focus)}>
         Explore this flow
         <Icon name="next" className="h-4 w-4" />
       </Link>
