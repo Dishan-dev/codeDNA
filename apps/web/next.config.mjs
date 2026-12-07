@@ -5,14 +5,12 @@ import { PHASE_DEVELOPMENT_SERVER } from 'next/constants.js';
  * dev server. CODEDNA_DIST_DIR overrides both (used for verification builds).
  */
 /**
- * Developer mode: visitors see only the landing page while the app is being built. On by default
- * for Vercel builds of the main branch; CODEDNA_DEVELOPER_MODE=on or off decides it anywhere.
- * Never on for `next dev`, so the app stays usable while you work on it.
+ * Developer mode: visitors see only the landing page, for a site that isn't open yet. The app is
+ * live, so it is off unless CODEDNA_DEVELOPER_MODE=on is set for a build. Never on for `next dev`,
+ * so the app stays usable while you work on it.
  */
 function developerMode(phase) {
-  const setting = process.env.CODEDNA_DEVELOPER_MODE?.trim().toLowerCase();
-  if (setting === 'on' || setting === 'off') return setting === 'on';
-  return phase !== PHASE_DEVELOPMENT_SERVER && process.env.VERCEL === '1' && process.env.VERCEL_GIT_COMMIT_REF === 'main';
+  return phase !== PHASE_DEVELOPMENT_SERVER && process.env.CODEDNA_DEVELOPER_MODE?.trim().toLowerCase() === 'on';
 }
 
 export default function config(phase) {

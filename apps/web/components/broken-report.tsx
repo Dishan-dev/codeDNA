@@ -44,7 +44,7 @@ export function BrokenCard({ item, onShow, showFlow }: { item: BrokenReport; onS
   const shot = useShotUrl()(item.screenshot);
   const [cause, setCause] = useState<string>();
   return (
-    <article aria-label={`Broken: ${item.sentence}`} className="rounded-xl border border-danger/40 bg-surface p-4 shadow-card sm:p-5">
+    <article aria-label={`Broken: ${item.sentence}`} className="rounded-xl border border-danger/40 glass p-4 shadow-card sm:p-5">
       <p className="flex flex-wrap items-center gap-2 text-[12.5px]">
         <span className="inline-flex items-center gap-1.5 font-medium text-danger">
           <span className="h-2 w-2 rounded-full bg-danger shadow-[0_0_8px_1px_rgb(var(--color-danger)/0.7)]" aria-hidden="true" />

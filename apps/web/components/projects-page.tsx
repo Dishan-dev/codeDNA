@@ -35,7 +35,7 @@ function ProjectCard({ project }: { project: ProjectRecord }) {
   const source = SOURCE[project.source];
   const percent = project.lessons.total ? Math.round((project.lessons.done / project.lessons.total) * 100) : 0;
   return (
-    <li className="flex flex-col rounded-xl border border-line bg-surface p-5 shadow-card transition-shadow hover:shadow-lift sm:p-6">
+    <li className="flex flex-col rounded-xl border border-line glass p-5 shadow-card transition-shadow hover:shadow-lift sm:p-6">
       <div className="flex items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-accent/90 to-accent/60 text-[16px] font-bold uppercase text-on-accent" aria-hidden="true">
           {short.charAt(0)}
@@ -110,7 +110,7 @@ export function ProjectsPage() {
               <ButtonLink href="/r/snackshop" icon="play">
                 Try the sample app
               </ButtonLink>
-              <Link href="/#start" className={cn('inline-flex min-h-[44px] items-center rounded-xl border border-line bg-surface px-4 text-[15px] font-medium text-ink hover:border-accent/50', focus)}>
+              <Link href="/#start" className={cn('inline-flex min-h-[44px] items-center rounded-xl border border-line glass px-4 text-[15px] font-medium text-ink hover:border-accent/50', focus)}>
                 Learn my own app
               </Link>
             </div>

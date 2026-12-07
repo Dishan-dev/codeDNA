@@ -113,7 +113,7 @@ export function FileCard({ path }: { path: string }) {
             const lines = [...new Set(feature.steps.filter((step) => step.code.path === path).map((step) => step.code.highlightLine))].sort((a, b) => a - b);
             return (
               <li key={feature.id}>
-                <Link href={`${base}/flow/${bundle.slugs[feature.id]}`} className={cn('flex items-center gap-3 rounded-xl border border-line bg-surface p-4 shadow-card hover:border-accent/60', focus)}>
+                <Link href={`${base}/flow/${bundle.slugs[feature.id]}`} className={cn('flex items-center gap-3 rounded-xl border border-line glass p-4 shadow-card hover:border-accent/60', focus)}>
                   <span className="min-w-0 flex-1">
                     <span className="block font-semibold text-ink">{feature.title}</span>
                     <span className="block font-mono text-[12px] text-muted">{`line${lines.length === 1 ? '' : 's'} ${lines.slice(0, 6).join(', ')}${lines.length > 6 ? ', …' : ''}`}</span>

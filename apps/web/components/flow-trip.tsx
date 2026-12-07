@@ -14,11 +14,12 @@ import { cn } from '@/lib/utils';
 import { BrokenCard } from './broken-report';
 import { FindingCard } from './finding-card';
 import { FlowExplorer, useStored, type Shown } from './flow-explorer';
-import { HEALTH, HealthLight, healthOf, type Health } from './home';
+import { HEALTH, HealthLight, healthOf, type Health } from './health';
+import { FlowSwitcher, FullScreenButton, MapStage, setFlowsFull, useFlowsFull } from './map-stage';
 import { Glossed } from './glossary';
 import { useRepo } from './repo-shell';
 import { LineBadge } from './transit-map';
-import { ButtonLink, PageMessage, focus } from './ui';
+import { ButtonLink, PageMessage, Segmented, focus } from './ui';
 
 const LAYER_ICON: Record<Layer, IconName> = { screen: 'screen', server: 'server', database: 'database' };
 const STOP_HEALTH = { passed: 'works', failed: 'broken', warning: 'look', untested: 'untested' } as const satisfies Record<TripStop['state'], Health>;
@@ -87,7 +88,7 @@ function Stop({ stop, selected, onSelect, base, slugPath, inline }: { stop: Trip
   const health = STOP_HEALTH[stop.state];
   const [open, setOpen] = useState(stop.state === 'failed');
   return (
-    <li id={`stop-${stop.id}`} className={cn('scroll-mt-20 rounded-xl lg:scroll-mt-6 border bg-surface shadow-card', stop.state === 'failed' ? 'border-danger/50' : stop.state === 'passed' ? 'border-success/30' : 'border-line')}>
+    <li id={`stop-${stop.id}`} className={cn('scroll-mt-20 rounded-xl lg:scroll-mt-6 border glass shadow-card', stop.state === 'failed' ? 'border-danger/50' : stop.state === 'passed' ? 'border-success/30' : 'border-line')}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn('flex w-full items-center gap-3 rounded-xl text-left', stop.returning ? 'px-3 py-2' : 'p-3', focus)}>
         <span className={cn('grid shrink-0 place-items-center rounded-xl border border-line bg-surface-2', stop.returning ? 'h-7 w-7' : 'h-[38px] w-[38px]', stop.state === 'failed' ? 'text-danger' : 'text-ink')} aria-hidden="true">
           <Icon name={stop.returning ? 'back' : LAYER_ICON[stop.layer]} className={stop.returning ? 'h-3.5 w-3.5' : 'h-[18px] w-[18px]'} />
@@ -185,6 +186,7 @@ export function FlowTrip({ slug }: { slug: string }) {
   const firstBroken = trip?.items.find((item): item is TripStop => item.type === 'stop' && item.state === 'failed');
   const broken = useMemo(() => (feature ? brokenReports(qa.report, [feature]) : []), [feature, qa.report]);
   const [picked, setPicked] = useState<Shown | undefined>(firstBroken?.steps[0]);
+  const full = useFlowsFull();
   const findings = useMemo(
     () => (feature ? scanQuality(bundle).findings.filter((item) => item.featureId === feature.id).sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity)) : []),
     [bundle, feature],
@@ -325,18 +327,16 @@ export function FlowTrip({ slug }: { slug: string }) {
 
       <div id="trip" className="mt-4 scroll-mt-6">
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          <div role="group" aria-label="Show the flow as" className="inline-flex rounded-lg border border-line bg-surface p-0.5">
-            {(
-              [
-                ['map', 'Map', 'The flow as a map you can move around'],
-                ['list', 'List', 'The same flow as a list, in order'],
-              ] as const
-            ).map(([id, label, hint]) => (
-              <button key={id} type="button" aria-pressed={mapShown === (id === 'map')} title={hint} onClick={() => setView(id)} className={cn('rounded-md px-3 py-1.5 text-[13px] font-bold transition-colors', mapShown === (id === 'map') ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink', focus)}>
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label="Show the flow as"
+            value={mapShown ? 'map' : 'list'}
+            onChange={setView}
+            options={[
+              { id: 'map', label: 'Map', hint: 'The flow as a map you can move around' },
+              { id: 'list', label: 'List', hint: 'The same flow as a list, in order' },
+            ]}
+          />
+          {mapShown ? <FullScreenButton onClick={() => setFlowsFull(true)} /> : null}
           {Object.keys(choices).length ? (
             <p className="flex flex-wrap items-center gap-2 text-[13px] text-muted">
               <Icon name="branch" className="h-3.5 w-3.5" />
@@ -347,10 +347,33 @@ export function FlowTrip({ slug }: { slug: string }) {
             </p>
           ) : null}
         </div>
-        {shown ? (
+        {shown && !full ? (
           <div className={mapShown ? '' : 'hidden'}>
-            <FlowExplorer feature={feature} trip={trip} choices={choices} shown={shown} base={base} onPick={setPicked} onChoose={choose} />
+            <FlowExplorer key={feature.id} feature={feature} trip={trip} choices={choices} shown={shown} base={base} onPick={setPicked} onChoose={choose} />
           </div>
+        ) : null}
+        {shown && full ? (
+          <MapStage
+            label={`Flow map, full screen: ${feature.title}`}
+            style={line ? ({ '--line': line.color } as CSSProperties) : undefined}
+            onClose={() => setFlowsFull(false)}
+            sidebar={<FlowSwitcher current={feature.id} hrefOf={(item) => `${base}/flow/${bundle.slugs[item.id]}`} />}
+            title={
+              <>
+                {line ? <LineBadge line={line} /> : null}
+                <h2 className="min-w-0 truncate text-[17px] font-extrabold text-ink">{feature.title}</h2>
+                <span className={cn('hidden items-center gap-1.5 text-[12.5px] font-bold sm:inline-flex', HEALTH[health].text)}>
+                  <HealthLight health={health} />
+                  {HEALTH[health].label}
+                </span>
+                <ButtonLink href={`${base}/story/${slug}`} variant="quiet" icon="play" className="ml-auto hidden text-[13px] md:inline-flex">
+                  Watch it
+                </ButtonLink>
+              </>
+            }
+          >
+            <FlowExplorer key={feature.id} fill feature={feature} trip={trip} choices={choices} shown={shown} base={base} onPick={setPicked} onChoose={choose} />
+          </MapStage>
         ) : null}
       <div className={cn('grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]', mapShown && 'hidden')}>
           <ol className="min-w-0" aria-label="The trip through the files">

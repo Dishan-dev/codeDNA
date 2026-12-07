@@ -8,8 +8,8 @@ import { LAYER_TEXT, type FlowTrip, type Layer, type TripGate, type TripItem, ty
 import { cn } from '@/lib/utils';
 import { useReducedMotion } from './flow-strip';
 import { Glossed } from './glossary';
-import { HEALTH, HealthLight, type Health } from './home';
-import { focus } from './ui';
+import { HEALTH, HealthLight, type Health } from './health';
+import { Segmented, focus } from './ui';
 
 /** What the inspector shows: a traced step, or the code behind a gate. */
 export type Shown = TripGate['step'];
@@ -232,18 +232,6 @@ function ZoomButton({ label, onClick, children }: { label: string; onClick: () =
     <button type="button" onClick={onClick} aria-label={label} title={label} className={cn('grid h-8 min-w-8 place-items-center rounded-lg px-2 text-[13px] font-medium text-muted hover:bg-surface-2 hover:text-ink', focus)}>
       {children}
     </button>
-  );
-}
-
-function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; hint: string }[]; onChange: (value: T) => void }) {
-  return (
-    <div role="group" aria-label={label} className="inline-flex rounded-lg border border-line bg-surface p-0.5">
-      {options.map((option) => (
-        <button key={option.id} type="button" aria-pressed={value === option.id} title={option.hint} onClick={() => onChange(option.id)} className={cn('rounded-md px-3 py-1.5 text-[13px] font-bold transition-colors', value === option.id ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink', focus)}>
-          {option.label}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -488,7 +476,7 @@ function Inspector({ item, index, count, shown, forks, feature, base, onPick, on
  * last test) shows travelling there. Pan by dragging, zoom with the buttons or Ctrl + scroll, walk
  * with the arrow keys. The list view next to it says the same in order, for every reader.
  */
-export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onChoose, walkButtons = true, reached }: { feature: Feature; trip: FlowTrip; choices: Choices; shown: Shown; base: string; onPick: (step: Shown) => void; onChoose: (branchId: string, outcomeId: string, next?: string) => void; /** False where the page has its own step controls (Watch it). */ walkButtons?: boolean; /** For a test replay: how far along the trip the run has got; stops after it stay dim. */ reached?: number }) {
+export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onChoose, walkButtons = true, reached, fill }: { feature: Feature; trip: FlowTrip; choices: Choices; shown: Shown; base: string; onPick: (step: Shown) => void; onChoose: (branchId: string, outcomeId: string, next?: string) => void; /** False where the page has its own step controls (Watch it). */ walkButtons?: boolean; /** For a test replay: how far along the trip the run has got; stops after it stay dim. */ reached?: number; /** Take all the height of the box it is in (full screen). */ fill?: boolean }) {
   const reduced = useReducedMotion();
   const [detail, setDetail] = useStored<Detail>('codedna:flow-detail', 'overview', ['overview', 'detail']);
   const map: FlowMap = useMemo(() => layoutFlow(trip, detail, feature.partial), [trip, detail, feature.partial]);
@@ -636,8 +624,8 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
   const travelling = play && map.edges.find((edge) => edge.from === play.edge);
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_420px]">
-      <div className="min-w-0">
+    <div className={fill ? 'flex h-full min-h-0 flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_400px]' : 'grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_420px]'}>
+      <div className={fill ? 'flex min-h-[55vh] min-w-0 flex-1 flex-col lg:min-h-0' : 'min-w-0'}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Segmented
             label="How much to show"
@@ -648,7 +636,7 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
               { id: 'detail', label: 'Details', hint: 'Also file paths, checks in the code, steps and unknown parts' },
             ]}
           />
-          <div className="flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5" role="group" aria-label="Zoom">
+          <div className="glass-pane flex items-center gap-0.5 rounded-lg border border-line p-1" role="group" aria-label="Zoom">
             <ZoomButton label="Zoom out" onClick={() => zoomBy(1 / 1.2)}>
               −
             </ZoomButton>
@@ -672,8 +660,8 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
           onPointerMove={pointerMove}
           onPointerUp={pointerUp}
           onPointerCancel={pointerUp}
-          className="codedna-map-grid relative mt-3 cursor-grab touch-pan-y select-none overflow-hidden rounded-xl border border-line active:cursor-grabbing"
-          style={{ height }}
+          className={cn('codedna-map-grid relative mt-3 cursor-grab touch-pan-y select-none overflow-hidden rounded-xl border border-line active:cursor-grabbing', fill && 'min-h-[240px] flex-1')}
+          style={fill ? undefined : { height }}
         >
           <div className={cn('absolute left-0 top-0 origin-top-left', smooth && 'transition-transform duration-500 ease-[cubic-bezier(.22,.8,.3,1)]')} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})`, width: map.width, height: map.height }} onTransitionEnd={() => setSmooth(false)}>
             {map.lanes.map((lane) => (
@@ -739,12 +727,12 @@ export function FlowExplorer({ feature, trip, choices, shown, base, onPick, onCh
             </span>
           ))}
         </div>
-        <p id="flow-map-help" className="mt-2 text-[12px] text-muted">
+        <p id="flow-map-help" className={cn('mt-2 text-[12px] text-muted', fill && 'max-md:sr-only')}>
           Arrows follow the order of the traced code. Drag to move · Ctrl + scroll or + / − to zoom · 0 fits the flow · ← → walk from stop to stop.
         </p>
         <p className="sr-only" aria-live="polite">{`${selected + 1} of ${count}: ${itemName(item)}`}</p>
       </div>
-      <aside aria-label="Inspector" className="min-w-0 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:self-start xl:overflow-y-auto xl:pr-1">
+      <aside aria-label="Inspector" className={fill ? 'min-h-0 min-w-0 overflow-y-auto pr-1 max-lg:max-h-[45vh]' : 'min-w-0 xl:sticky xl:top-6 xl:max-h-[calc(100vh-3rem)] xl:self-start xl:overflow-y-auto xl:pr-1'}>
         <Inspector item={item} index={selected} count={count} shown={shown} forks={forks.get(selected) ?? []} feature={feature} base={base} onPick={onPick} onChoose={choose} onMove={walkButtons ? (delta) => pick(selected + delta) : undefined} />
       </aside>
     </div>

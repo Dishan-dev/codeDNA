@@ -98,3 +98,36 @@ test('the map and its inspector pass the accessibility checks', async ({ page })
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
 });
+
+test('a flow opens full screen with every flow beside it, and switching flows keeps it full screen', async ({ page }) => {
+  await openPlaceOrder(page);
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  const stage = page.getByRole('dialog', { name: 'Flow map, full screen: Place order' });
+  await expect(stage.getByRole('group', { name: 'Flow map: Place order' })).toBeVisible();
+  await expect(stage.getByRole('button', { name: 'Exit full screen' })).toBeFocused();
+  const flows = stage.getByRole('navigation', { name: 'Flows' });
+  await expect(flows.getByRole('link', { name: /Place order/ })).toHaveAttribute('aria-current', 'page');
+  // Another flow, straight from the sidebar: still full screen, now on that flow.
+  await flows.getByRole('link', { name: /Apply coupon/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Flow map, full screen: Apply coupon' }).getByRole('group', { name: 'Flow map: Apply coupon' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Apply coupon' })).toBeAttached();
+  const results = await new AxeBuilder({ page }).include('[role="dialog"]').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => violation.id)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Flow map: Apply coupon' })).toBeVisible();
+});
+
+test('the app map opens full screen; picking a line frames it and leads to its flow, still full screen', async ({ page }) => {
+  await page.goto('/r/snackshop');
+  await page.getByRole('region', { name: 'The app as a map' }).getByRole('button', { name: 'Full screen' }).click();
+  const stage = page.getByRole('dialog', { name: /Transit map of snackshop, full screen/i });
+  await expect(stage.getByRole('group', { name: /Transit map of/ })).toBeVisible();
+  await stage.getByRole('navigation', { name: 'Lines' }).getByRole('button', { name: /Place order/ }).click();
+  await expect(stage.getByRole('list', { name: 'Stations on Place order' })).toBeVisible();
+  await stage.getByRole('link', { name: /Explore this flow/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Flow map, full screen: Place order' })).toBeVisible();
+  await page.getByRole('button', { name: 'Exit full screen' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Place order' })).toBeVisible();
+});

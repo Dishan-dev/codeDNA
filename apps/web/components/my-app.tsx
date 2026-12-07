@@ -297,7 +297,7 @@ export function MyApp() {
 
   return (
     <>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] xl:grid-cols-[300px_minmax(0,1fr)_420px] xl:gap-8 2xl:grid-cols-[320px_minmax(0,1fr)_460px]" style={{ '--part': partHue(parts, part.title) } as CSSProperties}>
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] xl:grid-cols-[260px_minmax(0,1fr)_360px] xl:gap-8 2xl:grid-cols-[300px_minmax(0,1fr)_420px]" style={{ '--part': partHue(parts, part.title) } as CSSProperties}>
         {/* 1 · The app and its parts */}
         <aside aria-label="Your app" className="min-w-0 overflow-x-hidden lg:col-span-2 xl:sticky xl:top-8 xl:col-span-1 xl:max-h-[calc(100vh-4rem)] xl:self-start xl:overflow-y-auto xl:pb-4">
           <Eyebrow>{bundle.framework.label}</Eyebrow>
@@ -402,7 +402,7 @@ export function MyApp() {
               <DnaPath entries={entries} selectedId={current?.lesson.id} playingId={play?.id} onSelect={select} label={`Lessons in ${part.title}`} reduced={reduced} />
             </div>
           ) : (
-            <p className="relative mt-6 rounded-xl border border-dashed border-line bg-surface p-4 text-[14px] text-muted">No lessons here: this part only has small details, like typing or opening a link.</p>
+            <p className="relative mt-6 rounded-xl border border-dashed border-line glass p-4 text-[14px] text-muted">No lessons here: this part only has small details, like typing or opening a link.</p>
           )}
 
           {quiet.length || (!order.length && part.areas.length === 1) ? (
@@ -415,7 +415,7 @@ export function MyApp() {
           ) : null}
 
           {nextPart ? (
-            <button type="button" onClick={() => pickPart(index + 1)} className={cn('relative mt-6 flex w-full items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-left text-[14px] text-muted shadow-card hover:border-accent/50 hover:text-ink', focus)}>
+            <button type="button" onClick={() => pickPart(index + 1)} className={cn('relative mt-6 flex w-full items-center justify-between gap-3 rounded-xl border border-line glass px-4 py-3 text-left text-[14px] text-muted shadow-card hover:border-accent/50 hover:text-ink', focus)}>
               <span>
                 Next part: <span className="font-semibold text-ink">{nextPart.title}</span>
               </span>
@@ -425,7 +425,7 @@ export function MyApp() {
         </section>
 
         {/* 3 · The chosen lesson */}
-        <aside aria-label="Lesson details" className="relative hidden overflow-hidden rounded-xl border border-line bg-surface p-6 shadow-card lg:sticky lg:top-8 lg:block lg:max-h-[calc(100vh-4rem)] lg:self-start lg:overflow-y-auto xl:p-7">
+        <aside aria-label="Lesson details" className="relative hidden overflow-hidden rounded-xl border border-line glass p-6 shadow-card lg:sticky lg:top-8 lg:block lg:max-h-[calc(100vh-4rem)] lg:self-start lg:overflow-y-auto xl:p-7">
           <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[rgb(var(--part)/0.14)] to-transparent" aria-hidden="true" />
           <div className="absolute inset-x-0 top-0 h-1 bg-[rgb(var(--part))]" aria-hidden="true" />
           <div className="relative">{inspector ?? <p className="text-[14px] text-muted">Pick a lesson on the strand to see it here.</p>}</div>

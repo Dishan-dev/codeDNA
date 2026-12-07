@@ -6,7 +6,7 @@ import type { Feature } from '@codedna/shared';
 import { flowTrip } from '@/lib/flow-model';
 import { buildNetwork, lineColors } from '@/lib/network';
 import { isMain, pageText, partIcon, partsOf, uniqueFlows } from '@/lib/flows';
-import { flowViews, type FlowState } from '@/lib/qa-flows';
+import { flowViews } from '@/lib/qa-flows';
 import { useLiveQa } from '@/lib/qa-live';
 import { scanQuality, SEVERITY_ORDER, type Finding } from '@/lib/quality';
 import { cn } from '@/lib/utils';
@@ -15,31 +15,15 @@ import { HomeTest } from './home-test';
 import { LineRoute, MapKey, StationInfo } from './network-panel';
 import { LineBadge, TransitMap, type Lens } from './transit-map';
 import { Glossed } from './glossary';
+import { HEALTH, HealthLight, healthOf, type Health } from './health';
+import { FlowSwitcher, FullScreenButton, MapStage, setFlowsFull } from './map-stage';
 import { useRepo } from './repo-shell';
 import { ButtonLink, Card, focus } from './ui';
 
-/** A flow's health in one word, with its light. Colour always comes with the word. */
-export type Health = 'works' | 'broken' | 'look' | 'untested' | 'testing';
-export const HEALTH: Record<Health, { label: string; light: string; text: string }> = {
-  broken: { label: 'Broken', light: 'bg-danger shadow-[0_0_8px_1px_rgb(var(--color-danger)/0.7)]', text: 'text-danger' },
-  look: { label: 'To look at', light: 'bg-warning shadow-[0_0_8px_1px_rgb(var(--color-warning)/0.6)]', text: 'text-warning' },
-  works: { label: 'Works', light: 'codedna-signal', text: 'text-success' },
-  testing: { label: 'Testing…', light: 'bg-accent animate-pulse', text: 'text-ink' },
-  untested: { label: 'Not tested', light: 'bg-line', text: 'text-muted' },
-};
-export function healthOf(state: FlowState | undefined): Health {
-  if (state === 'failed') return 'broken';
-  if (state === 'warning') return 'look';
-  if (state === 'passed') return 'works';
-  if (state === 'running') return 'testing';
-  return 'untested';
-}
+export { HEALTH, HealthLight, healthOf, type Health } from './health';
 const LINES: Lens = { kind: 'lines' };
 const ORDER: Record<Health, number> = { broken: 0, look: 1, testing: 2, works: 3, untested: 4 };
 
-export function HealthLight({ health, className }: { health: Health; className?: string }) {
-  return <span className={cn('inline-block h-2 w-2 shrink-0 rounded-full', HEALTH[health].light, className)} aria-hidden="true" />;
-}
 
 interface FlowItem {
   feature: Feature;
@@ -184,6 +168,7 @@ export function Home() {
   const colors = useMemo(() => lineColors(bundle), [bundle]);
   const [station, setStation] = useState<string>();
   const [line, setLine] = useState<string>();
+  const [full, setFull] = useState(false);
   const lineOf = (id: string) => network.lines.find((item) => item.feature.id === id);
   /** The network's line for a flow (repeats of a flow share one line). */
   const networkId = (id: string) => network.lines.find((item) => colors.get(item.feature.id) === colors.get(id))?.feature.id ?? id;
@@ -196,6 +181,40 @@ export function Home() {
     { health: 'untested' as const, n: count('untested') + count('testing'), text: 'not tested' },
   ].filter((item) => item.n);
   const short = bundle.name.replace(/^.*\//, '');
+  const transitMap = (fill: boolean) => (
+    <TransitMap
+      network={network}
+      label={`Transit map of ${short}`}
+      lens={LINES}
+      selected={station}
+      focusLine={line}
+      onSelect={(id) => setStation(id === station ? undefined : id)}
+      onLine={(id) => {
+        setLine(id === line ? undefined : id);
+        setStation(undefined);
+      }}
+      fill={fill}
+      height={Math.min(720, Math.max(360, network.height * 0.7 + 56))}
+      toolbar={
+        <>
+          {fill ? null : <FullScreenButton onClick={() => setFull(true)} />}
+          {line ? (
+            <button type="button" onClick={() => setLine(undefined)} className={cn('glass-pane inline-flex h-[42px] items-center gap-2 rounded-lg border border-line px-3 text-[13px] font-bold text-muted hover:text-ink', focus)}>
+              {lineOf(line) ? <LineBadge line={lineOf(line)!} size="sm" /> : null}
+              Show every line
+            </button>
+          ) : null}
+        </>
+      }
+    />
+  );
+  const panel = selectedStation ? (
+    <StationInfo network={network} station={selectedStation} lineExtra={(item) => <HealthLight health={healthOf(views.get(item.feature.id)?.state)} />} />
+  ) : line && lineOf(line) ? (
+    <LineRoute network={network} line={lineOf(line)!} onStation={setStation} {...(full ? { onExplore: () => setFlowsFull(true) } : {})} />
+  ) : (
+    <MapKey />
+  );
 
   return (
     <>
@@ -259,40 +278,42 @@ export function Home() {
             The app as a map
           </h2>
           <p className="mt-1 max-w-3xl text-[14px] text-muted">Every flow is a line from what a person does to where it ends. Pick a station to see the file and every flow that goes through it.</p>
-          <div className="mt-4 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-            <div className="min-w-0">
-              <TransitMap
-                network={network}
-                label={`Transit map of ${short}`}
-                lens={LINES}
-                selected={station}
-                focusLine={line}
-                onSelect={(id) => setStation(id === station ? undefined : id)}
-                onLine={(id) => {
-                  setLine(id === line ? undefined : id);
-                  setStation(undefined);
-                }}
-                height={Math.min(720, Math.max(360, network.height * 0.7 + 56))}
-                toolbar={
-                  line ? (
-                    <button type="button" onClick={() => setLine(undefined)} className={cn('inline-flex items-center gap-2 rounded-lg border border-line px-2.5 py-1.5 text-[13px] font-semibold text-muted hover:text-ink', focus)}>
-                      {lineOf(line) ? <LineBadge line={lineOf(line)!} size="sm" /> : null}
-                      Show every line
-                    </button>
-                  ) : undefined
-                }
-              />
+          {full ? (
+            <MapStage
+              label={`Transit map of ${short}, full screen`}
+              onClose={() => setFull(false)}
+              sidebar={
+                <FlowSwitcher
+                  heading="Lines"
+                  current={line}
+                  onPick={(feature) => {
+                    const id = networkId(feature.id);
+                    setLine(id === line ? undefined : id);
+                    setStation(undefined);
+                  }}
+                />
+              }
+              title={
+                <>
+                  <h2 className="min-w-0 truncate text-[17px] font-extrabold text-ink">{`${short} as a map`}</h2>
+                </>
+              }
+            >
+              <div className="flex h-full min-h-0 flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_320px]">
+                <div className="flex min-h-[55vh] min-w-0 flex-1 flex-col lg:min-h-0">{transitMap(true)}</div>
+                <aside aria-label="On the map" className="min-h-0 min-w-0 overflow-y-auto rounded-xl border border-line glass p-4 max-lg:max-h-[40vh]">
+                  {panel}
+                </aside>
+              </div>
+            </MapStage>
+          ) : (
+            <div className="mt-4 grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+              <div className="min-w-0">{transitMap(false)}</div>
+              <aside aria-label="On the map" className="min-w-0 rounded-xl border border-line glass p-4 xl:self-start">
+                {panel}
+              </aside>
             </div>
-            <aside aria-label="On the map" className="min-w-0 rounded-xl border border-line bg-surface p-4 xl:self-start">
-              {selectedStation ? (
-                <StationInfo network={network} station={selectedStation} lineExtra={(item) => <HealthLight health={healthOf(views.get(item.feature.id)?.state)} />} />
-              ) : line && lineOf(line) ? (
-                <LineRoute network={network} line={lineOf(line)!} onStation={setStation} />
-              ) : (
-                <MapKey />
-              )}
-            </aside>
-          </div>
+          )}
         </section>
       )}
 
@@ -310,7 +331,7 @@ export function Home() {
                 <span className="font-semibold normal-case tracking-normal">{part.main.length ? `· ${part.main.length} flow${part.main.length === 1 ? '' : 's'}` : ''}</span>
               </h3>
               {part.main.length ? (
-                <ul className="mt-2 rounded-xl border border-line bg-surface">
+                <ul className="mt-2 rounded-xl border border-line glass">
                   {part.main.map((item) => (
                     <LineRow
                       key={item.feature.id}

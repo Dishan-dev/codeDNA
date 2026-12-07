@@ -7,7 +7,7 @@ import { saveAppUrl, savedAppUrl, type LiveQa } from '@/lib/qa-live';
 import { cn } from '@/lib/utils';
 import { Command } from './qa-results';
 import { useRepo } from './repo-shell';
-import { Card, focus } from './ui';
+import { Card, Segmented, focus } from './ui';
 
 const button = (tone: 'primary' | 'secondary' | 'danger') =>
   cn(
@@ -69,7 +69,7 @@ export function ConfirmSend({ open, url, deployed, onCancel, onConfirm }: { open
     if (!open && element.open) element.close();
   }, [open]);
   return (
-    <dialog ref={dialog} aria-labelledby={titleId} onCancel={onCancel} className="w-[min(92vw,520px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-lift backdrop:bg-black/40">
+    <dialog ref={dialog} aria-labelledby={titleId} onCancel={onCancel} className="w-[min(92vw,520px)] rounded-xl border border-line glass p-0 text-ink shadow-lift backdrop:bg-black/40">
       <div className="p-6">
         <h2 id={titleId} className="flex items-center gap-2 text-[18px] font-semibold">
           <Icon name="logic" className="h-5 w-5 text-warning" /> Send test data to {url}?
@@ -137,7 +137,7 @@ function AddressField({ settings, hint, warning }: { settings: RunSettings; hint
         placeholder="http://localhost:3000 or https://my-app.vercel.app"
         aria-invalid={problem ? true : undefined}
         aria-describedby={`${id}-hint`}
-        className={cn('mt-2 h-11 w-full rounded-xl border bg-surface px-3 font-mono text-[14px] text-ink placeholder:text-muted/70', problem ? 'border-danger' : warning ? 'border-warning/70' : 'border-line', focus)}
+        className={cn('mt-2 h-11 w-full rounded-xl border glass px-3 font-mono text-[14px] text-ink placeholder:text-muted/70', problem ? 'border-danger' : warning ? 'border-warning/70' : 'border-line', focus)}
       />
       <p id={`${id}-hint`} className={cn('mt-1.5 text-[12.5px]', problem ? 'text-danger' : warning ? 'text-warning' : 'text-muted')}>
         {note ?? hint}
@@ -266,7 +266,7 @@ function TokenForm({ repo, gh }: { repo: string; gh: GithubQaState }) {
           <label htmlFor={tokenId} className={label}>
             GitHub token
           </label>
-          <input id={tokenId} type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="github_pat_…" className={cn('mt-2 h-10 w-full rounded-xl border border-line bg-surface px-3 font-mono text-[13px] text-ink', focus)} />
+          <input id={tokenId} type="password" autoComplete="off" spellCheck={false} value={token} onChange={(event) => setToken(event.target.value)} placeholder="github_pat_…" className={cn('mt-2 h-10 w-full rounded-xl border border-line glass px-3 font-mono text-[13px] text-ink', focus)} />
         </div>
         <button type="submit" className={button('secondary')} disabled={!token.trim()}>
           Connect
@@ -489,13 +489,7 @@ export function QaRunPanel({ live, settings, onRun, runLabel = 'Test all flows',
         <Icon name="play" className="h-4 w-4 text-accent" /> Test in a browser
       </h2>
       <p className="mt-0.5 text-[13px] text-muted">The browser runs on your computer or on GitHub — never on CodeDNA’s servers — then the results show up here.</p>
-      <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Where to test">
-        {tabs.map(([id, text]) => (
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)} className={cn('h-9 rounded-xl border px-3 text-[13px] font-medium transition-colors', tab === id ? 'border-accent bg-accent-soft text-ink' : 'border-line bg-surface text-muted hover:text-ink', focus)}>
-            {text}
-          </button>
-        ))}
-      </div>
+      <Segmented className="mt-4" label="Where to test" value={tab} onChange={setTab} options={tabs.map(([id, text]) => ({ id, label: text }))} />
       <div className="mt-4">
         {tab === 'deployed' ? (
           <div className="space-y-4">

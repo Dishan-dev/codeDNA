@@ -12,7 +12,7 @@ import { QaResults, RunQaHelp } from './qa-results';
 import { StationInfo } from './network-panel';
 import { useRepo } from './repo-shell';
 import { TransitMap, type Lens } from './transit-map';
-import { Card, PageHeader, focus } from './ui';
+import { Card, PageHeader, Segmented, focus } from './ui';
 
 const TRIED_KEY = (id: string) => `codedna:qa-tried:${id}`;
 type Tab = 'findings' | 'edge' | 'runs';
@@ -68,7 +68,7 @@ export function QualityPage() {
 
   return (
     <>
-      <PageHeader eyebrow={<span className="text-[12px] font-semibold uppercase tracking-wider text-accent">Deliver</span>} title="Quality">
+      <PageHeader title="Quality">
         Where flows are risky and the edge cases worth trying, read from the code — and, when you run the QA agent on your computer, what your tests and a real browser found.
       </PageHeader>
 
@@ -92,23 +92,15 @@ export function QualityPage() {
             }}
             height={Math.min(640, Math.max(340, network.height * 0.66 + 56))}
             toolbar={
-              <div role="group" aria-label="Risk level" className="inline-flex flex-wrap rounded-lg border border-line bg-surface p-0.5">
-                {(['all', ...SEVERITY_ORDER] as const).map((level) => (
-                  <button
-                    key={level}
-                    type="button"
-                    aria-pressed={severity === level}
-                    onClick={() => {
-                      setSeverity(level);
-                      setTab('findings');
-                    }}
-                    className={cn('inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-bold', severity === level ? 'bg-accent text-on-accent' : 'text-muted hover:text-ink', focus)}
-                  >
-                    {level === 'all' ? null : <span className={cn('h-2 w-2 rounded-full', SEVERITY[level].dot)} aria-hidden="true" />}
-                    {level === 'all' ? `All · ${report.findings.length}` : `${SEVERITY[level].label} · ${report.counts[level]}`}
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                label="Risk level"
+                value={severity}
+                onChange={(level) => {
+                  setSeverity(level);
+                  setTab('findings');
+                }}
+                options={[{ id: 'all' as const, label: 'All', count: report.findings.length }, ...SEVERITY_ORDER.map((level) => ({ id: level, label: SEVERITY[level].label, count: report.counts[level], dot: SEVERITY[level].dot }))]}
+              />
             }
           />
         </div>
@@ -116,27 +108,18 @@ export function QualityPage() {
 
       <div className="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0">
-          <div role="tablist" aria-label="Quality views" className="inline-flex gap-1 rounded-lg border border-line bg-surface p-0.5">
-            {(
-              [
-                ['findings', `Findings · ${report.findings.length}`],
-                ['edge', `Edge cases · ${triedCount}/${totalCases} tried`],
-                ['runs', qa.report ? `Test runs · ${runs}` : 'Test runs'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={tab === id}
-                aria-controls="quality-panel"
-                onClick={() => setTab(id)}
-                className={cn('h-9 rounded-md px-4 text-[14px] font-bold', tab === id ? 'bg-surface-2 text-ink shadow-[inset_0_-3px_0_rgb(var(--color-accent))]' : 'text-muted hover:text-ink', focus)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            tabs
+            label="Quality views"
+            controls="quality-panel"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { id: 'findings', label: 'Findings', count: report.findings.length },
+              { id: 'edge', label: 'Edge cases', count: `${triedCount}/${totalCases} tried` },
+              { id: 'runs', label: 'Test runs', ...(qa.report ? { count: runs } : {}) },
+            ]}
+          />
 
           <div id="quality-panel" role="tabpanel" className="mt-4">
             {tab === 'runs' ? (
@@ -145,7 +128,7 @@ export function QualityPage() {
               shown.length ? (
                 <>
                 {selected ? (
-                  <div className="mb-3 rounded-xl border border-line bg-surface p-4">
+                  <div className="mb-3 rounded-xl border border-line glass p-4">
                     <StationInfo network={network} station={selected} />
                     <button type="button" onClick={() => setStation(undefined)} className={cn('mt-3 text-[13px] font-semibold text-accent hover:underline', focus)}>
                       Show every finding
@@ -184,7 +167,7 @@ export function QualityPage() {
                   if (!feature) return null;
                   const done = cases.filter((item) => tried.has(`${id}|${item}`)).length;
                   return (
-                    <li key={id} className="rounded-xl border border-line bg-surface p-4 sm:p-5">
+                    <li key={id} className="rounded-xl border border-line glass p-4 sm:p-5">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <h3 className="text-[16px] font-semibold text-ink">{feature.title}</h3>
                         <span className="text-[12.5px] tabular-nums text-muted">{`${done} of ${cases.length} tried`}</span>
