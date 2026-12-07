@@ -168,3 +168,32 @@ export function problemsFrom(features: readonly Feature[], report: QaReport | un
 
 /** Local addresses where an app in development usually runs, as `codedna test` looks for them. */
 export const DEV_PORTS = [3000, 3001, 3002, 5173, 4321, 8080] as const;
+
+/** The transit-line hues, as in the web app's parts. Each is a colour this extension contributes. */
+export type Hue = 'teal' | 'violet' | 'sky' | 'rose' | 'emerald' | 'amber' | 'slate';
+const PART_HUES: readonly Hue[] = ['teal', 'violet', 'sky', 'rose', 'emerald'];
+const CALM = new Set(['Behind the scenes', 'Home page', 'Other']);
+
+/** A part's colour: sign-in is amber, the general parts are calm, the app's own parts take turns. */
+export function partHue(parts: readonly { title: string }[], title: string): Hue {
+  if (title === 'Signing in') return 'amber';
+  if (CALM.has(title)) return 'slate';
+  const own = parts.filter((part) => part.title !== 'Signing in' && !CALM.has(part.title));
+  return PART_HUES[Math.max(0, own.findIndex((part) => part.title === title)) % PART_HUES.length]!;
+}
+
+/** Which lane of the map a step runs in: on the screen, on the wire, on the server, or in the data. */
+export type Lane = 'screen' | 'wire' | 'server' | 'data';
+export const STAGE_LANE: Record<StepStage, Lane> = {
+  click: 'screen',
+  form: 'screen',
+  client: 'screen',
+  screen: 'screen',
+  request: 'wire',
+  response: 'wire',
+  server: 'server',
+  check: 'server',
+  logic: 'server',
+  external: 'server',
+  database: 'data',
+};
