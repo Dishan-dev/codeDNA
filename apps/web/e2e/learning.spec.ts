@@ -7,8 +7,18 @@ import { buildJourneys, type Lesson, type RepoBundle } from '@codedna/shared';
 const bundle = (): RepoBundle => JSON.parse(readFileSync(join(__dirname, '..', 'public', 'starters', 'snackshop.json'), 'utf8')) as RepoBundle;
 const lessonTitled = (title: string): Lesson => Object.values(bundle().plan.lessons).find((lesson) => lesson.title === title)!;
 
+test('GitHub routes load without CommonJS support for ES modules', async ({ request }) => {
+  const imported = await request.post('/api/github/import', { data: { url: 'https://github.com/acme/shop' } });
+  expect(imported.status()).toBe(403);
+  expect((await imported.json()).error.code).toBe('disabled');
+
+  const missing = await request.get(`/api/github/bundle/gh-missing-${Date.now()}`);
+  expect(missing.status()).toBe(404);
+  expect((await missing.json()).error.code).toBe('not_found');
+});
+
 test('the GitHub form checks the link and explains when importing is switched off', async ({ page }) => {
-  // The test server runs in production mode without CODEDNA_GITHUB_IMPORT, so importing is off.
+  // The test server runs in production mode with CODEDNA_GITHUB_IMPORT=off.
   await page.goto('/#start');
   const input = page.getByRole('textbox', { name: 'Public GitHub repo' });
   await input.fill('https://gitlab.com/acme/shop');
