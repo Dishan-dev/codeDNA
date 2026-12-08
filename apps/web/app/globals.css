@@ -565,3 +565,134 @@ body::before {
     display: none;
   }
 }
+
+/*
+ * Dropdowns in the map's design. Every browser gets the chevron and dark options; browsers with
+ * customisable selects also get a styled list (panel, yellow selection and tick). Still a real
+ * <select>, so keyboards, screen readers and phone pickers keep working.
+ */
+@layer components {
+  .codedna-select {
+    appearance: none;
+    cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2397a2ba' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.85rem center;
+    transition: border-color 150ms;
+  }
+  .codedna-select:hover {
+    border-color: rgb(var(--color-accent) / 0.6);
+  }
+  .codedna-select option,
+  .codedna-select optgroup {
+    background-color: rgb(var(--color-surface));
+    color: rgb(var(--color-ink));
+  }
+
+  @supports (appearance: base-select) {
+    .codedna-select,
+    .codedna-select::picker(select) {
+      appearance: base-select;
+    }
+    .codedna-select {
+      display: inline-flex;
+      align-items: center;
+      background-image: none;
+    }
+    .codedna-select::picker-icon {
+      content: '';
+      width: 12px;
+      height: 12px;
+      margin-left: auto;
+      padding-left: 0.5rem;
+      background: rgb(var(--color-muted));
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right center / 12px 12px no-repeat;
+      transition: rotate 200ms;
+    }
+    .codedna-select:open::picker-icon {
+      rotate: 180deg;
+      background: rgb(var(--color-accent));
+    }
+    .codedna-select:open {
+      border-color: rgb(var(--color-accent) / 0.7);
+    }
+    .codedna-select::picker(select) {
+      margin-top: 6px;
+      max-height: min(360px, 60vh);
+      padding: 6px;
+      border: 1px solid rgb(var(--color-line));
+      border-radius: 12px;
+      background: rgb(var(--color-surface) / 0.98);
+      box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.7);
+      color: rgb(var(--color-ink));
+      opacity: 0;
+      translate: 0 -4px;
+      transition: opacity 140ms, translate 140ms, overlay 140ms allow-discrete, display 140ms allow-discrete;
+    }
+    .codedna-select:open::picker(select) {
+      opacity: 1;
+      translate: 0 0;
+    }
+    @starting-style {
+      .codedna-select:open::picker(select) {
+        opacity: 0;
+        translate: 0 -4px;
+      }
+    }
+    .codedna-select option {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      min-height: 36px;
+      padding: 0.4rem 0.6rem;
+      border-radius: 8px;
+      background: transparent;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .codedna-select option:hover,
+    .codedna-select option:focus-visible {
+      background: rgb(255 255 255 / 0.06);
+      outline: none;
+    }
+    .codedna-select option:checked {
+      background: rgb(var(--color-accent-soft));
+      color: rgb(var(--color-accent));
+      font-weight: 700;
+    }
+    .codedna-select option::checkmark {
+      order: 1;
+      margin-left: auto;
+      color: rgb(var(--color-accent));
+    }
+    .codedna-select optgroup {
+      background: transparent;
+      padding-top: 0.35rem;
+    }
+    .codedna-select optgroup legend {
+      padding: 0.35rem 0.6rem 0.2rem;
+      font-size: 10.5px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgb(var(--color-muted));
+    }
+  }
+}
+
+/* Outside the layer so it wins over px-* utilities: room for the chevron. */
+.codedna-select {
+  padding-right: 2.25rem;
+}
+@supports (appearance: base-select) {
+  .codedna-select {
+    padding-right: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .codedna-select::picker(select),
+  .codedna-select::picker-icon {
+    transition: none;
+  }
+}

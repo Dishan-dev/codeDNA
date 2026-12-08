@@ -269,7 +269,7 @@ export function TransitMap(props: TransitMapProps) {
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Map scope">
         {props.toolbar}
         <button type="button" aria-pressed={!!overview && !part} className={cn(button, overview && !part ? 'border-accent bg-accent-soft text-accent' : 'border-line text-muted hover:text-ink')} onClick={() => changeScope({ kind: 'overview' })}>Overview</button>
-        <select aria-label="Map part" value={part?.title ?? ''} onChange={(event) => changeScope(event.target.value ? { kind: 'part', title: event.target.value } : { kind: 'overview' })} className={cn('h-10 min-w-0 max-w-full rounded-lg border border-line bg-surface px-3 text-[13px] text-ink sm:max-w-[240px]', focus)}>
+        <select aria-label="Map part" value={part?.title ?? ''} onChange={(event) => changeScope(event.target.value ? { kind: 'part', title: event.target.value } : { kind: 'overview' })} className={cn('codedna-select h-10 min-w-0 max-w-full rounded-lg border border-line bg-surface px-3 text-[13px] text-ink sm:max-w-[240px]', focus)}>
           <option value="">Choose a part</option>
           {parts.map((item) => <option key={item.title} value={item.title}>{item.title} ({item.lines.length})</option>)}
         </select>
