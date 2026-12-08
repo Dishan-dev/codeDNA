@@ -72,3 +72,17 @@ test('overview search, full screen and mobile keep large maps usable', async ({ 
   const results = await new AxeBuilder({ page }).include('section[aria-labelledby="network-heading"]').withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(results.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact ?? '')).map((violation) => violation.id)).toEqual([]);
 });
+
+test('the big-picture map shows every part as a line and opens one', async ({ page }) => {
+  const overview = page.getByRole('region', { name: 'App map overview' });
+  const map = overview.getByRole('group', { name: /^Map of 4 parts/ });
+  await expect(map).toBeVisible();
+  await expect(map.getByRole('button')).toHaveCount(4);
+  await expect(overview.getByRole('list', { name: 'Shared files' })).toBeVisible();
+  await page.screenshot({ path: process.env.CODEDNA_SHOT ?? 'test-results/part-map.png', fullPage: true });
+  expect((await new AxeBuilder({ page }).include('[aria-label="App map overview"]').withTags(['wcag2a', 'wcag2aa']).analyze()).violations).toEqual([]);
+  const admin = map.getByRole('button', { name: /^Admin: 12 flows/ });
+  await admin.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('region', { name: 'Flows in Admin' })).toBeVisible();
+});

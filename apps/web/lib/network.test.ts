@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { RepoBundle } from '@codedna/shared';
-import { buildNetwork, layoutNetwork, LINE_GAP, lineColors, lineOffset, needsOverview, networkParts, reach, stationsAt, trackPath, trackPoints } from './network';
+import { buildNetwork, layoutNetwork, LINE_GAP, lineColors, lineOffset, needsOverview, networkParts, partMap, reach, stationsAt, trackPath, trackPoints } from './network';
 
 const bundle = JSON.parse(readFileSync(join(__dirname, '..', 'public', 'starters', 'snackshop.json'), 'utf8')) as RepoBundle;
 const net = buildNetwork(bundle);
@@ -122,5 +122,52 @@ describe('the app as a transit map', () => {
     const colors = lineColors(bundle);
     for (const item of net.lines) expect(colors.get(item.feature.id)).toEqual({ color: item.color, code: item.code });
     expect(stationsAt(net, 'app/actions/favorites.ts:6').map((item) => item.id)).toEqual(['server:app/actions/favorites.ts']);
+  });
+});
+
+describe('the big-picture map', () => {
+  const parts = networkParts(net);
+  const map = partMap(parts);
+
+  it('draws one line per part, through the zones it has stations in', () => {
+    expect(map.rows.map((row) => row.title)).toEqual(parts.map((part) => part.title));
+    for (const [index, row] of map.rows.entries()) {
+      const part = parts[index]!;
+      expect(row.flows).toBe(part.lines.length);
+      expect(row.counts.screen + row.counts.server + row.counts.database).toBe(part.stations.length);
+      expect(row.from).toBeLessThan(row.to);
+      for (const layer of ['screen', 'server', 'database'] as const) {
+        if (!row.counts[layer]) continue;
+        expect(map.zoneX[layer]).toBeGreaterThan(row.from);
+        expect(map.zoneX[layer]).toBeLessThan(row.to);
+      }
+    }
+    expect(map.height).toBeGreaterThan(map.rows.at(-1)!.y);
+  });
+
+  it('joins parts at the files they share, and only those, a few per zone', () => {
+    for (const change of map.interchanges) {
+      expect(change.ys.length).toBeGreaterThan(1);
+      expect(change.parts.length).toBe(change.ys.length);
+      for (const title of change.parts) expect(parts.find((part) => part.title === title)!.stations.some((station) => station.id === change.id)).toBe(true);
+      // It sits on every line it joins, inside its own zone.
+      for (const y of change.ys) {
+        const row = map.rows.find((item) => item.y === y)!;
+        expect(change.x).toBeGreaterThan(row.from);
+        expect(change.x).toBeLessThan(row.to);
+      }
+      expect(change.x).toBeGreaterThan(map.zoneX[change.layer]);
+    }
+    expect(map.interchanges.length).toBeLessThanOrEqual(8);
+    for (const layer of ['screen', 'server', 'database'] as const) expect(map.interchanges.filter((item) => item.layer === layer).length).toBeLessThanOrEqual(4);
+    expect(map.interchanges.map((item) => item.n)).toEqual(map.interchanges.map((_, index) => index + 1));
+  });
+
+  it('stays readable for a big app: many parts, still a few interchanges', () => {
+    const many = Array.from({ length: 14 }, (_, index) => ({ ...parts[index % parts.length]!, title: `Part ${index + 1}` }));
+    const big = partMap(many);
+    expect(big.rows).toHaveLength(14);
+    expect(big.interchanges.length).toBeLessThanOrEqual(8);
+    expect(new Set(big.rows.map((row) => row.y)).size).toBe(14);
   });
 });
