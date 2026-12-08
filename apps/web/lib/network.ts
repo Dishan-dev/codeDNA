@@ -476,6 +476,8 @@ export interface Interchange {
   path: string;
   layer: Layer;
   x: number;
+  /** Its place among the zone's interchanges, left to right. */
+  slot: number;
   /** The rows it joins, top to bottom, and the parts they are. */
   ys: number[];
   parts: string[];
@@ -529,6 +531,7 @@ export function partMap(parts: readonly NetworkPart[]): PartMap {
       path: station.path,
       layer: station.layer,
       x: zoneX[station.layer] + 40 + slot * 24,
+      slot,
       ys: at.map((index) => rows[index]!.y),
       parts: at.map((index) => rows[index]!.title),
     });

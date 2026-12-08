@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { useReducedMotion } from './flow-strip';
 import { focus } from './ui';
 import { NetworkOverview } from './network-overview';
+import { LAYER_SHAPE } from './part-map';
 
 /**
  * The transit map: the whole app, every flow a coloured line, every file a station. One drawing
@@ -207,9 +208,7 @@ function reachedStations(network: Network, lens: Lens): Set<string> | undefined 
 }
 
 function stationShape(station: Station): string {
-  if (station.layer === 'screen') return 'rounded-full';
-  if (station.layer === 'server') return 'rounded-[6px]';
-  return '[border-radius:50%/34%]';
+  return LAYER_SHAPE[station.layer];
 }
 
 function stationLabel(network: Network, station: Station, lens: Lens, findings: Finding[] | undefined, reached: Set<string> | undefined): string {
