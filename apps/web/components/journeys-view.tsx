@@ -547,7 +547,7 @@ function JourneyEditor({
               ]);
           }}
           className={cn(
-            'mt-2 h-10 w-full rounded-xl border border-dashed border-line glass px-3 text-[13.5px] text-ink',
+            'codedna-select mt-2 h-10 w-full rounded-xl border border-dashed border-line glass px-3 text-[13.5px] text-ink',
             focus,
           )}
         >

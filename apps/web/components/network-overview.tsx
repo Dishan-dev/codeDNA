@@ -5,6 +5,7 @@ import { LAYER_TEXT } from '@/lib/flow-model';
 import { partIcon } from '@/lib/flows';
 import { ZONES, type NetLine, type NetworkPart } from '@/lib/network';
 import { cn } from '@/lib/utils';
+import { PartMap } from './part-map';
 import { focus } from './ui';
 
 /** A readable entry into a large graph. Counts describe real stations, not invented edges. */
@@ -44,6 +45,8 @@ export function NetworkOverview({ parts, part, onPart, onLine }: { parts: Networ
           {!lines.length ? <p className="py-8 text-center text-[14px] text-muted">No matching flows. Try a different name or file.</p> : null}
         </>
       ) : (
+        <>
+        {parts.length > 1 ? <PartMap parts={parts} onPart={onPart} /> : null}
         <ul className="mt-6 grid gap-4 sm:grid-cols-2">
           {parts.slice(0, limit).map((item, index) => (
             <li key={item.title}>
@@ -66,6 +69,7 @@ export function NetworkOverview({ parts, part, onPart, onLine }: { parts: Networ
             </li>
           ))}
         </ul>
+        </>
       )}
       {total > limit ? <button type="button" className={cn('mt-5 min-h-11 rounded-lg border border-line px-4 text-[13px] font-bold text-ink hover:border-accent/60', focus)} onClick={() => setLimit((value) => value + 12)}>{`Show more ${showFlows ? 'flows' : 'parts'} (${total - limit} remaining)`}</button> : null}
     </section>
