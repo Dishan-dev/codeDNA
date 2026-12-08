@@ -454,3 +454,84 @@ export function stationsAt(network: Pick<Network, 'stations'>, where: string | u
   const own = network.stations.filter((station) => station.path === path && station.layer !== 'database');
   return own.length ? own : network.stations.filter((station) => station.path === path);
 }
+
+/** One part of the app as a line on the big-picture map. */
+export interface PartRow {
+  title: string;
+  flows: number;
+  /** How many stations the part has in each zone. */
+  counts: Record<Layer, number>;
+  y: number;
+  /** Where its line starts and ends. */
+  from: number;
+  to: number;
+}
+
+/** A file several parts share: an interchange joining their lines. */
+export interface Interchange {
+  id: string;
+  /** Its number in the key under the map. */
+  n: number;
+  label: string;
+  path: string;
+  layer: Layer;
+  x: number;
+  /** The rows it joins, top to bottom, and the parts they are. */
+  ys: number[];
+  parts: string[];
+}
+
+export interface PartMap {
+  rows: PartRow[];
+  interchanges: Interchange[];
+  zoneX: Record<Layer, number>;
+  width: number;
+  height: number;
+}
+
+export const PART_MAP = { left: 170, zone: 220, top: 64, row: 58, room: 130, perZone: 4, shared: 8 } as const;
+
+/**
+ * The whole app at a glance, however big: one line per part (not per flow) across the Screen,
+ * Server and Database zones, a station per zone with how many files it stands for, and the files
+ * several parts share drawn as interchanges joining their lines. Only real stations are counted.
+ */
+export function partMap(parts: readonly NetworkPart[]): PartMap {
+  const { left, zone, top, row, room, perZone, shared: most } = PART_MAP;
+  const zoneX = Object.fromEntries(ZONES.map((layer, index) => [layer, left + index * zone])) as Record<Layer, number>;
+  const rows: PartRow[] = parts.map((part, index) => {
+    const counts = Object.fromEntries(ZONES.map((layer) => [layer, part.stations.filter((station) => station.layer === layer).length])) as Record<Layer, number>;
+    const used = ZONES.filter((layer) => counts[layer] > 0);
+    const first = used[0] ?? 'screen';
+    const last = used.at(-1) ?? first;
+    return { title: part.title, flows: part.lines.length, counts, y: top + index * row, from: zoneX[first] - 26, to: zoneX[last] + room };
+  });
+  // Files more than one part goes through, most shared first, a few per zone so the map stays readable.
+  const owners = new Map<string, { station: Station; rows: number[] }>();
+  parts.forEach((part, index) => {
+    for (const station of part.stations) {
+      const entry = owners.get(station.id) ?? { station, rows: [] };
+      entry.rows.push(index);
+      owners.set(station.id, entry);
+    }
+  });
+  const candidates = [...owners.values()].filter((entry) => entry.rows.length > 1 && ZONES.includes(entry.station.layer)).sort((a, b) => b.rows.length - a.rows.length || a.station.label.localeCompare(b.station.label));
+  const perLayer = new Map<Layer, number>();
+  const interchanges: Interchange[] = [];
+  for (const { station, rows: at } of candidates) {
+    const slot = perLayer.get(station.layer) ?? 0;
+    if (slot >= perZone || interchanges.length >= most) continue;
+    perLayer.set(station.layer, slot + 1);
+    interchanges.push({
+      id: station.id,
+      n: interchanges.length + 1,
+      label: station.label,
+      path: station.path,
+      layer: station.layer,
+      x: zoneX[station.layer] + 40 + slot * 24,
+      ys: at.map((index) => rows[index]!.y),
+      parts: at.map((index) => rows[index]!.title),
+    });
+  }
+  return { rows, interchanges, zoneX, width: left + (ZONES.length - 1) * zone + room + 30, height: top + Math.max(0, rows.length - 1) * row + 40 };
+}
