@@ -1,0 +1,4 @@
+{
+  "expected": [],
+  "exercise": { "page": "/", "flow": "You click “Learn about the club”", "caseKind": "happy-path", "lookCaseKind": "happy-path" }
+}
