@@ -36,3 +36,17 @@ jobs:
           done
           cat /tmp/codedna-dev.log
           exit 1
+  qa-benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node apps/cli/node_modules/playwright-core/cli.js install --with-deps chromium
+      - run: node --test bench/score.test.mjs
+      - run: pnpm bench --check

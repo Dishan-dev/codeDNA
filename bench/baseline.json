@@ -1,0 +1,240 @@
+{
+  "runs": 3,
+  "totalMs": 734413,
+  "results": {
+    "button-crash/look": {
+      "confirmed": [],
+      "missed": [
+        "[\"/\",\"You click “Show summary”\",\"happy-path\"]"
+      ],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        10890,
+        11596,
+        14939
+      ]
+    },
+    "button-crash/full": {
+      "confirmed": [
+        "[\"/\",\"You click “Show summary”\",\"happy-path\"]"
+      ],
+      "missed": [],
+      "falseAlarms": [],
+      "otherFailures": [
+        "journeys/journey:j-xzfmyk"
+      ],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        14584,
+        13561,
+        14035
+      ]
+    },
+    "clean-button/look": {
+      "confirmed": [],
+      "missed": [],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        8495,
+        7623,
+        6984
+      ]
+    },
+    "clean-button/full": {
+      "confirmed": [],
+      "missed": [],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        8796,
+        10233,
+        16619
+      ]
+    },
+    "clean-form/look": {
+      "confirmed": [],
+      "missed": [],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        10909,
+        10347,
+        10250
+      ]
+    },
+    "clean-form/full": {
+      "confirmed": [],
+      "missed": [],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        24415,
+        26147,
+        23868
+      ]
+    },
+    "clean-navigation/look": {
+      "confirmed": [],
+      "missed": [],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        10955,
+        11195,
+        10159
+      ]
+    },
+    "clean-navigation/full": {
+      "confirmed": [],
+      "missed": [],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        9892,
+        10006,
+        10036
+      ]
+    },
+    "double-submit/look": {
+      "confirmed": [],
+      "missed": [
+        "[\"/\",\"You press “Add entry”\",\"double-submit\"]"
+      ],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        9857,
+        9257,
+        9216
+      ]
+    },
+    "double-submit/full": {
+      "confirmed": [],
+      "missed": [
+        "[\"/\",\"You press “Add entry”\",\"double-submit\"]"
+      ],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [
+        "[\"/\",\"You press “Add entry”\",\"double-submit\"]"
+      ],
+      "durationsMs": [
+        22700,
+        22047,
+        22102
+      ]
+    },
+    "empty-field/look": {
+      "confirmed": [],
+      "missed": [
+        "[\"/\",\"You press “Save note”\",\"empty\"]"
+      ],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        9350,
+        9341,
+        9143
+      ]
+    },
+    "empty-field/full": {
+      "confirmed": [
+        "[\"/\",\"You press “Save note”\",\"empty\"]"
+      ],
+      "missed": [],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [
+        "[\"/\",\"You press “Save note”\",\"double-submit\"]"
+      ],
+      "durationsMs": [
+        22069,
+        21679,
+        21709
+      ]
+    },
+    "invalid-email/look": {
+      "confirmed": [],
+      "missed": [
+        "[\"/\",\"You press “Sign up”\",\"wrong-format\"]"
+      ],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        9448,
+        9343,
+        9322
+      ]
+    },
+    "invalid-email/full": {
+      "confirmed": [
+        "[\"/\",\"You press “Sign up”\",\"wrong-format\"]"
+      ],
+      "missed": [],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        26374,
+        26213,
+        25687
+      ]
+    },
+    "signed-out-page/look": {
+      "confirmed": [],
+      "missed": [
+        "[\"/\",\"You click “Open member dashboard”\",\"signed-out\"]"
+      ],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        10190,
+        9783,
+        10023
+      ]
+    },
+    "signed-out-page/full": {
+      "confirmed": [],
+      "missed": [
+        "[\"/\",\"You click “Open member dashboard”\",\"signed-out\"]"
+      ],
+      "falseAlarms": [],
+      "otherFailures": [],
+      "flaky": [],
+      "warnings": [],
+      "durationsMs": [
+        9909,
+        9935,
+        9776
+      ]
+    }
+  }
+}

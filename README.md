@@ -65,6 +65,8 @@ Your code is read on your computer only: nothing is uploaded, and nothing in you
 
 ## Check quality
 
+For development, `pnpm bench` measures the QA engine against eight local Next.js fixtures. See the [QA benchmark baseline](bench/BASELINE.md) for the fixtures, scoring rules and regression check.
+
 - **Quality** — findings and edge cases read from the code, plus the results of the QA agent.
 - **QA agent** — `codedna test` shows its plan and asks before running anything:
   - `tests` runs the project's own `test` script and reads the pass/fail counts (Vitest, Jest, Mocha, node:test).
