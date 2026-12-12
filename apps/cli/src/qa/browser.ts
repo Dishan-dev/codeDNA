@@ -124,12 +124,12 @@ export function closeOnAbort(browser: Browser, signal: AbortSignal | undefined):
 }
 
 /** A browser already on this machine (Chrome, then Edge), or Playwright's own if it is installed. */
-export async function launchBrowser(launch?: (options: LaunchOptions) => Promise<Browser>): Promise<Browser> {
+export async function launchBrowser(launch?: (options: LaunchOptions) => Promise<Browser>, headless = true): Promise<Browser> {
   const start = launch ?? (async (options: LaunchOptions) => (await import('playwright-core')).chromium.launch(options));
   const tried: string[] = [];
   for (const [channel, name] of [['chrome', 'Chrome'], ['msedge', 'Edge'], [undefined, 'Playwright’s Chromium']] as const) {
     try {
-      return await start(channel ? { channel, headless: true } : { headless: true });
+      return await start({ ...(channel ? { channel } : {}), headless });
     } catch (error) {
       // Keep the first line of why, so a browser that is installed but broken isn't reported as missing.
       const why = (error as Error).message

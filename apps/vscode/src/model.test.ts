@@ -32,12 +32,24 @@ describe('the sidebar list', () => {
     const check = (featureId: string, status: 'passed' | 'failed') => ({ id: `flow:${featureId}:reach`, title: 'reach', status, featureId });
     const report = { suites: [{ runner: 'flows', title: 'Flows', status: 'failed', startedAt: '', durationMs: 0, checks: [check(first!.feature.id, 'passed'), check(second!.feature.id, 'failed')] }] } as unknown as QaReport;
     const flows = flowTree(shop.features, report).flatMap((part) => part.flows);
-    expect(flows.find((flow) => flow.feature.id === first!.feature.id)?.health).toBe('works');
+    expect(flows.find((flow) => flow.feature.id === first!.feature.id)?.health).toBe('reachable');
     expect(flows.find((flow) => flow.feature.id === second!.feature.id)?.health).toBe('broken');
     const part = flowTree(shop.features, report).find((item) => item.flows.some((flow) => flow.feature.id === second!.feature.id))!;
     expect(part.flows[0]?.health).toBe('broken');
-    expect(healthSummary(flowTree(shop.features, report))).toMatch(/1 broken · 1 work$/);
+    expect(healthSummary(flowTree(shop.features, report))).toMatch(/1 broken · 1 reachable$/);
     expect(healthSummary(flowTree(shop.features))).toMatch(/flows? · not tested yet$/);
+  });
+
+  it('marks checkout as working when its happy-path check passes', () => {
+    const order = shop.features.find((item) => item.title === 'Place order')!;
+    const report = { suites: [{ runner: 'flows', checks: [{ id: `flow:${order.id}:happy-path`, status: 'passed' }] }] } as QaReport;
+    expect(flowTree([order], report)[0]?.flows[0]?.health).toBe('works');
+  });
+
+  it('includes navigation and secondary buttons in the Testing panel', () => {
+    const everyControl = flowTree(shop.features, undefined, true).flatMap((part) => part.flows);
+    expect(everyControl.some(({ feature }) => feature.entryKind === 'link')).toBe(true);
+    expect(everyControl.some(({ feature }) => feature.entryKind === 'event-handler' && feature.importance === 'detail')).toBe(true);
   });
 });
 

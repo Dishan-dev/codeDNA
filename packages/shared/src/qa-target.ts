@@ -42,6 +42,8 @@ export type QaMode = 'look' | 'full';
 export interface QaRunRequest {
   url: string;
   mode: QaMode;
+  /** Open a visible browser for a local flow run. */
+  showBrowser?: boolean;
   /** Only these features; all when absent. */
   featureIds?: string[];
   /** `journeys` runs user journeys end to end; `flows` (the default) runs each feature's cases. */

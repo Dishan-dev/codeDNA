@@ -11,6 +11,7 @@ const HEALTH_ICON: Record<Health, vscode.ThemeIcon> = {
   works: new vscode.ThemeIcon('pass-filled', new vscode.ThemeColor('codedna.health.works')),
   broken: new vscode.ThemeIcon('error', new vscode.ThemeColor('codedna.health.broken')),
   look: new vscode.ThemeIcon('warning', new vscode.ThemeColor('codedna.health.look')),
+  reachable: new vscode.ThemeIcon('eye', new vscode.ThemeColor('codedna.lane.screen')),
   untested: new vscode.ThemeIcon('circle-large-outline', new vscode.ThemeColor('codedna.health.untested')),
 };
 

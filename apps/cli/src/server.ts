@@ -176,7 +176,7 @@ export async function startLocalServer({ bundle, ui, port = 3737, qaReportPath, 
         return;
       }
       if (request.method !== 'GET' && request.method !== 'HEAD') return send(response, 405, JSON.stringify({ error: 'Read only.' }));
-      if (pathname === `/api/local/qa-session/${id}`) return qa || ai ? send(response, 200, JSON.stringify({ token })) : send(response, 404, JSON.stringify({ error: 'Runs start from the terminal here.' }));
+      if (pathname === `/api/local/qa-session/${id}`) return qa || ai ? send(response, 200, JSON.stringify({ token, showBrowser: Boolean(qa) })) : send(response, 404, JSON.stringify({ error: 'Runs start from the terminal here.' }));
       if (pathname === `/api/local/ai/${id}`) return ai ? send(response, 200, JSON.stringify(ai.status())) : send(response, 404, JSON.stringify({ error: 'No AI helper here.' }));
       if (pathname === `/api/local/journeys/${id}`) {
         if (!project) return send(response, 404, JSON.stringify({ error: 'No project here.' }));

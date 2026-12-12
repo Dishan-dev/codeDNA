@@ -1,9 +1,11 @@
 import * as vscode from 'vscode';
 import { readFile } from 'node:fs/promises';
-import type { QaReport, RepoAnalysis } from '@codedna/shared';
+import { qaTargetOf, type QaReport, type RepoAnalysis } from '@codedna/shared';
 import { analyze } from './cli.js';
 import { answers } from './api.js';
-import { cliCommand, DEV_PORTS, featureSlug, flowTree, healthSummary, problemsFrom, shellQuote, type FlowItem, type PartItem } from './model.js';
+import { findDevScript } from './dev-script.js';
+import { startDevServer } from './dev-server.js';
+import { cliCommand, DEV_PORTS, featureSlug, flowTree, healthSummary, problemsFrom, shellQuote, type FlowItem } from './model.js';
 import { AppPanel } from './panel.js';
 import { FlowTests } from './testing.js';
 import { FlowTree, type Node, type Place } from './tree.js';
@@ -33,7 +35,6 @@ function findRoot(): vscode.Uri | undefined {
 /** What was read and tested, for the Testing and Problems panels. */
 interface Shown {
   root: vscode.Uri;
-  parts: PartItem[];
   analysis: RepoAnalysis;
   report: QaReport | undefined;
 }
@@ -64,7 +65,7 @@ class Sidebar implements vscode.Disposable {
   }
 
   /** Reads the app again. `newRoot` picks the folder again (after a settings change or a refresh). */
-  async load({ newRoot = false, loud = false }: { newRoot?: boolean; loud?: boolean } = {}): Promise<void> {
+  async load({ newRoot = false, loud = false }: { newRoot?: boolean; loud?: boolean } = {}): Promise<RepoAnalysis | undefined> {
     if (newRoot || !this.root) this.useRoot(findRoot());
     const root = this.root;
     if (!root) {
@@ -86,6 +87,7 @@ class Sidebar implements vscode.Disposable {
       this.analysis = analysis;
       this.log.appendLine(`Read ${root.fsPath} in ${((Date.now() - started) / 1000).toFixed(1)} s: ${analysis.features.length} features.`);
       await this.showHealth();
+      if (!running.signal.aborted) return analysis;
     } catch (error) {
       if (running.signal.aborted) return;
       const message = error instanceof Error ? error.message : String(error);
@@ -115,9 +117,10 @@ class Sidebar implements vscode.Disposable {
     const report = await readFile(vscode.Uri.joinPath(root, '.codedna', 'qa-report.json').fsPath, 'utf8')
       .then((text) => JSON.parse(text) as QaReport)
       .catch(() => undefined);
+    if (this.analysis !== analysis || this.root !== root) return;
     const parts = flowTree(analysis.features, report);
     this.tree.show(parts, root);
-    this.onShow({ root, parts, analysis, report });
+    this.onShow({ root, analysis, report });
     this.view.message = parts.length ? '' : 'No flows found yet: no buttons or forms that do something.';
     this.view.description = parts.length ? healthSummary(parts) : '';
   }
@@ -162,7 +165,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const show = (shown: Shown | undefined) => {
     problems.clear();
     if (!shown) return tests.clear();
-    tests.sync(shown.parts, shown.root, shown.report);
+    tests.sync(flowTree(shown.analysis.features, shown.report, true), shown.root, shown.report);
     const byFile = new Map<string, vscode.Diagnostic[]>();
     for (const problem of problemsFrom(shown.analysis.features, shown.report)) {
       const diagnostic = new vscode.Diagnostic(new vscode.Range(problem.line - 1, 0, problem.endLine - 1, 1000), problem.message, problem.severity === 'error' ? vscode.DiagnosticSeverity.Error : vscode.DiagnosticSeverity.Warning);
@@ -173,16 +176,23 @@ export function activate(context: vscode.ExtensionContext): void {
     for (const [path, list] of byFile) problems.set(vscode.Uri.joinPath(shown.root, path), list);
   };
   /** The app to test: the setting, else the address used last time, else what answers on localhost (asked once). */
-  const appUrl = async (folder: vscode.Uri): Promise<string | undefined> => {
+  const appUrl = async (folder: vscode.Uri, liveDefault?: string): Promise<string | undefined> => {
+    const isAllowed = (url: string) => {
+      if (!liveDefault) return true;
+      const target = qaTargetOf(url);
+      return 'kind' in target && target.kind === 'local';
+    };
     const set = config(folder).get<string>('appUrl', '').trim();
-    if (set) return set;
+    if (set && isAllowed(set)) return set;
     const key = `codedna.appUrl:${folder.fsPath}`;
-    const last = context.workspaceState.get<string>(key);
-    if (last && (await answers(last))) return last;
-    const own = panel.running ? await panel.url(command(folder), folder.fsPath).then((url) => new URL(url).port, () => '') : '';
+    const saved = context.workspaceState.get<string>(key);
+    const last = saved && isAllowed(saved) ? saved : undefined;
+    if (last && ((await answers(last)) || liveDefault)) return last;
+    const own = await panel.runningUrl();
+    const ports = liveDefault ? [Number(new URL(liveDefault).port)] : DEV_PORTS;
     let found: string | undefined;
-    for (const port of DEV_PORTS) {
-      if (String(port) === own) continue;
+    for (const port of ports) {
+      if (own && String(port) === new URL(own).port) continue;
       if (await answers(`http://localhost:${port}`, 800)) {
         found = `http://localhost:${port}`;
         break;
@@ -190,9 +200,9 @@ export function activate(context: vscode.ExtensionContext): void {
     }
     const picked = await vscode.window.showInputBox({
       title: 'Which app should CodeDNA test?',
-      value: found ?? last ?? 'http://localhost:3000',
-      prompt: found ? `Found an app at ${found}. Press Enter to test it, or type another address.` : 'Nothing answers on the usual ports. Start your app (e.g. npm run dev), then give its address.',
-      validateInput: (value) => (/^https?:\/\/\S+$/i.test(value.trim()) ? undefined : 'An address like http://localhost:3000'),
+      value: found ?? last ?? liveDefault ?? 'http://localhost:3000',
+      prompt: found ? `Found an app at ${found}. Press Enter to test it, or type another address.` : liveDefault ? 'Enter the localhost address your app uses. CodeDNA can start it if needed.' : 'Nothing answers on the usual ports. Start your app (e.g. npm run dev), then give its address.',
+      validateInput: (value) => (/^https?:\/\/\S+$/i.test(value.trim()) && isAllowed(value) ? undefined : 'Enter an address like http://localhost:3000.'),
       ignoreFocusOut: true,
     });
     if (!picked) return undefined;
@@ -201,13 +211,16 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   const tests = new FlowTests({
     log,
-    page: async () => {
-      const folder = sidebar.root ?? findRoot();
-      return folder ? panel.serverFor(command(folder), folder.fsPath) : undefined;
-    },
-    appUrl: async () => {
-      const folder = sidebar.root ?? findRoot();
-      return folder ? appUrl(folder) : undefined;
+    page: (folder, live) => panel.serverFor(command(folder), folder.fsPath, live),
+    appUrl,
+    liveTarget: async (folder) => {
+      const scope = vscode.workspace.getWorkspaceFolder(folder);
+      const script = scope ? await findDevScript(folder.fsPath, scope.uri.fsPath) : undefined;
+      const url = await appUrl(folder, `http://localhost:${script?.defaultPort ?? 3000}`);
+      if (!url) return undefined;
+      const own = await panel.runningUrl();
+      if (own && new URL(own).port === new URL(url).port) throw new Error('The app address points to CodeDNA. Choose your project’s app address.');
+      return { url, start: (token, output) => startDevServer(folder, url, script, token, output) };
     },
   });
   // Made after the Testing panel's tests, which it fills in.
@@ -235,6 +248,15 @@ export function activate(context: vscode.ExtensionContext): void {
     tests,
     vscode.commands.registerCommand('codedna.testFlows', () => tests.runFlows(undefined, 'look')),
     vscode.commands.registerCommand('codedna.testFlowsForReal', () => tests.runFlows(undefined, 'full')),
+    vscode.commands.registerCommand('codedna.liveFlowChecks', async () => {
+      if (!vscode.workspace.isTrusted) {
+        void vscode.window.showWarningMessage('Live Flow Checks need a trusted workspace to run your app.');
+        return;
+      }
+      if (!root()) return;
+      const analysis = await sidebar.load({ newRoot: true, loud: true });
+      if (analysis?.supported) await tests.runFlows(undefined, 'full', { revision: analysis.revision });
+    }),
     vscode.commands.registerCommand('codedna.testFlow', (node?: Node) => node && node.kind !== 'part' && tests.runFlows([node.flow.feature.id], 'look')),
     vscode.commands.registerCommand('codedna.changeAppUrl', async () => {
       const folder = root();

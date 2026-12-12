@@ -3,14 +3,15 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Browser, LaunchOptions } from 'playwright-core';
 import { JOURNEYS_FILE, buildJourneys, isDestructiveFlow, qaPlanFor, qaTriggerOf, validateQaReport, type Feature, type QaCheck, type QaLiveRun, type QaReport, type RepoBundle } from '@codedna/shared';
 import { main, type Io } from '../main.js';
 import type { LocalServer } from '../server.js';
 import { checkOwnership, checkReachable, explainNavigationError, explainNetworkError, launchBrowser, pageStatusOf } from './browser.js';
-import { boundaryValueFor, refusalOf, valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
+import { boundaryValueFor, flowTargets, refusalOf, valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
 import { formatMarkdown, mergeFlowReport, newRunId } from './index.js';
-import { createProjectStore } from './live.js';
+import { createLiveQa, createProjectStore, readRunRequest } from './live.js';
 import { parseTestOutput, runCommand, STOP_GRACE_MS } from './tests-runner.js';
 import { isLocalUrl, walkTargets } from './walk-runner.js';
 
@@ -53,6 +54,28 @@ async function run(argv: string[], confirm: boolean, extra: Partial<Io> = {}) {
 
 const feature = (title: string, first: string, extra: Partial<Feature> = {}) => ({ id: title, title, entryKind: 'event-handler', page: '/', steps: [{ id: 's0', title: first, stage: 'click' }], effects: [], branches: [], ...extra }) as unknown as Feature;
 const field = (extra: Partial<FormField>): FormField => ({ index: 0, tag: 'input', type: 'text', name: '', label: '', required: false, ...extra });
+
+describe('live flow checks', () => {
+  it('opens a visible browser when requested', async () => {
+    const launch = vi.fn(async (_options: LaunchOptions) => ({}) as Browser);
+    await launchBrowser(launch, false);
+    expect(launch).toHaveBeenCalledWith({ channel: 'chrome', headless: false });
+  });
+
+  it('accepts the visible browser option only for local flow runs', async () => {
+    const bundle = { features: [] } as unknown as RepoBundle;
+    const request = { url: 'http://localhost:3000', mode: 'full', showBrowser: true };
+    expect(readRunRequest(request, bundle)).toEqual(request);
+    expect(readRunRequest({ ...request, kind: 'journeys' }, bundle)).toMatch(/single-feature/);
+    expect(await createLiveQa({ root: '.', bundle, version: 'test' }).start({ ...request, url: 'https://example.com' })).toMatch(/localhost/);
+  });
+
+  it('includes all explicitly queued flows even above the default discovery limit', () => {
+    const flows = Array.from({ length: 72 }, (_, index) => feature(`Flow ${index}`, 'Click it'));
+    expect(flowTargets(flows)).toHaveLength(60);
+    expect(flowTargets(flows, flows.map((item) => item.id))).toEqual(flows);
+  });
+});
 
 describe('reading test output', () => {
   it('reads Vitest, Jest, Mocha and node:test summaries', () => {
@@ -434,6 +457,7 @@ describe('codedna ci', () => {
 describe('running flows on a real browser', () => {
   let server: Server;
   let url = '';
+  let stayOnCheckout = false;
   const posts: string[] = [];
   const html = (body: string) => `<!doctype html><title>Shop</title>${body}`;
   beforeAll(async () => {
@@ -448,14 +472,17 @@ describe('running flows on a real browser', () => {
           // Saving favorites needs a session this stand-in never has.
           if (path === '/api/favorites') return void response.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"sign in"}');
           if (body.length > 1000) return void response.writeHead(500).end('boom');
-          if (/coupon=QA/.test(body)) return void response.writeHead(303, { Location: '/orders/123' }).end();
+          if (/coupon=QA/.test(body)) {
+            if (stayOnCheckout) return void response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+            return void response.writeHead(303, { Location: '/orders/123' }).end();
+          }
           response.writeHead(200, { 'Content-Type': 'text/html' }).end(html('<p>Thanks!</p>'));
         });
         return;
       }
       const pages: Record<string, string> = {
         '/': '<a href="/checkout">Go to checkout</a><button onclick="fetch(\'/api/favorites\',{method:\'POST\'})">Save to favorites</button><input aria-label="Search snacks">',
-        '/checkout': '<form method="post" action="/order"><label>Coupon code <input name="coupon"></label><button type="button" onclick="fetch(\'/api/coupons\',{method:\'POST\'})">Apply coupon</button><button type="submit">Place order</button></form>',
+        '/checkout': `<form method="post" action="/order"${stayOnCheckout ? ' onsubmit="event.preventDefault(); fetch(this.action, { method: this.method, body: new URLSearchParams(new FormData(this)) });"' : ''}><label>Coupon code <input name="coupon"></label><button type="button" onclick="fetch('/api/coupons',{method:'POST'})">Apply coupon</button><button type="submit">Place order</button></form>`,
         '/orders/123': '<h1>Order 123</h1>',
       };
       const body = pages[path];
@@ -536,6 +563,22 @@ describe('running flows on a real browser', () => {
       expect(posts.some((post) => post.startsWith('/order '))).toBe(true);
       expect(result.code).toBe(1);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
+  it('flags checkout that answers 200 and stays on the form instead of showing the order', async ({ skip }) => {
+    const dir = project();
+    try {
+      stayOnCheckout = true;
+      const result = await run(['test', dir, '--url', url, '--for-real', '--only', 'flows'], true);
+      if (/No browser found/.test(result.out + result.err)) return skip();
+      const report = JSON.parse(readFileSync(join(dir, '.codedna', 'qa-report.json'), 'utf8')) as QaReport;
+      const happy = report.suites[0]?.checks.find((item) => item.title === 'Place order — Filled in properly');
+      expect(happy?.steps?.find((step) => step.kind === 'server')?.http?.status).toBe(200);
+      expect(happy).toMatchObject({ status: 'warning', detail: expect.stringContaining('It stayed on /checkout.') });
+    } finally {
+      stayOnCheckout = false;
       rmSync(dir, { recursive: true, force: true });
     }
   }, 300_000);

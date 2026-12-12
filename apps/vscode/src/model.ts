@@ -7,9 +7,9 @@ import { qaPlanFor, worstStatus, type Feature, type QaCheck, type QaReport, type
  */
 
 /** A flow's health in one word. Colour always comes with the word. */
-export type Health = 'works' | 'broken' | 'look' | 'untested';
-export const HEALTH_LABEL: Record<Health, string> = { broken: 'Broken', look: 'To look at', works: 'Works', untested: 'Not tested' };
-const ORDER: Record<Health, number> = { broken: 0, look: 1, works: 2, untested: 3 };
+export type Health = 'works' | 'broken' | 'look' | 'reachable' | 'untested';
+export const HEALTH_LABEL: Record<Health, string> = { broken: 'Broken', look: 'To look at', works: 'Works', reachable: 'Reachable', untested: 'Not tested' };
+const ORDER: Record<Health, number> = { broken: 0, look: 1, works: 2, reachable: 3, untested: 4 };
 
 export interface FlowItem {
   feature: Feature;
@@ -50,16 +50,19 @@ export function healthOf(feature: Feature, checks: ReadonlyMap<string, QaCheck>)
   const ran = plan.cases.map((item) => checks.get(`flow:${feature.id}:${item.kind}`)?.status).filter((status): status is QaStatus => !!status);
   if (!ran.some((status) => status !== 'skipped')) return 'untested';
   const worst = worstStatus(ran);
-  return worst === 'failed' ? 'broken' : worst === 'warning' ? 'look' : worst === 'passed' ? 'works' : 'untested';
+  if (worst === 'failed') return 'broken';
+  if (worst === 'warning') return 'look';
+  if (checks.get(`flow:${feature.id}:happy-path`)?.status === 'passed') return 'works';
+  return checks.get(`flow:${feature.id}:reach`)?.status === 'passed' ? 'reachable' : 'untested';
 }
 
 /** Every main flow, by part of the app, in the analysis' order, broken ones first within a part. */
-export function flowTree(features: readonly Feature[], report?: QaReport): PartItem[] {
+export function flowTree(features: readonly Feature[], report?: QaReport, includeOtherControls = false): PartItem[] {
   const checks = flowChecks(report);
   const parts: PartItem[] = [];
   const seen = new Map<string, FlowItem>();
   for (const feature of features) {
-    if (!isMain(feature)) continue;
+    if (!isMain(feature) && !(includeOtherControls && ['link', 'form-action', 'event-handler'].includes(feature.entryKind))) continue;
     const title = feature.section ?? feature.area ?? 'Your app';
     let part = parts.find((item) => item.title === title);
     if (!part) parts.push((part = { title, flows: [] }));
@@ -79,10 +82,10 @@ export function flowTree(features: readonly Feature[], report?: QaReport): PartI
 
 /** "3 work · 1 broken", for the sidebar's header. */
 export function healthSummary(parts: readonly PartItem[]): string {
-  const counts: Record<Health, number> = { works: 0, broken: 0, look: 0, untested: 0 };
+  const counts: Record<Health, number> = { works: 0, broken: 0, look: 0, reachable: 0, untested: 0 };
   for (const part of parts) for (const flow of part.flows) counts[flow.health]++;
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
-  const said = [counts.broken && `${counts.broken} broken`, counts.look && `${counts.look} to look at`, counts.works && `${counts.works} work`].filter(Boolean);
+  const said = [counts.broken && `${counts.broken} broken`, counts.look && `${counts.look} to look at`, counts.works && `${counts.works} work`, counts.reachable && `${counts.reachable} reachable`].filter(Boolean);
   return `${total} ${total === 1 ? 'flow' : 'flows'}${said.length ? ` · ${said.join(' · ')}` : counts.untested ? ' · not tested yet' : ''}`;
 }
 
