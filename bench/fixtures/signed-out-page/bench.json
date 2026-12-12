@@ -1,0 +1,3 @@
+{
+  "expected": [{ "page": "/", "flow": "You click “Open member dashboard”", "caseKind": "signed-out" }]
+}

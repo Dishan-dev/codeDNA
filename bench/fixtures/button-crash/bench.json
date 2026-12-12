@@ -1,0 +1,3 @@
+{
+  "expected": [{ "page": "/", "flow": "You click “Show summary”", "caseKind": "happy-path" }]
+}
