@@ -323,7 +323,8 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
     const matching = wanted ? sent.filter((item) => (!wanted.method || item.method === wanted.method) && (!wanted.path || matches(pathOf(item.url), wanted.path))) : sent;
     const accepted = matching.some((item) => item.status !== undefined && item.status < 400);
     const shouldRefuse = testCase.kind === 'empty' || testCase.kind === 'wrong-format' || testCase.kind === 'boundary' || testCase.kind === 'signed-out';
-    const toSignIn = /log-?in|sign-?in|auth/i.test(pathOf(page.url())) && !/log-?in|sign-?in|auth/i.test(urlBefore);
+    const signInPage = /(?:^|\/)(?:log-?in|sign-?in|auth)(?:\/|$)/i;
+    const toSignIn = signInPage.test(landedAfter) && !signInPage.test(urlBefore);
     const refusedStatus = matching.some((item) => item.status === 401 || item.status === 403);
     const unanswered = matching.filter((item) => item.status === undefined);
     let detail = '';
@@ -365,10 +366,12 @@ async function runCase(browser: Browser, context: QaContext, feature: Feature, p
       else detail = 'Nothing bad was accepted.';
     } else if (testCase.kind === 'happy-path') {
       const allowed = plan.expectations.destinations;
-      if (moved && allowed.length && !allowed.some((target) => matches(landedAfter, target))) [result, detail] = ['warning', `It went to ${landedAfter}; the code sends people to ${allowed.join(' or ')}.`];
+      if (toSignIn && plan.expectations.needsSignIn) [result, detail] = ['warning', `It asked you to sign in at ${landedAfter} before completing this flow.`];
+      else if (moved && allowed.length && !allowed.some((target) => matches(landedAfter, target))) [result, detail] = ['warning', `It went to ${landedAfter}; the code sends people to ${allowed.join(' or ')}.`];
       else if (moved) detail = `It went on to ${landedAfter}.`;
       else if (feedback) [result, detail] = ['warning', `It stayed on the page. ${feedback} Our test values may not fit this form.`];
       else if (matching.length && !accepted) [result, detail] = ['warning', refusalOf(matching, unanswered.length)];
+      else if (allowed.length) [result, detail] = ['warning', `It stayed on ${landedAfter}. The expected next page was ${allowed.join(' or ')}.`];
       else detail = matching.length ? 'Sent and answered without errors.' : 'Ran without errors.';
     } else detail = 'Handled without errors.';
     add('result', 'What happens next', result, detail);
@@ -393,10 +396,14 @@ const MAX_FEATURES = 60;
 
 /** The flows a run covers: main tasks first, then the small details (or only the ones asked for). */
 export function flowTargets(features: readonly Feature[], only?: readonly string[]): Feature[] {
-  if (only) features = features.filter((feature) => only.includes(feature.id));
+  if (only) {
+    const selected = new Set(only);
+    features = features.filter((feature) => selected.has(feature.id));
+  }
   const main = features.filter((feature) => feature.importance !== 'detail');
   const details = features.filter((feature) => feature.importance === 'detail');
-  return [...main, ...details].slice(0, MAX_FEATURES);
+  const ordered = [...main, ...details];
+  return only ? ordered : ordered.slice(0, MAX_FEATURES);
 }
 
 const slug = (text: string) => text.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 60) || 'x';
@@ -425,7 +432,7 @@ export const flowsRunner: QaRunner = {
     const context: QaContext = api ? { ...given, apiFields: api.fields } : given;
     const folder = join(context.root, '.codedna', 'qa', context.runId);
     await mkdir(folder, { recursive: true });
-    const browser = await launchBrowser();
+    const browser = await launchBrowser(undefined, !context.showBrowser);
     const release = closeOnAbort(browser, context.signal);
     const checks: QaCheck[] = [];
     const deadline = Date.now() + context.timeoutMs;

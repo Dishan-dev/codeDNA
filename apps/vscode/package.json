@@ -177,6 +177,12 @@
         "icon": "$(run-all-coverage)"
       },
       {
+        "command": "codedna.liveFlowChecks",
+        "title": "Run Live Flow Checks",
+        "category": "CodeDNA",
+        "icon": "$(browser)"
+      },
+      {
         "command": "codedna.testFlow",
         "title": "Test This Flow",
         "category": "CodeDNA",
@@ -236,19 +242,24 @@
           "group": "navigation@3"
         },
         {
-          "command": "codedna.testFlowsForReal",
+          "command": "codedna.liveFlowChecks",
           "when": "view == codedna.flows",
           "group": "1_test@1"
         },
         {
-          "command": "codedna.test",
+          "command": "codedna.testFlowsForReal",
           "when": "view == codedna.flows",
           "group": "1_test@2"
         },
         {
-          "command": "codedna.changeAppUrl",
+          "command": "codedna.test",
           "when": "view == codedna.flows",
           "group": "1_test@3"
+        },
+        {
+          "command": "codedna.changeAppUrl",
+          "when": "view == codedna.flows",
+          "group": "1_test@4"
         },
         {
           "command": "codedna.openInBrowser",

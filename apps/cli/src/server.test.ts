@@ -126,8 +126,9 @@ describe('QA runs from the page', () => {
     const { qa, started, stops } = live();
     const server = await startLocalServer({ bundle, ui: (_request, response) => response.end('ui'), port: 0, qa });
     servers.push(server);
-    const { token } = (await (await fetch(`${server.url}/api/local/qa-session/local-demo`)).json()) as { token: string };
+    const { token, showBrowser } = (await (await fetch(`${server.url}/api/local/qa-session/local-demo`)).json()) as { token: string; showBrowser: boolean };
     expect(token).toMatch(/^[0-9a-f]{48}$/);
+    expect(showBrowser).toBe(true);
     expect((await post(server.port, '/api/local/qa-run/local-demo', {})).status).toBe(403);
     expect((await post(server.port, '/api/local/qa-run/local-demo', { 'x-codedna-token': 'nope' })).status).toBe(403);
     expect((await post(server.port, '/api/local/qa-run/local-demo', { 'x-codedna-token': token, origin: 'https://evil.example' })).status).toBe(403);

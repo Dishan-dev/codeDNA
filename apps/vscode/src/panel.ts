@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { LocalRuns } from './api.js';
 import { serve, stopTree, type LocalServer } from './cli.js';
 
 /**
@@ -6,7 +7,7 @@ import { serve, stopTree, type LocalServer } from './cli.js';
  * served on this computer, shown in a frame. One server per app folder, kept while VS Code runs.
  */
 export class AppPanel implements vscode.Disposable {
-  private server: { folder: string; running: Promise<LocalServer> } | undefined;
+  private server: { folder: string; revision: string | undefined; running: Promise<LocalServer> } | undefined;
   private panel: vscode.WebviewPanel | undefined;
 
   constructor(
@@ -39,8 +40,15 @@ export class AppPanel implements vscode.Disposable {
   }
 
   /** The running page for this folder, started (and kept) if needed. */
-  serverFor(command: string, folder: string): Promise<LocalServer> {
-    if (this.server?.folder === folder) return this.server.running;
+  async serverFor(command: string, folder: string, live?: { revision: string | undefined }): Promise<LocalServer> {
+    const existing = this.server;
+    if (existing?.folder === folder && (!live || (live.revision && existing.revision === live.revision))) return existing.running;
+    if (existing && live) {
+      const server = await existing.running;
+      if (this.server !== existing) return this.serverFor(command, folder, live);
+      if ((await new LocalRuns(server.url).status()).state === 'running') throw new Error('A CodeDNA test is already running. Wait for it to finish or cancel it.');
+      if (this.server !== existing) return this.serverFor(command, folder, live);
+    }
     this.stop();
     this.log.appendLine(`Starting CodeDNA for ${folder}: ${command} "${folder}" --no-open --no-test`);
     const running = serve(command, folder, (output) => {
@@ -54,12 +62,16 @@ export class AppPanel implements vscode.Disposable {
         if (this.server?.running === running) this.server = undefined;
       },
     );
-    this.server = { folder, running };
+    this.server = { folder, revision: live?.revision, running };
     return running;
   }
 
   get running(): boolean {
     return !!this.server;
+  }
+
+  async runningUrl(): Promise<string | undefined> {
+    return this.server?.running.then(({ url }) => url, () => undefined);
   }
 
   stop(): void {

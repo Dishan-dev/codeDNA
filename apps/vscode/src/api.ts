@@ -1,11 +1,11 @@
-import type { QaLiveRun } from '@codedna/shared';
+import type { QaLiveRun, QaRunRequest } from '@codedna/shared';
 
 /**
  * The local CodeDNA page's run API: the same one its Test buttons use. A run needs the page's
  * token, which only this computer can read (the server answers on localhost only).
  */
 export class LocalRuns {
-  private token: string | undefined;
+  private credentials: { token: string; showBrowser?: boolean } | undefined;
 
   /** `pageUrl` is the address `codedna` printed: http://localhost:<port>/r/<id>. */
   constructor(private readonly pageUrl: string) {}
@@ -19,19 +19,22 @@ export class LocalRuns {
     return encodeURIComponent(new URL(this.pageUrl).pathname.split('/').filter(Boolean).pop() ?? '');
   }
 
-  private async session(): Promise<string> {
-    if (this.token) return this.token;
-    const answer = await fetch(`${this.base}/qa-session/${this.id}`);
+  private async session(): Promise<{ token: string; showBrowser?: boolean }> {
+    if (this.credentials) return this.credentials;
+    const answer = await fetch(`${this.base}/qa-session/${this.id}`, { signal: AbortSignal.timeout(10_000) });
     if (!answer.ok) throw new Error('This CodeDNA page can’t run tests.');
-    this.token = ((await answer.json()) as { token: string }).token;
-    return this.token;
+    this.credentials = (await answer.json()) as { token: string; showBrowser?: boolean };
+    return this.credentials;
   }
 
-  async start(request: { url: string; mode: 'look' | 'full'; featureIds?: string[] }): Promise<QaLiveRun> {
+  async start(request: QaRunRequest): Promise<QaLiveRun> {
+    const session = await this.session();
+    if (request.showBrowser && !session.showBrowser) throw new Error('Live Flow Checks need an updated CodeDNA CLI. Update the CLI used by “CodeDNA: Command” and try again.');
     const answer = await fetch(`${this.base}/qa-run/${this.id}`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-codedna-token': await this.session() },
+      headers: { 'content-type': 'application/json', 'x-codedna-token': session.token },
       body: JSON.stringify(request),
+      signal: AbortSignal.timeout(20_000),
     });
     const body = (await answer.json().catch(() => ({}))) as QaLiveRun & { error?: string };
     if (!answer.ok) throw new Error(body.error ?? `The run didn’t start (${answer.status}).`);
@@ -39,13 +42,15 @@ export class LocalRuns {
   }
 
   async status(): Promise<QaLiveRun> {
-    const answer = await fetch(`${this.base}/qa-run/${this.id}`);
+    const answer = await fetch(`${this.base}/qa-run/${this.id}`, { signal: AbortSignal.timeout(10_000) });
     if (!answer.ok) throw new Error(`CodeDNA stopped answering (${answer.status}).`);
     return (await answer.json()) as QaLiveRun;
   }
 
   async stop(): Promise<void> {
-    await fetch(`${this.base}/qa-run/${this.id}/stop`, { method: 'POST', headers: { 'x-codedna-token': await this.session() } }).catch(() => undefined);
+    const { token } = await this.session();
+    const answer = await fetch(`${this.base}/qa-run/${this.id}/stop`, { method: 'POST', headers: { 'x-codedna-token': token }, signal: AbortSignal.timeout(5_000) });
+    if (!answer.ok) throw new Error(`CodeDNA couldn’t stop the run (${answer.status}).`);
   }
 }
 

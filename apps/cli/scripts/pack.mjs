@@ -96,7 +96,7 @@ const manifest = {
 };
 
 // 3. Stage the package.
-rmSync(releaseDir, { recursive: true, force: true });
+rmSync(stage, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 const onlyJs = (source) => statSync(source).isDirectory() || (source.endsWith('.js') && !source.endsWith('.test.js'));
 cpSync(join(cliDir, 'dist'), join(stage, 'dist'), { recursive: true, filter: onlyJs });
@@ -156,9 +156,9 @@ log('Packing…');
 // pnpm packs bundleDependencies only with the hoisted layout; the staged folder is plain files, so
 // this changes nothing but the check.
 run('pnpm', ['pack', '--config.node-linker=hoisted', '--pack-destination', releaseDir], { cwd: stage });
-const tarball = readdirSync(releaseDir).find((file) => file.endsWith('.tgz'));
-if (!tarball) fail('pnpm pack made no tarball.');
+const tarball = `${manifest.name}-${manifest.version}.tgz`;
 const tarPath = join(releaseDir, tarball);
+if (!existsSync(tarPath)) fail(`pnpm pack did not create ${tarball}.`);
 
 // 5. Check what's inside.
 const listing = execFileSync('tar', ['-tzf', tarball], { cwd: releaseDir, encoding: 'utf8' })

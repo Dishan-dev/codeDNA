@@ -18,6 +18,8 @@ export interface QaContext {
   target?: 'local' | 'deployed';
   /** Allow runners to click and type in the app (can change its data). */
   interact: boolean;
+  /** Show the browser for a local flow run. Other runs use a hidden browser. */
+  showBrowser?: boolean;
   /** Extra headers for the app's own requests only (e.g. a preview's protection bypass). */
   headers?: Record<string, string>;
   /** Only these features' flows; all when absent. */
