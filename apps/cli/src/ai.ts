@@ -99,6 +99,8 @@ async function readReport(path: string): Promise<QaReport | undefined> {
 
 export function createAiHelper(bundle: RepoBundle, env: Env = process.env, client?: Pick<Anthropic, 'beta'>, place?: ExplainPlace, geminiFetch?: GeminiFetch): AiHelper {
   let api = client;
+  // One provider (and so one rate-limited queue) for the whole session.
+  let wording: ReturnType<typeof explainProviderFrom> | undefined;
   const limit = Math.max(0, Math.min(5_000, Number(env.CODEDNA_AI_LIMIT) || DEFAULT_LIMIT));
   return {
     status: () => ({ ...aiStatusOf(env), wording: wordingOf(env) }),
@@ -115,7 +117,7 @@ export function createAiHelper(bundle: RepoBundle, env: Env = process.env, clien
         if (check && feature) packet = brokenFacts(check, feature, check.detail ?? `“${feature.title}” broke.`);
       }
       if (!packet) return { problem: 'CodeDNA has no facts for that here.' };
-      const chosen = explainProviderFrom(env, {}, { ...(api ? { anthropic: api } : {}), ...(geminiFetch ? { fetch: geminiFetch } : {}) });
+      const chosen = (wording ??= explainProviderFrom(env, {}, { ...(api ? { anthropic: api } : {}), ...(geminiFetch ? { fetch: geminiFetch } : {}) }));
       if ('problem' in chosen) return { source: 'template', text: packet.template, reason: chosen.problem };
       return explain(packet, { provider: chosen.provider, limit, ...(place ? { cachePath: place.cachePath } : {}) });
     },
