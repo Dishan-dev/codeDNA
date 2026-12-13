@@ -12,6 +12,7 @@ coverage/
 .next-dev/
 .next-verify/
 .next-e2e/
+.next-vscode/
 apps/web/public/starters/
 test-results/
 playwright-report/

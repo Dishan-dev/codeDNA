@@ -1,14 +1,18 @@
 import * as vscode from 'vscode';
-import { readFile } from 'node:fs/promises';
-import { qaTargetOf, type QaReport, type RepoAnalysis } from '@codedna/shared';
-import { analyze } from './cli.js';
-import { answers } from './api.js';
-import { findDevScript } from './dev-script.js';
+import { existsSync } from 'node:fs';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, relative, sep } from 'node:path';
+import { qaTargetOf, validateQaReport, type QaReport, type RepoAnalysis } from '@codedna/shared';
+import { analyze, checkNode, playwrightEntry } from './cli.js';
+import { answers, localAppTitle } from './api.js';
+import { findDevScript, pickAppFolder } from './dev-script.js';
 import { startDevServer } from './dev-server.js';
-import { cliCommand, DEV_PORTS, featureSlug, flowTree, healthSummary, problemsFrom, shellQuote, type FlowItem } from './model.js';
+import { approveTestCopy, cliCommand, DEV_PORTS, featureSlug, flowTree, healthSummary, problemsFrom, replayFile, type CliCommand, type FlowItem } from './model.js';
 import { AppPanel } from './panel.js';
 import { FlowTests } from './testing.js';
 import { FlowTree, type Node, type Place } from './tree.js';
+import { ensureApp } from './start-app.js';
+import { testHelp, TestStartError } from './start-errors.js';
 
 /**
  * CodeDNA in VS Code: a sidebar with the app's flows and their test health (click a step to jump
@@ -20,16 +24,31 @@ const SOURCE = /\.(tsx?|jsx?|mjs|cjs|json)$/i;
 const IGNORED = /[\\/](node_modules|\.next|\.codedna|\.git|dist|build|out)[\\/]/;
 
 const config = (scope?: vscode.Uri) => vscode.workspace.getConfiguration('codedna', scope);
-const command = (scope?: vscode.Uri) => cliCommand(config(scope).get<string>('command'));
 
-/** The app folder: the workspace folder of the open file (or the first one), plus `codedna.appFolder`. */
-function findRoot(): vscode.Uri | undefined {
+/** The open file's workspace wins, then the closest app or the explicit subfolder. */
+async function findRoot(): Promise<vscode.Uri | undefined> {
   const folders = vscode.workspace.workspaceFolders ?? [];
   const editor = vscode.window.activeTextEditor;
   const folder = (editor && vscode.workspace.getWorkspaceFolder(editor.document.uri)) ?? folders[0];
   if (!folder) return undefined;
   const sub = config(folder.uri).get<string>('appFolder', '').trim().replace(/^[\\/]+|[\\/]+$/g, '');
-  return sub ? vscode.Uri.joinPath(folder.uri, sub) : folder.uri;
+  if (sub) {
+    const app = vscode.Uri.joinPath(folder.uri, sub);
+    const path = relative(folder.uri.fsPath, app.fsPath);
+    if (path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) throw new TestStartError('app', 'Choose an app folder inside this workspace.');
+    return app;
+  }
+  const active = editor?.document.uri.fsPath;
+  const direct = await pickAppFolder(folder.uri.fsPath, active, []);
+  if (direct) return vscode.Uri.file(direct);
+  const manifests = await vscode.workspace.findFiles(
+    new vscode.RelativePattern(folder, '**/package.json'),
+    '**/{node_modules,.git,.next,.next-*,.pnpm-store,.turbo,.codedna,dist,out,build,bench,fixtures,examples}/**',
+    120,
+  );
+  const possible = manifests.map((uri) => vscode.Uri.joinPath(uri, '..').fsPath);
+  const app = await pickAppFolder(folder.uri.fsPath, active, possible);
+  return app ? vscode.Uri.file(app) : folder.uri;
 }
 
 /** What was read and tested, for the Testing and Problems panels. */
@@ -53,8 +72,10 @@ class Sidebar implements vscode.Disposable {
     private readonly context: vscode.ExtensionContext,
     private readonly log: vscode.OutputChannel,
     private readonly onShow: (shown: Shown | undefined) => void,
+    private readonly command: (folder: vscode.Uri) => CliCommand,
+    private readonly help: (error: unknown, folder: vscode.Uri | undefined) => void,
   ) {
-    this.view = vscode.window.createTreeView('codedna.flows', { treeDataProvider: this.tree, showCollapseAll: true });
+    this.view = vscode.window.createTreeView('codedna.flows', { treeDataProvider: this.tree });
     this.disposables.push(
       this.view,
       this.view.onDidChangeVisibility(({ visible }) => visible && !this.analysis && !this.running && void this.load()),
@@ -66,23 +87,23 @@ class Sidebar implements vscode.Disposable {
 
   /** Reads the app again. `newRoot` picks the folder again (after a settings change or a refresh). */
   async load({ newRoot = false, loud = false }: { newRoot?: boolean; loud?: boolean } = {}): Promise<RepoAnalysis | undefined> {
-    if (newRoot || !this.root) this.useRoot(findRoot());
-    const root = this.root;
-    if (!root) {
-      this.analysis = undefined;
-      this.tree.clear();
-      this.onShow(undefined);
-      this.view.message = '';
-      return;
-    }
     this.running?.abort();
     const running = (this.running = new AbortController());
-    if (this.tree.isEmpty) this.view.message = 'Reading your app… The first time, npx downloads CodeDNA.';
+    if (this.tree.isEmpty) this.view.message = 'Reading your app…';
     const started = Date.now();
     try {
+      const root = newRoot || !this.root ? await findRoot() : this.root;
+      if (running.signal.aborted) return;
+      this.useRoot(root);
+      if (!root) {
+        this.view.message = '';
+        this.view.description = '';
+        if (loud) this.help(new TestStartError('app', 'Open the folder that contains your Next.js app.'), undefined);
+        return;
+      }
       await vscode.workspace.fs.createDirectory(this.context.globalStorageUri);
       const out = vscode.Uri.joinPath(this.context.globalStorageUri, `analysis-${featureSlug(root.fsPath)}.json`).fsPath;
-      const analysis = await vscode.window.withProgress({ location: { viewId: 'codedna.flows' } }, () => analyze(command(root), root.fsPath, out, running.signal));
+      const analysis = await vscode.window.withProgress({ location: { viewId: 'codedna.flows' } }, () => analyze(this.command(root), root.fsPath, out, running.signal));
       if (running.signal.aborted) return;
       this.analysis = analysis;
       this.log.appendLine(`Read ${root.fsPath} in ${((Date.now() - started) / 1000).toFixed(1)} s: ${analysis.features.length} features.`);
@@ -91,9 +112,9 @@ class Sidebar implements vscode.Disposable {
     } catch (error) {
       if (running.signal.aborted) return;
       const message = error instanceof Error ? error.message : String(error);
-      this.log.appendLine(`Couldn’t read ${root.fsPath}:\n${message}`);
+      this.log.appendLine(`Couldn’t read ${this.root?.fsPath ?? 'this workspace'}:\n${message}`);
       if (this.tree.isEmpty) this.view.message = 'Couldn’t read this app. See Output → CodeDNA for why.';
-      if (loud) void vscode.window.showErrorMessage(`CodeDNA couldn’t read this app. ${message.split('\n').pop() ?? ''}`, 'Show output').then((pick) => pick && this.log.show());
+      if (loud) this.help(error, this.root);
     } finally {
       if (this.running === running) this.running = undefined;
     }
@@ -115,7 +136,10 @@ class Sidebar implements vscode.Disposable {
       return;
     }
     const report = await readFile(vscode.Uri.joinPath(root, '.codedna', 'qa-report.json').fsPath, 'utf8')
-      .then((text) => JSON.parse(text) as QaReport)
+      .then((text) => {
+        const result = validateQaReport(JSON.parse(text));
+        return 'report' in result ? result.report : undefined;
+      })
       .catch(() => undefined);
     if (this.analysis !== analysis || this.root !== root) return;
     const parts = flowTree(analysis.features, report);
@@ -145,7 +169,8 @@ class Sidebar implements vscode.Disposable {
   private saved(uri: vscode.Uri): void {
     const root = this.root;
     if (!root || !this.analysis || !config(root).get<boolean>('refreshOnSave', true)) return;
-    if (!SOURCE.test(uri.fsPath) || IGNORED.test(uri.fsPath) || !uri.fsPath.toLowerCase().startsWith(root.fsPath.toLowerCase())) return;
+    const path = relative(root.fsPath, uri.fsPath);
+    if (!SOURCE.test(uri.fsPath) || IGNORED.test(uri.fsPath) || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return;
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => void this.load(), 1500);
   }
@@ -161,6 +186,38 @@ class Sidebar implements vscode.Disposable {
 export function activate(context: vscode.ExtensionContext): void {
   const log = vscode.window.createOutputChannel('CodeDNA');
   const panel = new AppPanel(log, context.extensionUri);
+  const installed = vscode.Uri.joinPath(context.extensionUri, 'dist', 'cli', 'dist', 'cli.js').fsPath;
+  const checkout = vscode.Uri.joinPath(context.extensionUri, '..', 'cli', 'dist', 'cli.js').fsPath;
+  const bundledEntry = existsSync(installed) || !existsSync(checkout) ? installed : checkout;
+  const command = (folder: vscode.Uri) => cliCommand(config(folder).get<string>('command'), bundledEntry);
+  function task(folder: vscode.Uri, title: string, executable: string, args: string[]) {
+    const execution = new vscode.ProcessExecution(executable, args, { cwd: folder.fsPath });
+    const job = new vscode.Task({ type: 'codedna' }, vscode.workspace.getWorkspaceFolder(folder) ?? vscode.TaskScope.Workspace, title, 'CodeDNA', execution);
+    job.presentationOptions = { reveal: vscode.TaskRevealKind.Always };
+    return vscode.tasks.executeTask(job);
+  }
+  const help = (error: unknown, folder: vscode.Uri | undefined) => {
+    log.appendLine(error instanceof Error ? error.message : String(error));
+    const tip = testHelp(error);
+    const showMessage = tip.help === 'login' ? vscode.window.showWarningMessage : vscode.window.showErrorMessage;
+    const action = tip.help === 'app' && !folder ? 'Open Folder' : tip.action;
+    void showMessage(tip.message, action).then(async (choice) => {
+      if (!choice) return;
+      if (tip.help === 'app') {
+        if (folder) await vscode.commands.executeCommand('workbench.action.openSettings', 'codedna.appFolder');
+        else await vscode.commands.executeCommand('vscode.openFolder');
+      } else if (tip.help === 'port') {
+        await vscode.commands.executeCommand('workbench.action.openSettings', 'codedna.appUrl');
+      } else if (tip.help === 'node') {
+        await vscode.env.openExternal(vscode.Uri.parse('https://nodejs.org/en/download'));
+      } else if (tip.help === 'browser' && folder) {
+        await checkNode({ entry: bundledEntry });
+        await task(folder, 'Install Chromium', 'node', [playwrightEntry(bundledEntry), 'install', 'chromium']);
+      } else if (tip.help === 'login' && folder) {
+        await panel.open(command(folder), folder.fsPath, '/qa');
+      } else log.show();
+    }).then(undefined, (failure: unknown) => { log.appendLine(String(failure)); log.show(); });
+  };
   const problems = vscode.languages.createDiagnosticCollection('codedna');
   const show = (shown: Shown | undefined) => {
     problems.clear();
@@ -211,8 +268,25 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   const tests = new FlowTests({
     log,
+    help,
     page: (folder, live) => panel.serverFor(command(folder), folder.fsPath, live),
     appUrl,
+    startApp: async (folder, signal, output) => {
+      const scope = vscode.workspace.getWorkspaceFolder(folder);
+      const known = config(folder).get<string>('appUrl', '').trim() || context.workspaceState.get<string>(`codedna.appUrl:${folder.fsPath}`);
+      const parsed = known ? qaTargetOf(known) : undefined;
+      const running = await panel.runningUrl();
+      const paired = parsed && 'kind' in parsed && parsed.kind === 'local' && (!running || new URL(running).port !== new URL(parsed.url).port) ? parsed.url : undefined;
+      const script = scope ? await findDevScript(folder.fsPath, scope.uri.fsPath) : undefined;
+      return ensureApp(folder.fsPath, script, paired, signal, output);
+    },
+    confirmFull: (folder, url, title) => approveTestCopy(
+      context.workspaceState, folder.fsPath, url,
+      () => vscode.window.showWarningMessage(
+        `CodeDNA will fill forms and press buttons at ${url}.${title ? ` The page is titled “${title}”.` : ''} Use a test copy of the app in ${folder.fsPath}.`,
+        { modal: true }, 'Use this test copy',
+      ).then(Boolean),
+    ),
     liveTarget: async (folder) => {
       const scope = vscode.workspace.getWorkspaceFolder(folder);
       const script = scope ? await findDevScript(folder.fsPath, scope.uri.fsPath) : undefined;
@@ -220,24 +294,37 @@ export function activate(context: vscode.ExtensionContext): void {
       if (!url) return undefined;
       const own = await panel.runningUrl();
       if (own && new URL(own).port === new URL(url).port) throw new Error('The app address points to CodeDNA. Choose your project’s app address.');
-      return { url, start: (token, output) => startDevServer(folder, url, script, token, output) };
+      return { url, title: await localAppTitle(url), start: (token, output) => startDevServer(folder, url, script, token, output) };
     },
   });
   // Made after the Testing panel's tests, which it fills in.
-  const sidebar = new Sidebar(context, log, show);
+  const sidebar = new Sidebar(context, log, show, command, help);
   tests.controller.resolveHandler = (item) => {
     if (!item) sidebar.ensureLoaded();
   };
 
-  const root = () => {
-    const found = sidebar.root ?? findRoot();
+  const root = async () => {
+    const found = sidebar.root ?? await findRoot().catch((error: unknown) => { help(error, undefined); return undefined; });
     if (!found) void vscode.window.showInformationMessage('Open the folder of a Next.js app first.');
     return found;
   };
   const failed = (what: string) => (error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    log.appendLine(`${what}: ${message}`);
-    void vscode.window.showErrorMessage(`${what}. ${message.split('\n').pop() ?? ''}`, 'Show output').then((pick) => pick && log.show());
+    log.appendLine(what);
+    help(error, sidebar.root);
+  };
+  const testMyApp = async (deep = false) => {
+    if (!vscode.workspace.isTrusted) {
+      void vscode.window.showWarningMessage('Trust the workspace before CodeDNA starts your app.');
+      return;
+    }
+    const analysis = await sidebar.load({ newRoot: true, loud: true });
+    if (!analysis) return;
+    if (!analysis.supported) {
+      help(new TestStartError('app', 'Choose the folder containing a Next.js App Router app.'), sidebar.root);
+      return;
+    }
+    await vscode.commands.executeCommand('codedna.flows.focus').then(undefined, () => undefined);
+    await tests.runFlows(undefined, deep ? 'full' : 'look', { revision: analysis.revision, app: 'auto', ...(deep ? { deep } : {}) });
   };
 
   context.subscriptions.push(
@@ -246,44 +333,85 @@ export function activate(context: vscode.ExtensionContext): void {
     panel,
     problems,
     tests,
-    vscode.commands.registerCommand('codedna.testFlows', () => tests.runFlows(undefined, 'look')),
+    vscode.commands.registerCommand('codedna.testMyApp', () => testMyApp()),
+    vscode.commands.registerCommand('codedna.testFlows', () => testMyApp()),
+    vscode.commands.registerCommand('codedna.deepFlowChecks', () => testMyApp(true)),
     vscode.commands.registerCommand('codedna.testFlowsForReal', () => tests.runFlows(undefined, 'full')),
     vscode.commands.registerCommand('codedna.liveFlowChecks', async () => {
       if (!vscode.workspace.isTrusted) {
         void vscode.window.showWarningMessage('Live Flow Checks need a trusted workspace to run your app.');
         return;
       }
-      if (!root()) return;
       const analysis = await sidebar.load({ newRoot: true, loud: true });
-      if (analysis?.supported) await tests.runFlows(undefined, 'full', { revision: analysis.revision });
+      if (analysis?.supported) await tests.runFlows(undefined, 'full', { revision: analysis.revision, app: 'visible' });
     }),
     vscode.commands.registerCommand('codedna.testFlow', (node?: Node) => node && node.kind !== 'part' && tests.runFlows([node.flow.feature.id], 'look')),
+    vscode.commands.registerCommand('codedna.watchReplay', async (selection?: string | Node) => {
+      if (!vscode.workspace.isTrusted) {
+        void vscode.window.showWarningMessage('Trust this workspace before opening a replay.');
+        return;
+      }
+      const folder = await root();
+      if (!folder) return;
+      let trace = typeof selection === 'string' ? selection : selection?.kind === 'flow' ? selection.flow.trace : undefined;
+      if (!trace) {
+        const path = vscode.Uri.joinPath(folder, '.codedna', 'qa-report.json');
+        const report = await readFile(path.fsPath, 'utf8').then((text) => JSON.parse(text) as QaReport).catch(() => undefined);
+        const traces = report?.suites?.flatMap((suite) => suite.checks.filter((check) => replayFile(check.trace)).map((check) => ({ label: check.title, trace: check.trace }))) ?? [];
+        if (!traces.length) {
+          void vscode.window.showInformationMessage('There are no saved browser replays for this project.');
+          return;
+        }
+        trace = (await vscode.window.showQuickPick(traces, { placeHolder: 'Choose a browser replay' }))?.trace;
+        if (!trace) return;
+      }
+      const file = replayFile(trace);
+      if (!file) return;
+      const href = vscode.Uri.joinPath(folder, file).fsPath;
+      const archive = await Promise.all([realpath(folder.fsPath), realpath(href), stat(href)]).catch(() => undefined);
+      const pathInProject = archive && relative(archive[0], archive[1]);
+      if (!archive?.[2].isFile() || !pathInProject || pathInProject === '..' || pathInProject.startsWith(`..${sep}`) || isAbsolute(pathInProject)) {
+        void vscode.window.showWarningMessage('The replay archive is missing from this project.');
+        return;
+      }
+      const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+      const execution = new vscode.ShellExecution(npx, ['--yes', 'playwright@1.58.2', 'show-trace', file], { cwd: folder.fsPath });
+      const task = new vscode.Task({ type: 'codedna' }, vscode.TaskScope.Workspace, 'Watch replay', 'CodeDNA', execution);
+      await vscode.tasks.executeTask(task).then(undefined, failed('CodeDNA couldn’t open the replay'));
+    }),
     vscode.commands.registerCommand('codedna.changeAppUrl', async () => {
-      const folder = root();
+      const folder = await root();
       if (!folder) return;
       await context.workspaceState.update(`codedna.appUrl:${folder.fsPath}`, undefined);
       await appUrl(folder);
     }),
     vscode.commands.registerCommand('codedna.refresh', () => sidebar.load({ newRoot: true, loud: true })),
+    vscode.commands.registerCommand('codedna.collapseFlows', async () => {
+      await vscode.commands.executeCommand('codedna.flows.focus');
+      await vscode.commands.executeCommand('list.collapseAll');
+    }),
     vscode.commands.registerCommand('codedna.open', async () => {
-      const folder = root();
+      const folder = await root();
       if (folder) await panel.open(command(folder), folder.fsPath).catch(failed('CodeDNA didn’t open'));
     }),
     vscode.commands.registerCommand('codedna.showFlow', async (node?: Node) => {
-      const folder = root();
+      const folder = await root();
       const flow: FlowItem | undefined = node && node.kind !== 'part' ? node.flow : undefined;
       if (folder) await panel.open(command(folder), folder.fsPath, flow ? `/flow/${flow.slug}` : '').catch(failed('CodeDNA didn’t open'));
     }),
     vscode.commands.registerCommand('codedna.openInBrowser', async () => {
-      const folder = root();
+      const folder = await root();
       if (folder) await panel.url(command(folder), folder.fsPath).then((url) => vscode.env.openExternal(vscode.Uri.parse(url)), failed('CodeDNA didn’t open'));
     }),
-    vscode.commands.registerCommand('codedna.test', () => {
-      const folder = root();
+    vscode.commands.registerCommand('codedna.test', async () => {
+      const folder = await root();
       if (!folder) return;
-      const terminal = vscode.window.createTerminal({ name: 'CodeDNA test', cwd: folder, iconPath: new vscode.ThemeIcon('beaker') });
-      terminal.show();
-      terminal.sendText(`${command(folder)} test ${shellQuote(folder.fsPath)}`);
+      const runner = command(folder);
+      if (typeof runner === 'string') {
+        const terminal = vscode.window.createTerminal({ name: 'CodeDNA test', cwd: folder, iconPath: new vscode.ThemeIcon('beaker') });
+        terminal.show();
+        terminal.sendText(`${runner} test`);
+      } else await checkNode(runner).then(() => task(folder, 'Run the full test', 'node', [runner.entry, 'test'])).catch(failed('CodeDNA couldn’t start the full test'));
     }),
     vscode.commands.registerCommand('codedna.stop', () => {
       const was = panel.running;

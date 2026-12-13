@@ -2,19 +2,21 @@
 import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { Icon, type IconName } from '@codedna/learn-ui';
-import { qaTotals, type QaCheck, type QaStatus } from '@codedna/shared';
+import { isAiSuspicion, qaCheckSummary, qaStatusOf, qaTotals, worstStatus, type QaCheck, type QaStatus } from '@codedna/shared';
 import type { QaReportState } from '@/lib/qa-results';
 import { cn } from '@/lib/utils';
 import { useRepo } from './repo-shell';
+import { QaStepDetail } from './qa-step-detail';
 import { Card, focus } from './ui';
 
 export const QA_STATUS: Record<QaStatus, { label: string; icon: IconName; chip: string; dot: string }> = {
   failed: { label: 'Failed', icon: 'unknown', chip: 'bg-danger-soft text-danger', dot: 'bg-danger' },
+  flaky: { label: 'Flaky', icon: 'logic', chip: 'bg-warning-soft text-warning', dot: 'bg-warning' },
   warning: { label: 'Look at', icon: 'logic', chip: 'bg-warning-soft text-warning', dot: 'bg-warning' },
   passed: { label: 'Passed', icon: 'done', chip: 'bg-success-soft text-success', dot: 'bg-success' },
   skipped: { label: 'Skipped', icon: 'next', chip: 'bg-surface-2 text-muted', dot: 'bg-muted' },
 };
-const ORDER: QaStatus[] = ['failed', 'warning', 'passed', 'skipped'];
+const ORDER: QaStatus[] = ['failed', 'flaky', 'warning', 'passed', 'skipped'];
 
 export function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -61,21 +63,25 @@ export function RunQaHelp({ compact }: { compact?: boolean }) {
   );
 }
 
-function CheckRow({ check }: { check: QaCheck }) {
+function CheckRow({ check, runner }: { check: QaCheck; runner: string }) {
   const { bundle, base } = useRepo();
   const feature = check.featureId ? bundle.features.find((item) => item.id === check.featureId) : undefined;
   const slug = check.featureId ? bundle.slugs[check.featureId] : undefined;
-  const look = QA_STATUS[check.status];
+  const look = QA_STATUS[qaStatusOf(check, runner)];
+  const ai = isAiSuspicion(check, runner);
+  const summary = qaCheckSummary(check);
+  const step = check.steps?.find((item) => item.reason);
   return (
     <li className="rounded-xl border border-line glass p-3.5 sm:p-4">
       <div className="flex items-start gap-3">
         <span className={cn('mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-semibold', look.chip)}>
           <Icon name={look.icon} className="h-3 w-3" />
-          {look.label}
+          {ai ? 'AI suspicion' : look.label}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[14.5px] font-medium leading-snug text-ink">{check.title}</p>
-          {check.detail ? <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{check.detail}</p> : null}
+          {summary && (check.status !== 'failed' || !step) ? <p className="mt-0.5 text-[13px] leading-relaxed text-muted">{summary}</p> : null}
+          {step && check.caseKind !== 'explore' ? <QaStepDetail step={step} /> : null}
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px]">
             {check.page ? <code className="font-mono text-muted">{check.page}</code> : null}
             {feature && slug ? (
@@ -91,12 +97,12 @@ function CheckRow({ check }: { check: QaCheck }) {
               <ol className="mt-1.5 space-y-1">
                 {check.steps.map((step, index) => (
                   <li key={index} className="flex gap-2 text-[12.5px]">
-                    <span className={cn('mt-1 h-2 w-2 shrink-0 rounded-full', QA_STATUS[step.status].dot)} aria-hidden="true" />
-                    <span className="min-w-0">
+                    <span className={cn('mt-1 h-2 w-2 shrink-0 rounded-full', QA_STATUS[qaStatusOf(step, runner)].dot)} aria-hidden="true" />
+                    <div className="min-w-0">
                       <span className="font-medium text-ink">{step.label}</span>
                       {step.decidedBy === 'ai' ? <span className="ml-1.5 rounded-full bg-accent-soft px-1.5 text-[10.5px] font-semibold text-accent">AI</span> : null}
-                      {step.detail ? <span className="block text-muted">{step.detail}</span> : null}
-                    </span>
+                      <QaStepDetail step={step} />
+                    </div>
                   </li>
                 ))}
               </ol>
@@ -183,7 +189,7 @@ export function QaResults({ qa }: { qa: QaReportState }) {
         </div>
       </div>
       {problemNote}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {ORDER.map((status) => (
           <button
             key={status}
@@ -201,20 +207,22 @@ export function QaResults({ qa }: { qa: QaReportState }) {
         ))}
       </div>
       {report.suites.map((suite) => {
-        const checks = suite.checks.filter((check) => filter === 'all' || check.status === filter).sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
+        const statusOf = (check: QaCheck) => qaStatusOf(check, suite.runner);
+        const checks = suite.checks.filter((check) => filter === 'all' || statusOf(check) === filter).sort((a, b) => ORDER.indexOf(statusOf(a)) - ORDER.indexOf(statusOf(b)));
+        const suiteStatus = suite.checks.length ? worstStatus(suite.checks.map(statusOf)) : suite.status;
         return (
           <section key={suite.runner} aria-labelledby={`suite-${suite.runner}`} className="rounded-xl border border-line bg-surface-2/40 p-4 sm:p-5">
             <div className="flex flex-wrap items-center gap-2">
               <h3 id={`suite-${suite.runner}`} className="text-[16px] font-semibold text-ink">
                 {suite.title}
               </h3>
-              <span className={cn('rounded-full px-2 py-0.5 text-[11.5px] font-semibold', QA_STATUS[suite.status].chip)}>{QA_STATUS[suite.status].label}</span>
+              <span className={cn('rounded-full px-2 py-0.5 text-[11.5px] font-semibold', QA_STATUS[suiteStatus].chip)}>{suite.runner === 'explore' && suiteStatus === 'warning' ? 'AI suspicion' : QA_STATUS[suiteStatus].label}</span>
               {suite.note ? <code className="font-mono text-[12px] text-muted">{suite.note}</code> : null}
             </div>
             {checks.length ? (
               <ul className="mt-3 space-y-2">
                 {checks.map((check) => (
-                  <CheckRow key={check.id} check={check} />
+                  <CheckRow key={check.id} check={check} runner={suite.runner} />
                 ))}
               </ul>
             ) : (

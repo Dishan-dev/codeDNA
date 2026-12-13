@@ -1,7 +1,9 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import type { RepoAnalysis } from '@codedna/shared';
-import { serverUrlFrom, shellQuote } from './model.js';
+import { serverUrlFrom, shellQuote, type CliCommand } from './model.js';
+import { TestStartError } from './start-errors.js';
 
 /**
  * Runs the CodeDNA command line. The extension does no analysis of its own: it asks the same
@@ -21,15 +23,39 @@ export function stopTree(child: ChildProcess): void {
   }
 }
 
-function start(command: string, args: string[], cwd: string): ChildProcess {
-  return spawn([command, ...args.map((arg) => shellQuote(arg))].join(' '), {
+function start(command: CliCommand, args: string[], cwd: string): ChildProcess {
+  const options = {
     cwd,
-    shell: true,
     windowsHide: true,
     // Its own process group on macOS and Linux, so stopTree can end the server npx started.
     detached: process.platform !== 'win32',
     env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
-  });
+  };
+  if (typeof command !== 'string') return spawn('node', [command.entry, ...args], options);
+  return spawn([command, ...args.map((arg) => shellQuote(arg))].join(' '), { ...options, shell: true });
+}
+
+export function supportsNode(version: string): boolean {
+  const fields = /^v?(\d+)\.(\d+)\.\d+$/.exec(version.trim());
+  if (!fields) return false;
+  const major = Number(fields[1]);
+  const minor = Number(fields[2]);
+  return (major === 20 && minor >= 19) || (major === 22 && minor >= 13) || major >= 24;
+}
+
+let checkedNode: Promise<void> | undefined;
+export function checkNode(command: CliCommand): Promise<void> {
+  if (typeof command === 'string') return Promise.resolve();
+  return checkedNode ??= new Promise<void>((resolve, reject) => {
+    execFile('node', ['--version'], { windowsHide: true, timeout: 4000 }, (error, output) => {
+      if (!error && supportsNode(output)) resolve();
+      else reject(new TestStartError('node', 'CodeDNA needs Node.js 20.19+, 22.13+, or 24+.'));
+    });
+  }).catch((error: unknown) => { checkedNode = undefined; throw error; });
+}
+
+export function playwrightEntry(entry: string): string {
+  return join(dirname(dirname(entry)), 'node_modules', 'playwright-core', 'cli.js');
 }
 
 /** The last lines a command printed, for an error message. */
@@ -38,7 +64,9 @@ const tail = (text: string) => text.trim().split(/\r?\n/).slice(-6).join('\n');
 export class CliError extends Error {}
 
 /** `codedna analyze <folder> --json`, read from a file so nothing printed gets in the way. */
-export function analyze(command: string, folder: string, outFile: string, signal?: AbortSignal): Promise<RepoAnalysis> {
+export async function analyze(command: CliCommand, folder: string, outFile: string, signal?: AbortSignal): Promise<RepoAnalysis> {
+  await checkNode(command);
+  if (signal?.aborted) throw new CliError('Stopped.');
   return new Promise((resolve, reject) => {
     const child = start(command, ['analyze', folder, '--json', '--out', outFile], folder);
     let output = '';
@@ -46,14 +74,14 @@ export function analyze(command: string, folder: string, outFile: string, signal
     child.stderr?.on('data', (chunk: Buffer) => (output += chunk.toString()));
     const abort = () => stopTree(child);
     signal?.addEventListener('abort', abort, { once: true });
-    child.on('error', (error) => reject(new CliError(`Couldn’t start “${command}”: ${error.message}`)));
+    child.on('error', (error) => reject(new CliError(`Couldn’t start CodeDNA: ${error.message}`)));
     child.on('close', (code) => {
       signal?.removeEventListener('abort', abort);
       if (signal?.aborted) return reject(new CliError('Stopped.'));
-      if (code !== 0) return reject(new CliError(tail(output) || `“${command} analyze” stopped with code ${code}.`));
+      if (code !== 0) return reject(new CliError(tail(output) || `CodeDNA stopped with code ${code}.`));
       readFile(outFile, 'utf8')
         .then((text) => resolve(JSON.parse(text) as RepoAnalysis))
-        .catch(() => reject(new CliError(`“${command} analyze” finished but wrote no analysis. ${tail(output)}`)));
+        .catch(() => reject(new CliError(`CodeDNA wrote no analysis. ${tail(output)}`)));
     });
   });
 }
@@ -64,7 +92,8 @@ export interface LocalServer {
   child: ChildProcess;
 }
 
-export function serve(command: string, folder: string, onExit: (output: string) => void, timeoutMs = 180_000): Promise<LocalServer> {
+export async function serve(command: CliCommand, folder: string, onExit: (output: string) => void, timeoutMs = 180_000): Promise<LocalServer> {
+  await checkNode(command);
   return new Promise((resolve, reject) => {
     const child = start(command, [folder, '--no-open', '--no-test'], folder);
     let output = '';
@@ -87,7 +116,7 @@ export function serve(command: string, folder: string, onExit: (output: string) 
     child.stderr?.on('data', read);
     child.on('error', (error) => {
       clearTimeout(timer);
-      reject(new CliError(`Couldn’t start “${command}”: ${error.message}`));
+      reject(new CliError(`Couldn’t start CodeDNA: ${error.message}`));
     });
     child.on('close', (code) => {
       clearTimeout(timer);

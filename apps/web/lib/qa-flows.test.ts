@@ -71,4 +71,14 @@ describe('QA flows', () => {
     // Once it has finished, the saved report is what counts.
     expect(flowViews(bundle.features, undefined, { ...live, state: 'done' }).get(placeOrder.id)!.state).toBe('untested');
   });
+
+  it('keeps a flaky flow visible and an AI suspicion off the list of confirmed failures', () => {
+    const id = `flow:${placeOrder.id}:happy-path`;
+    const report = { suites: [{ runner: 'flows', checks: [{ id, status: 'flaky', source: 'confirmed' }] }] } as QaReport;
+    const views = flowViews([placeOrder], report);
+    expect(views.get(placeOrder.id)?.state).toBe('flaky');
+    expect(flowCounts(views.values()).flaky).toBe(1);
+    const suspicion = { suites: [{ runner: 'flows', checks: [{ id, status: 'failed', source: 'ai' }] }] } as QaReport;
+    expect(flowViews([placeOrder], suspicion).get(placeOrder.id)?.state).toBe('warning');
+  });
 });

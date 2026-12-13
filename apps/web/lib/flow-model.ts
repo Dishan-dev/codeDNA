@@ -142,9 +142,9 @@ function testedSteps(feature: Feature, report: Pick<QaReport, 'suites'> | undefi
   for (const suite of report?.suites ?? []) {
     if (suite.runner !== 'flows') continue;
     for (const check of suite.checks) {
-      if (check.featureId !== feature.id || check.status !== 'failed') continue;
+      if (check.featureId !== feature.id || check.status !== 'failed' || check.source === 'ai') continue;
       const broken = (check.steps ?? []).find((step) => step.status === 'failed');
-      const text = broken?.detail ?? check.detail ?? broken?.label ?? check.title;
+      const text = broken?.reason ?? broken?.detail ?? check.detail ?? broken?.label ?? check.title;
       if (broken?.featureStepId) failures.set(broken.featureStepId, failures.get(broken.featureStepId) ?? text);
       else flowFailure ??= text;
     }

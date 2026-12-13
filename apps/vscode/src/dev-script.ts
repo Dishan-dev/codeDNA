@@ -7,6 +7,8 @@ type Manager = keyof typeof LOCKFILES;
 interface Manifest {
   scripts?: Record<string, string>;
   packageManager?: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
 }
 
 export interface DevScript {
@@ -21,6 +23,31 @@ async function manifestAt(folder: string): Promise<Manifest | undefined> {
   } catch {
     return undefined;
   }
+}
+
+function within(root: string, folder: string): boolean {
+  const path = relative(root, folder);
+  return path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
+}
+
+async function isAppFolder(folder: string): Promise<boolean> {
+  const manifest = await manifestAt(folder);
+  if (!manifest?.dependencies?.next && !manifest?.devDependencies?.next) return false;
+  return (await Promise.all(['app', 'src/app'].map((path) => access(join(folder, path)).then(() => true, () => false)))).some(Boolean);
+}
+
+/** Prefer the app containing the open file. A standalone app or a single nested app needs no setting. */
+export async function pickAppFolder(workspace: string, activeFile: string | undefined, candidates: readonly string[]): Promise<string | undefined> {
+  if (activeFile && within(workspace, activeFile)) {
+    for (let folder = dirname(activeFile); within(workspace, folder); folder = dirname(folder)) {
+      if (await isAppFolder(folder)) return folder;
+      if (folder === workspace || dirname(folder) === folder) break;
+    }
+  }
+  if (await isAppFolder(workspace)) return workspace;
+  const folders = [...new Set(candidates)].filter((folder) => within(workspace, folder) && folder !== workspace);
+  const apps = (await Promise.all(folders.map(async (folder) => await isAppFolder(folder) ? folder : undefined))).filter((folder): folder is string => folder !== undefined);
+  return apps.length === 1 ? apps[0] : apps.find((folder) => relative(workspace, folder) === join('apps', 'web'));
 }
 
 export async function findDevScript(folder: string, workspace: string): Promise<DevScript | undefined> {

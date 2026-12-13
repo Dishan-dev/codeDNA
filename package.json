@@ -11,7 +11,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "codedna": "node apps/cli/dist/cli.js",
+    "codedna": "node --env-file-if-exists=apps/web/.env.local apps/cli/dist/cli.js",
     "bench": "pnpm --filter codedna... build && node bench/run.mjs"
   },
   "devDependencies": {

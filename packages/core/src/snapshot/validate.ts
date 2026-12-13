@@ -44,6 +44,7 @@ export interface ValidatedSnapshot {
  * under fixtures/ or examples/ would otherwise show up as pages of the real app, and fail its tests.
  */
 const IGNORED_DIR = /(?:^|\/)(?:node_modules|\.git|\.next|\.turbo|\.vercel|\.output|\.expo|dist|build|out|coverage|vendor|fixtures|__fixtures__|__mocks__|__tests__|e2e|cypress|examples)(?:\/|$)/i;
+const EXPORTED_TESTS = /(?:^|\/)tests\/codedna(?:\/|$)/i;
 const BUNDLED = /\.(?:min|bundle)\.(?:js|jsx|ts|tsx|mjs|cjs)$/i;
 const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -68,7 +69,7 @@ export function languageOf(path: string): SourceLanguage | null {
 
 /** Whether CodeDNA reads this path at all. `.env*`, binaries and build output never qualify. */
 export function isAnalyzablePath(path: string): boolean {
-  return !IGNORED_DIR.test(path) && !BUNDLED.test(path) && languageOf(path) !== null;
+  return !IGNORED_DIR.test(path) && !EXPORTED_TESTS.test(path) && !BUNDLED.test(path) && languageOf(path) !== null;
 }
 
 /** UTF-8 byte length without platform APIs, so core stays runtime-independent. */

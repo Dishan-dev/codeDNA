@@ -7,6 +7,7 @@ import { lineColors } from '@/lib/network';
 import { buildReplay, reachedBy } from '@/lib/qa-replay';
 import { cn } from '@/lib/utils';
 import { FlowExplorer, type Shown } from './flow-explorer';
+import { QaStepDetail } from './qa-step-detail';
 import { useRepo } from './repo-shell';
 import { LineBadge } from './transit-map';
 import { ButtonLink, PageMessage, buttonClass, focus } from './ui';
@@ -14,6 +15,7 @@ import { ButtonLink, PageMessage, buttonClass, focus } from './ui';
 const STATUS: Record<QaStatus, { label: string; mark: string; tone: string; dot: string }> = {
   passed: { label: 'Worked', mark: '✓', tone: 'text-success', dot: 'border-success bg-success text-on-accent' },
   failed: { label: 'Broke', mark: '✕', tone: 'text-danger', dot: 'border-danger bg-danger text-on-accent' },
+  flaky: { label: 'Flaky', mark: '!', tone: 'text-warning', dot: 'border-warning bg-warning text-on-accent' },
   warning: { label: 'Worked, with something to look at', mark: '!', tone: 'text-warning', dot: 'border-warning bg-warning text-on-accent' },
   skipped: { label: 'Didn’t run: the run stopped before this', mark: '–', tone: 'text-muted', dot: 'border-line border-dashed bg-code text-muted' },
 };
@@ -140,7 +142,7 @@ export function RunReplay({ checkId }: { checkId: string }) {
             {http ? (
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px]">
                 <span className="rounded border border-line bg-code px-2 py-0.5 font-mono text-ink">{`${http.method} ${http.url}`}</span>
-                <span className={cn('font-bold', http.status === undefined || http.status >= 400 ? 'text-danger' : 'text-success')}>{http.status !== undefined ? `answered ${http.status}` : `no answer${http.error ? `: ${http.error}` : ''}`}</span>
+                <span className={cn('font-bold', http.status === undefined || http.status >= 400 ? 'text-danger' : 'text-success')}>{http.status !== undefined ? `answered ${http.status}` : 'no answer'}</span>
                 {http.durationMs !== undefined ? <span className="text-muted">{`in ${http.durationMs} ms`}</span> : null}
                 {http.sent ? (
                   <span className="inline-flex flex-wrap items-center gap-1 text-muted">
@@ -154,7 +156,7 @@ export function RunReplay({ checkId }: { checkId: string }) {
                 ) : null}
               </div>
             ) : null}
-            {current.run.detail ? <p className={cn('mt-3 max-w-3xl rounded-lg px-3 py-2 text-[14px]', broke ? 'border border-danger/50 bg-danger-soft text-danger' : 'bg-surface-2 text-ink/85')}>{current.run.detail}</p> : null}
+            <QaStepDetail step={current.run} className={cn('mt-3 max-w-3xl rounded-lg px-3 py-2 text-[14px]', broke ? 'border border-danger/50 bg-danger-soft text-danger' : 'bg-surface-2 text-ink/85')} />
             {broke ? (
               <p className="mt-3 flex flex-wrap items-center gap-3 text-[13.5px] font-bold text-danger">
                 <Icon name="unknown" className="h-4 w-4" />

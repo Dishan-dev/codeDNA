@@ -1,4 +1,4 @@
-import { knownCause, qaPlanFor, type CodeRef, type Feature, type KnownCause, type QaCheck, type QaReport, type QaStepResult } from '@codedna/shared';
+import { knownCause, qaPlanFor, qaStatusOf, type CodeRef, type Feature, type KnownCause, type QaCheck, type QaReport, type QaStepResult } from '@codedna/shared';
 
 /**
  * Broken reports: each failed test, in plain words. What the person did, what happened, the stop
@@ -93,7 +93,7 @@ export function brokenReports(report: Pick<QaReport, 'suites'> | undefined, feat
   for (const suite of report?.suites ?? []) {
     if (suite.runner !== 'flows' && suite.runner !== 'walk' && suite.runner !== 'explore') continue;
     for (const check of suite.checks) {
-      if (check.status !== 'failed' || !check.featureId) continue;
+      if (qaStatusOf(check, suite.runner) !== 'failed' || !check.featureId) continue;
       const feature = byId.get(check.featureId);
       if (!feature) continue;
       const steps = check.steps ?? [];

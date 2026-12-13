@@ -81,7 +81,34 @@ describe('explain()', () => {
     expect(asked).toEqual(['http://localhost:11434/api/chat']);
   });
 
+  it('talks to Gemini with the key in a header, never in the URL', async () => {
+    const asked: { url: string; init: RequestInit }[] = [];
+    const provider: ExplainProvider = {
+      kind: 'gemini',
+      model: 'gemini-3.6-flash',
+      apiKey: 'secret-key',
+      fetch: (async (url: string, init: RequestInit) => (asked.push({ url, init }), new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'thinking…', thought: true }, { text: 'It saves the order.' }] }, finishReason: 'STOP' }] })))) as unknown as typeof fetch,
+    };
+    expect(await explain(packet, { provider, limit: 5 })).toMatchObject({ source: 'ai', text: 'It saves the order.', model: 'gemini-3.6-flash' });
+    expect(asked[0]!.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent');
+    expect(asked[0]!.url).not.toContain('secret-key');
+    expect((asked[0]!.init.headers as Record<string, string>)['x-goog-api-key']).toBe('secret-key');
+    expect(JSON.parse(String(asked[0]!.init.body))).toMatchObject({ systemInstruction: { parts: [{ text: expect.any(String) }] }, generationConfig: { thinkingConfig: { thinkingLevel: 'low' } } });
+  });
+
+  it('says plainly when Gemini refuses the key or declines', async () => {
+    const answering = (status: number, body: unknown = {}) => ({ kind: 'gemini', model: 'gemini-3.6-flash', apiKey: 'k', fetch: (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch }) as ExplainProvider;
+    expect(await explain(packet, { provider: answering(403), limit: 5 })).toMatchObject({ source: 'template', reason: expect.stringContaining('GEMINI_API_KEY') });
+    expect(await explain(packet, { provider: answering(404), limit: 5 })).toMatchObject({ reason: expect.stringContaining('CODEDNA_GEMINI_MODEL') });
+    expect(await explain(packet, { provider: answering(200, { promptFeedback: { blockReason: 'SAFETY' } }), limit: 5 })).toMatchObject({ reason: 'The AI declined to answer this one.' });
+  });
+
   it('picks the provider from the environment, off by default without a key', () => {
+    expect(explainProviderFrom({ GEMINI_API_KEY: 'g' }, 'claude-opus-5-5')).toMatchObject({ provider: { kind: 'gemini', model: 'gemini-3.6-flash' }, label: 'Google Gemini (gemini-3.6-flash)' });
+    expect(explainProviderFrom({ GOOGLE_API_KEY: 'g', CODEDNA_GEMINI_MODEL: 'gemini-3.8-flash' }, 'x')).toMatchObject({ provider: { kind: 'gemini', model: 'gemini-3.8-flash' } });
+    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', GEMINI_API_KEY: 'g' }, 'claude-opus-5-5')).toMatchObject({ provider: { kind: 'anthropic' } });
+    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', GEMINI_API_KEY: 'g', CODEDNA_AI_PROVIDER: 'gemini' }, 'x')).toMatchObject({ provider: { kind: 'gemini' } });
+    expect(explainProviderFrom({ CODEDNA_AI_PROVIDER: 'gemini' }, 'x')).toMatchObject({ problem: expect.stringContaining('GEMINI_API_KEY') });
     expect(explainProviderFrom({}, 'claude-opus-5-5')).toHaveProperty('problem');
     expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', CODEDNA_AI: 'off' }, 'claude-opus-5-5')).toHaveProperty('problem');
     expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k' }, 'claude-opus-5-5')).toMatchObject({ provider: { kind: 'anthropic', model: 'claude-opus-5-5' } });

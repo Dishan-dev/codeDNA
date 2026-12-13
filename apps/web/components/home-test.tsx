@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Icon } from '@codedna/learn-ui';
+import { qaStatusOf } from '@codedna/shared';
 import type { LiveQa } from '@/lib/qa-live';
 import { cn } from '@/lib/utils';
 import { ConfirmSend, useRunSettings } from './qa-run-panel';
@@ -88,7 +89,7 @@ export function HomeTest({ live }: { live: LiveQa }) {
           : run && run.state !== 'idle'
             ? run.state === 'failed'
               ? (run.error ?? 'The test couldn’t run.')
-              : `Last test: ${run.checks.filter((check) => check.status === 'failed').length} broke, ${run.checks.filter((check) => check.status === 'passed').length} worked.`
+              : `Last test: ${run.checks.filter((check) => qaStatusOf(check) === 'failed').length} broke, ${run.checks.filter((check) => qaStatusOf(check) === 'flaky').length} flaky, ${run.checks.filter((check) => check.status === 'passed').length} worked.`
             : '“Test my app” only looks: it opens each page and sends nothing. “Test it for real” fills in forms with test data.'}
       </p>
       {problem ? (

@@ -1,4 +1,4 @@
-import { qaPlanFor, worstStatus, type Feature, type QaCheck, type QaReport, type QaStatus, type StepStage } from '@codedna/shared';
+import { isAiSuspicion, qaCheckSummary, qaPlanFor, qaStatusOf, qaTriggerOf, worstStatus, type Feature, type QaCheck, type QaReport, type Step, type StepStage } from '@codedna/shared';
 
 /**
  * What the sidebar shows, worked out from `codedna analyze --json` and `.codedna/qa-report.json`.
@@ -7,17 +7,19 @@ import { qaPlanFor, worstStatus, type Feature, type QaCheck, type QaReport, type
  */
 
 /** A flow's health in one word. Colour always comes with the word. */
-export type Health = 'works' | 'broken' | 'look' | 'reachable' | 'untested';
-export const HEALTH_LABEL: Record<Health, string> = { broken: 'Broken', look: 'To look at', works: 'Works', reachable: 'Reachable', untested: 'Not tested' };
-const ORDER: Record<Health, number> = { broken: 0, look: 1, works: 2, reachable: 3, untested: 4 };
+export type Health = 'works' | 'broken' | 'flaky' | 'ai' | 'look' | 'reachable' | 'untested';
+export const HEALTH_LABEL: Record<Health, string> = { broken: 'Broken', flaky: 'Flaky', ai: 'AI suspicion', look: 'To look at', works: 'Passed', reachable: 'Reachable', untested: 'Not tested' };
+const ORDER: Record<Health, number> = { broken: 0, flaky: 1, ai: 2, look: 3, works: 4, reachable: 5, untested: 6 };
 
 export interface FlowItem {
   feature: Feature;
+  title: string;
   health: Health;
   /** The flow's page in the app: /r/<repo>/flow/<slug>. */
   slug: string;
   /** The same button drawn more than once on a page (a desktop and a mobile menu) is one flow. */
   places: number;
+  trace?: string;
 }
 export interface PartItem {
   title: string;
@@ -26,6 +28,77 @@ export interface PartItem {
 
 /** Something a person sets out to do: not a plain link, not a small detail. */
 export const isMain = (feature: Feature) => feature.importance !== 'detail' && feature.entryKind !== 'link';
+
+const tidy = (value: string) => value.trim().replace(/[\s·:;.!…]+$/, '');
+const titleCase = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+const words = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
+const action = /^(?:add|apply|back|change|check|choose|clear|close|connect|continue|copy|create|delete|download|edit|export|find|go|hide|import|join|learn|log|move|open|pick|play|post|print|read|refresh|remove|rename|replay|reset|retry|run|save|search|select|send|share|show|sign|start|stop|submit|switch|test|try|update|upload|view)\b/i;
+
+/** Name the task using the control, its page, and the traced handler when it names a clearer action. */
+export function flowTitle(feature: Feature): string {
+  const trigger = qaTriggerOf(feature);
+  const label = tidy(trigger?.label ?? '');
+  const fallback = tidy(feature.title) || feature.title;
+  const page = `${feature.page ?? ''} ${feature.pageTitle ?? ''} ${feature.area ?? ''} ${feature.section ?? ''}`;
+  if (/^(?:up next|next|next part)$/i.test(label || fallback) && /learn|lesson/i.test(page)) return 'Go to the next lesson';
+  if (!label) return fallback;
+  if (action.test(label)) return titleCase(label);
+  const handler = tidy(words((feature.codeName ?? '').replace(/^(?:handle|on)(?=[A-Z_])/, '')));
+  if (handler && action.test(handler) && /^[\w ]+$/.test(handler)) return titleCase(handler);
+  if (action.test(fallback)) return fallback;
+  if (trigger?.verb === 'type') return `Enter text in “${label}”`;
+  if (feature.entryKind === 'link' || feature.effects.some((effect) => effect.kind === 'navigation')) return `Open “${label}”`;
+  return fallback;
+}
+
+const stageText: Record<StepStage, string> = {
+  click: 'Use the control', form: 'Use the form', client: 'Run the button action', request: 'Send a request',
+  server: 'Handle the request', check: 'Check whether the action can continue', logic: 'Work out what to do next',
+  database: 'Use saved data', external: 'Contact another service', response: 'Send back the result', screen: 'Update the screen',
+};
+
+function stepLabel(step: Step): string {
+  const title = tidy(step.title);
+  const call = /^(?:runs|calls)\s+([\w.]+)/i.exec(title)?.[1]?.split('.').at(-1);
+  if (call) {
+    const name = words(call.replace(/^(?:handle|on)(?=[A-Z_])/, ''));
+    if (action.test(name)) return titleCase(name);
+  }
+  if (step.stage === 'check' || !title || /[!<>=`{}()]|\[|\]|\/|\b\w+\.\w+\b|\b[a-z]+[A-Z][a-zA-Z]*\b/.test(title)) return stageText[step.stage];
+  if (/^(?:runs|calls)\b/i.test(title)) return stageText[step.stage];
+  return title;
+}
+
+function conditionWords(source: string): string | undefined {
+  const condition = source.trim().replace(/^if\s*\((.*)\)$/, '$1');
+  if (/^!(?:session|user|isLoggedIn|isAuthenticated)$/i.test(condition)) return 'you’re signed out';
+  if (/^!(?:parsed|result)\.success$/.test(condition)) return 'the input fails validation';
+  const simple = /^(!)?([a-z][a-z\d_]*)(?:\.(?:trim\(\)))?$/i.exec(condition);
+  if (!simple?.[2]) return undefined;
+  const name = simple[2].toLowerCase() === 'url' ? 'URL' : words(simple[2]);
+  return `the ${name} ${simple[1] ? 'is missing' : 'is present'}`;
+}
+
+export interface FlowStep {
+  label: string;
+  step: Step;
+}
+
+/** Keep original source locations while giving each distinct step a short display label. */
+export function flowSteps(feature: Feature): FlowStep[] {
+  const displayed: FlowStep[] = [];
+  for (const step of feature.steps) {
+    const branch = feature.branches.find((item) => item.stepId === step.id);
+    const condition = branch && conditionWords(branch.condition);
+    const nextId = branch?.outcomes[0]?.nextStepId;
+    const next = nextId && feature.steps.find((item) => item.id === nextId);
+    const outcome = next && (next.stage !== 'check' ? stepLabel(next) : undefined);
+    const label = condition && outcome ? `If ${condition} → ${outcome.charAt(0).toLowerCase()}${outcome.slice(1)}` : stepLabel(step);
+    const previous = displayed.at(-1);
+    if (previous?.label !== label || (label === stageText[step.stage] && previous.step.title !== step.title)) displayed.push({ label, step });
+  }
+  return displayed;
+}
 
 /** FNV-1a, 32-bit, as in @codedna/core: the slug of a flow's page. */
 export function featureSlug(key: string): string {
@@ -45,15 +118,43 @@ export function flowChecks(report: QaReport | undefined): Map<string, QaCheck> {
 }
 
 export function healthOf(feature: Feature, checks: ReadonlyMap<string, QaCheck>): Health {
-  const plan = qaPlanFor(feature);
+  const plan = qaPlanFor(feature, { discoverPage: true, deep: true });
   if (plan.unavailable) return 'untested';
-  const ran = plan.cases.map((item) => checks.get(`flow:${feature.id}:${item.kind}`)?.status).filter((status): status is QaStatus => !!status);
+  const results = plan.cases.flatMap((item) => {
+    const check = checks.get(`flow:${feature.id}:${item.kind}`);
+    return check ? [check] : [];
+  });
+  const ran = results.map((check) => qaStatusOf(check));
   if (!ran.some((status) => status !== 'skipped')) return 'untested';
   const worst = worstStatus(ran);
   if (worst === 'failed') return 'broken';
+  if (worst === 'flaky') return 'flaky';
+  if (results.some((check) => isAiSuspicion(check))) return 'ai';
   if (worst === 'warning') return 'look';
   if (checks.get(`flow:${feature.id}:happy-path`)?.status === 'passed') return 'works';
   return checks.get(`flow:${feature.id}:reach`)?.status === 'passed' ? 'reachable' : 'untested';
+}
+
+/** Report files can be imported. Only accept CodeDNA's relative replay archive names. */
+export function replayFile(value: unknown): string | undefined {
+  return typeof value === 'string' && /^run-\d{8}-\d{6}\/[a-z0-9-]+\.zip$/.test(value) ? `.codedna/qa/${value}` : undefined;
+}
+
+/** Count browser evidence so a page visit alone cannot stand in for an interaction. */
+export function liveFlowCounts(checks: readonly QaCheck[], features: ReadonlyMap<string, Feature>): { found: number; actions: number; links: number } {
+  const found = new Set<string>();
+  let actions = 0;
+  let links = 0;
+  for (const check of checks) {
+    const feature = check.featureId && features.get(check.featureId);
+    if (!feature) continue;
+    if (check.steps?.some((step) => step.kind === 'find' && step.status === 'passed')) found.add(feature.id);
+    const tried = check.steps?.some((step) => step.kind === 'press' && step.status !== 'skipped');
+    if (!tried) continue;
+    if (feature.entryKind === 'link') links++;
+    else actions++;
+  }
+  return { found: found.size, actions, links };
 }
 
 /** Every main flow, by part of the app, in the analysis' order, broken ones first within a part. */
@@ -72,7 +173,11 @@ export function flowTree(features: readonly Feature[], report?: QaReport, includ
       twin.places++;
       continue;
     }
-    const item: FlowItem = { feature, health: healthOf(feature, checks), slug: featureSlug(feature.key), places: 1 };
+    const traces = qaPlanFor(feature, { discoverPage: true, deep: true }).cases
+      .map((entry) => checks.get(`flow:${feature.id}:${entry.kind}`))
+      .filter((check): check is QaCheck => !!check && !!replayFile(check.trace));
+    const trace = (traces.find((check) => qaStatusOf(check) === 'failed') ?? traces[0])?.trace;
+    const item: FlowItem = { feature, title: flowTitle(feature), health: healthOf(feature, checks), slug: featureSlug(feature.key), places: 1, ...(trace ? { trace } : {}) };
     seen.set(key, item);
     part.flows.push(item);
   }
@@ -82,11 +187,11 @@ export function flowTree(features: readonly Feature[], report?: QaReport, includ
 
 /** "3 work · 1 broken", for the sidebar's header. */
 export function healthSummary(parts: readonly PartItem[]): string {
-  const counts: Record<Health, number> = { works: 0, broken: 0, look: 0, reachable: 0, untested: 0 };
+  const counts: Record<Health, number> = { works: 0, broken: 0, flaky: 0, ai: 0, look: 0, reachable: 0, untested: 0 };
   for (const part of parts) for (const flow of part.flows) counts[flow.health]++;
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
-  const said = [counts.broken && `${counts.broken} broken`, counts.look && `${counts.look} to look at`, counts.works && `${counts.works} work`, counts.reachable && `${counts.reachable} reachable`].filter(Boolean);
-  return `${total} ${total === 1 ? 'flow' : 'flows'}${said.length ? ` · ${said.join(' · ')}` : counts.untested ? ' · not tested yet' : ''}`;
+  const said = [counts.broken && `${counts.broken} broken`, counts.flaky && `${counts.flaky} flaky`, counts.ai && `${counts.ai} with AI suspicions`, counts.look && `${counts.look} to look at`, counts.works && `${counts.works} passed`, counts.reachable && `${counts.reachable} reachable`].filter(Boolean);
+  return `${total} ${total === 1 ? 'flow' : 'flows'} found${said.length ? ` · ${said.join(' · ')}` : counts.untested ? ' · not tested yet' : ''}`;
 }
 
 /** A codicon for each kind of step, so the list reads like the map. */
@@ -115,9 +220,24 @@ export function shellQuote(value: string, platform: NodeJS.Platform = process.pl
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-/** The command that runs CodeDNA: the user's setting, or the published package through npx. */
-export const DEFAULT_COMMAND = 'npx --yes codedna-cli@1';
-export const cliCommand = (setting: string | undefined) => setting?.trim() || DEFAULT_COMMAND;
+/** Use the installed CLI as a Node entry point. A configured command runs as written. */
+export type CliCommand = string | { entry: string };
+export const cliCommand = (setting: string | undefined, entry: string): CliCommand => setting?.trim() || { entry };
+export const cliKey = (command: CliCommand): string => typeof command === 'string' ? command : command.entry;
+
+/** Keep consent scoped to a specific workspace app and the address that can receive test data. */
+export async function approveTestCopy(
+  state: { get(key: string): unknown; update(key: string, value: boolean): PromiseLike<void> },
+  folder: string,
+  url: string,
+  ask: () => PromiseLike<boolean>,
+): Promise<boolean> {
+  const key = 'codedna.fullConsent:' + folder + ':' + new URL(url).origin;
+  if (state.get(key) === true) return true;
+  const approved = await ask();
+  if (approved) await state.update(key, true);
+  return approved;
+}
 
 /** A place in the app's code, relative to the app folder; lines count from 1. */
 export interface CodePlace {
@@ -130,7 +250,7 @@ const placeOf = (code: { path: string; highlightLine: number; highlightEndLine?:
 
 /** Where a check went wrong in the code: the step that failed, else where the flow starts. */
 export function failurePlace(check: QaCheck, feature: Feature): CodePlace {
-  const bad = check.steps?.find((step) => (step.status === 'failed' || step.status === 'warning') && step.featureStepId);
+  const bad = check.steps?.find((step) => (step.status === 'failed' || step.status === 'flaky' || step.status === 'warning') && step.featureStepId);
   const step = bad && feature.steps.find((item) => item.id === bad.featureStepId);
   return placeOf(step ? step.code : feature.entry);
 }
@@ -152,18 +272,21 @@ export function problemsFrom(features: readonly Feature[], report: QaReport | un
   for (const suite of report?.suites ?? []) {
     if (suite.runner !== 'flows' && suite.runner !== 'journeys') continue;
     for (const check of suite.checks) {
-      if ((check.status !== 'failed' && check.status !== 'warning') || !check.featureId || !byId.has(check.featureId)) continue;
+      const status = qaStatusOf(check, suite.runner);
+      if (!['failed', 'flaky', 'warning'].includes(status) || !check.featureId || !byId.has(check.featureId)) continue;
       const seen = worst.get(check.featureId);
-      if (!seen || (seen.status === 'warning' && check.status === 'failed')) worst.set(check.featureId, check);
+      if (!seen || (qaStatusOf(seen) !== status && worstStatus([qaStatusOf(seen), status]) === status)) worst.set(check.featureId, check);
     }
   }
   return [...worst].map(([featureId, check]) => {
     const feature = byId.get(featureId)!;
     const what = check.journeyId ? `journey “${check.title}”` : `“${feature.title}”`;
+    const status = qaStatusOf(check);
+    const label = isAiSuspicion(check) ? 'AI suspicion' : status === 'failed' ? 'Broken' : status === 'flaky' ? 'Flaky' : 'To look at';
     return {
       ...failurePlace(check, feature),
-      severity: check.status === 'failed' ? 'error' : 'warning',
-      message: `${check.status === 'failed' ? 'Broken' : 'To look at'}: ${what}${check.page ? ` on ${check.page}` : ''}. ${check.detail ?? ''}`.trim(),
+      severity: status === 'failed' ? 'error' : 'warning',
+      message: `${label} · ${what}${check.page ? ` on ${check.page}` : ''}. ${qaCheckSummary(check) ?? ''}`.trim(),
       featureId,
     };
   });

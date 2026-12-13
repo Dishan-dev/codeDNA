@@ -15,7 +15,7 @@ export interface PlaywrightExportInput {
 }
 
 /** A single-quoted JS string literal for any text: line breaks of every kind are escaped, so it can't end early. */
-const quote = (text: string) =>
+export const quoteTestString = (text: string) =>
   `'${text
     .replace(/\\/g, '\\\\')
     .replace(/'/g, "\\'")
@@ -23,9 +23,18 @@ const quote = (text: string) =>
     .replace(/\r/g, '\\r')
     .replace(/\u2028/g, '\\u2028')
     .replace(/\u2029/g, '\\u2029')}'`;
-const comment = (text: string) => text.replace(/\s+/g, ' ').replace(/\*\//g, '* /').trim();
+export const testComment = (text: string) => text.replace(/\s+/g, ' ').replace(/\*\//g, '* /').trim();
 /** "/orders/*" → a RegExp source that matches "/orders/42". */
-const urlPattern = (path: string) => path.replace(/[.+?^${}()|[\]\\/]/g, '\\$&').replace(/\*/g, '[^/]+');
+export const testPathPattern = (path: string) => path.replace(/[.+?^${}()|[\]\\/]/g, '\\$&').replace(/\*/g, '[^/]+');
+
+const quote = quoteTestString;
+const comment = testComment;
+const urlPattern = testPathPattern;
+
+export function testTriggerFor(trigger: NonNullable<QaPlan['trigger']>): string {
+  const label = trigger.label.replace(/…$/, '');
+  return `page.getByRole(${quote(trigger.role)}, { name: ${quote(label)}${trigger.label.endsWith('…') ? '' : ', exact: true'} }).first()`;
+}
 
 /** A value the report shortened ("xxxx… (5000 characters)") back into code that makes it. */
 function valueCode(value: string): string {
@@ -67,7 +76,7 @@ export function playwrightTestFor({ feature, plan, caseKind, caseTitle, expected
     '',
     `// Made by CodeDNA from “${comment(name)}”.`,
     `// What should happen: ${comment(expected)}`,
-    ...(traced ? [`// The code: ${traced.code.path}:${traced.code.highlightLine}`] : []),
+    ...(traced ? [`// The code: ${comment(traced.code.path)}:${traced.code.highlightLine}`] : []),
     `test(${quote(name)}, async ({ page }) => {`,
     '  const crashes: string[] = [];',
     "  page.on('pageerror', (error) => crashes.push(error.message));",
@@ -83,9 +92,7 @@ export function playwrightTestFor({ feature, plan, caseKind, caseTitle, expected
     lines.push('  // CodeDNA couldn’t tell which button starts this flow; add the steps here.', '});', '');
     return lines.join('\n');
   }
-  const role = trigger.role === 'textbox' ? 'textbox' : trigger.role;
-  const label = trigger.label.replace(/…$/, '');
-  lines.push(`  const trigger = page.getByRole(${quote(role)}, { name: ${quote(label)}${trigger.label.endsWith('…') ? '' : ', exact: true'} }).first();`, '  await expect(trigger).toBeVisible();');
+  lines.push(`  const trigger = ${testTriggerFor(trigger)};`, '  await expect(trigger).toBeVisible();');
   if (caseKind === 'reach') {
     lines.push('});', '');
     return lines.join('\n');

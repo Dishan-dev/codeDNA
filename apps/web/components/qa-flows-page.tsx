@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@codedna/learn-ui';
-import { QA_FLOW_KIND_LABELS, bugLessonFor, playwrightTestFor, type QaCaseKind, type QaStepKind, type QaStepResult } from '@codedna/shared';
+import { QA_FLOW_KIND_LABELS, bugLessonFor, isDeepQaCase, playwrightTestFor, qaCheckSummary, type QaCaseKind, type QaStepKind, type QaStepResult } from '@codedna/shared';
 import { partHue, partsOf } from '@/lib/flows';
 import { buildNetwork } from '@/lib/network';
 import { replayableChecks } from '@/lib/qa-replay';
@@ -24,19 +24,21 @@ import { StationInfo } from './network-panel';
 import { useRepo } from './repo-shell';
 import { TransitMap, type Lens } from './transit-map';
 import { STATE, STEP_ICON } from './qa-state';
+import { QaStepDetail } from './qa-step-detail';
 import { Card, PageHeader, Segmented, focus } from './ui';
 
 const TESTS_LENS: Lens = { kind: 'tests' };
 const ORDER: FlowState[] = [
   'running',
   'failed',
+  'flaky',
   'warning',
   'passed',
   'skipped',
   'untested',
   'unavailable',
 ];
-type Filter = 'all' | 'failed' | 'warning' | 'untested';
+type Filter = 'all' | 'failed' | 'flaky' | 'warning' | 'untested';
 
 /** A flow's steps as a strip of nodes: the one that broke is red, and everything after it grey. */
 function StepStrip({
@@ -155,11 +157,7 @@ function StepRow({ step, view }: { step: QaStepResult; view: FlowView }) {
           {step.label} <span className="sr-only">{`(${look.label})`}</span>
           {step.decidedBy === 'ai' ? <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 align-middle text-[11px] font-semibold text-accent">AI chose this</span> : null}
         </p>
-        {step.detail ? (
-          <p className="mt-0.5 break-words text-[13px] leading-relaxed text-muted">
-            {step.detail}
-          </p>
-        ) : null}
+        <QaStepDetail step={step} />
         {traced && step.status !== 'passed' && step.status !== 'skipped' ? (
           <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12.5px]">
             <span className="text-muted">In the code:</span>
@@ -309,7 +307,7 @@ function CaseDetail({
             What happened
           </p>
           <p className="mt-1.5 text-[14px] leading-relaxed text-ink">
-            {check?.detail ??
+            {(check && qaCheckSummary(check)) ??
               (item.state === 'running'
                 ? 'Testing now…'
                 : item.acts
@@ -318,7 +316,7 @@ function CaseDetail({
           </p>
         </div>
       </div>
-      <CopyPlaywright view={view} item={item} />
+      {!isDeepQaCase(item.kind) && <CopyPlaywright view={view} item={item} />}
       {check ? <BugLessonFor view={view} item={item} /> : null}
       {check?.inputs ? (
         <div>
@@ -632,11 +630,12 @@ export function QaFlowsPage() {
       ) : (
         <>
           <div className="mt-6">
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
               {(
                 [
                   ['all', 'Flows to test', testable, 'bg-accent'],
                   ['failed', 'Broke', counts.failed, STATE.failed.dot],
+                  ['flaky', 'Flaky', counts.flaky, STATE.flaky.dot],
                   ['warning', 'To look at', counts.warning, STATE.warning.dot],
                   [
                     'untested',

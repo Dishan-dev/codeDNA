@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Icon } from '@codedna/learn-ui';
 import {
   JOURNEYS_FILE,
+  qaCheckSummary,
   type Feature,
   type Journey,
   type JourneyStep,
@@ -19,6 +20,7 @@ import {
 import type { LiveQa } from '@/lib/qa-live';
 import { cn } from '@/lib/utils';
 import { STATE, STEP_ICON } from './qa-state';
+import { QaStepDetail } from './qa-step-detail';
 import { useRepo } from './repo-shell';
 import { Card, focus } from './ui';
 
@@ -32,7 +34,7 @@ const primaryButton = cn(
   focus,
 );
 const ran = (state: FlowState) =>
-  state === 'passed' || state === 'failed' || state === 'warning';
+  state === 'passed' || state === 'failed' || state === 'flaky' || state === 'warning';
 
 /** The line between two points: solid once reached, red into the point that broke. */
 function Connector({
@@ -307,12 +309,13 @@ function NodeDetail({
           {look.label}
         </span>
       </div>
-      <p className="mt-3 break-words text-[14px] leading-relaxed text-ink">
-        {result?.detail ??
-          (node.state === 'running'
-            ? 'Testing this point now…'
-            : 'Not tested yet. Run the journey to see what happens here.')}
-      </p>
+      {result && (result.reason || result.detail) ? (
+        <QaStepDetail step={result} className="mt-3 text-[14px] text-ink" />
+      ) : (
+        <p className="mt-3 break-words text-[14px] leading-relaxed text-ink">
+          {node.state === 'running' ? 'Testing this point now…' : 'Not tested yet. Run the journey to see what happens here.'}
+        </p>
+      )}
       {result?.http ? (
         <dl className="mt-3 grid gap-x-4 gap-y-1.5 rounded-xl border border-line bg-code p-3 font-mono text-[12px] sm:grid-cols-[auto_minmax(0,1fr)]">
           <dt className="text-muted">Request</dt>
@@ -325,7 +328,7 @@ function NodeDetail({
                 httpTone(result.http.status, result.http.error),
               )}
             >
-              {result.http.status ?? result.http.error ?? 'no answer'}
+              {result.http.status ?? 'no answer'}
             </span>
           </dd>
           {result.http.durationMs !== undefined ? (
@@ -783,7 +786,7 @@ export function JourneysView({
   const { bundle } = useRepo();
   const local = live.available;
   const [filter, setFilter] = useState<
-    'all' | 'failed' | 'warning' | 'untested'
+    'all' | 'failed' | 'flaky' | 'warning' | 'untested'
   >('all');
   const [selected, setSelected] = useState<string>();
   const [node, setNode] = useState<string>();
@@ -839,11 +842,12 @@ export function JourneysView({
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {(
           [
             ['all', 'User journeys', shown.length, 'bg-accent'],
             ['failed', 'Broke', counts.failed, STATE.failed.dot],
+            ['flaky', 'Flaky', counts.flaky, STATE.flaky.dot],
             ['warning', 'To look at', counts.warning, STATE.warning.dot],
             ['untested', 'Not tested yet', counts.untested, STATE.untested.dot],
           ] as const
@@ -1092,7 +1096,7 @@ export function JourneysView({
                     onSelect={setNode}
                   />
                   {view.check?.detail ? (
-                    <p className="text-[13.5px] text-muted">{`Last run: ${view.check.detail}`}</p>
+                    <p className="text-[13.5px] text-muted">{`Last run: ${qaCheckSummary(view.check)}`}</p>
                   ) : null}
                   {current ? (
                     <NodeDetail

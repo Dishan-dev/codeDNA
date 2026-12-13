@@ -30,6 +30,74 @@ codedna help --advanced          # every option
 
 If your app is running on localhost (ports 3000, 3001, 3002, 5173, 4321 or 8080), `codedna` tests every flow straight away, **looking only**: pages are opened and links followed, and nothing is sent. Results are saved to `.codedna/qa-report.json` in your project (git-ignored) and show inside each flow on the page.
 
+## Export Playwright tests
+
+Export your app’s discovered flows as standalone `.spec.ts` files. The export reads your source and writes tests without starting the app or running the browser.
+
+```sh
+codedna export-tests . --url http://localhost:3000
+```
+
+Use `--deep` to include mobile, recovery, and extra input cases. CodeDNA also includes those cases when the latest matching QA report used `--deep`. A passed reachability check in that report can supply a concrete path for a parameterized page. Form tests generate sample values when Playwright runs them, and cases that need an account or an app-specific assertion are marked `fixme`. Rerunning the export keeps existing specs, including your edits.
+
+Install `@playwright/test` and its Chromium browser in your project if needed. Start a test copy of your app, then run the generated suite from the project folder. The form tests can send data to that app.
+
+```sh
+npm install --save-dev @playwright/test
+npx playwright install chromium
+npx playwright test --config tests/codedna
+```
+
+Playwright’s `baseURL` setting takes precedence when running the specs with your own configuration. Otherwise the tests use the address supplied on export, the latest matching local QA report’s address, or `http://localhost:3000`.
+
+## Deeper browser checks
+
+```sh
+codedna test --url http://localhost:3000 --only walk,flows --deep
+codedna test --url http://localhost:3000 --only walk,flows --deep --for-real
+```
+
+`--deep` checks whether controls can be reached in the iPhone 13 viewport, opens known destinations in a fresh browser session, and reports serious and critical Axe findings under **Accessibility**. `--for-real` also tries normal submissions on the phone, simulates server errors, timeouts and offline connections for traced requests, tests refresh and Back around form submissions, and exercises whitespace and numeric boundaries. These checks take longer and can send test data, so use a local test copy for the second command.
+
+## Follow a journey with AI
+
+With `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` set, run this against your local test copy.
+
+```sh
+codedna test --url http://localhost:3000 --only explore --for-real --ai
+```
+
+The explorer reuses one browser session and carries recent step results between pages. It sends the app’s paths, eligible control labels, and recent outcomes to Anthropic. CodeDNA generates the form values locally. The report shows possible problems as **AI suspicion**, along with the number of decisions and any token counts returned by the provider.
+
+Each run defaults to 10 distinct page paths and 24 decisions in total. You can raise or lower either limit in `codedna.config.json`.
+
+```json
+{
+  "explore": { "maxPages": 15, "maxSteps": 40 }
+}
+```
+
+`maxPages` accepts 1–30 and `maxSteps` accepts 1–100. Both limits apply to the whole explorer run.
+
+## Repeat a browser test
+
+Failed fixed browser checks are retried once in a fresh session. If the retry passes, the report shows **Flaky**. AI explorer findings show as **AI suspicion**. Each failed step has a short reason and a fix hint, with the original error available in Details.
+
+The QA report records a run seed and a fixed browser date. Put these values in `codedna.config.json` in the app folder to replay the same generated values and date.
+
+```json
+{
+  "runSeed": 42,
+  "clock": "2030-01-15T10:00:00Z",
+  "reset": "npm run qa:reset",
+  "seed": "npm run qa:seed"
+}
+```
+
+All fields are optional. In a local terminal run with `--for-real`, CodeDNA lists the configured shell commands in its plan before asking to proceed. It runs reset and then seed before the suite, before each interactive flow, and before a retry that sends data. The commands receive `CODEDNA_QA_RUN_SEED` and `CODEDNA_QA_CLOCK`. Define the commands for your test copy. Look-only checks still block writes and leave these hooks inactive.
+
+For local browser failures, look for a `.zip` trace next to the screenshots in `.codedna/qa/`. Run `npx playwright show-trace path/to/archive.zip`, or choose **CodeDNA: Watch replay** in VS Code. For journeys that use a test account, the recording ends before sign-in. Custom request headers and deployed targets leave recording off, and the generated CI workflow uploads reports and screenshots.
+
 ## Safety
 
 - **Your code stays on your computer.** Nothing is uploaded. The page is served on localhost only.
@@ -38,7 +106,7 @@ If your app is running on localhost (ports 3000, 3001, 3002, 5173, 4321 or 8080)
 - **`--for-real` sends test data to the app.** Use a test copy. Deleting, paying, transferring and signing out are always skipped.
 - **Deployed sites can always be looked at.** Filling in their forms needs the owner's agreement: the site must publish `/.well-known/codedna.txt` containing `codedna: allow-testing`. Plain-http internet addresses are refused.
 - **Test accounts** come from `CODEDNA_QA_EMAIL` / `CODEDNA_QA_PASSWORD` or the Testing page. They are kept in the git-ignored `.codedna` folder and never written to reports.
-- **AI is off by default.** With `ANTHROPIC_API_KEY` set, the optional helper and `--ai` explorer show what they will send and ask first. `--ai` sends page text and control names, never your code. `CODEDNA_AI=off` turns AI off.
+- **AI is off by default.** With `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` set (Gemini defaults to `gemini-3.6-flash`; change it with `CODEDNA_GEMINI_MODEL`, and pick Gemini over Anthropic with `CODEDNA_AI_PROVIDER=gemini` when both are set), the optional helper and `--ai` explorer show what they will send and ask first. `--ai` sends page text and control names, never your code. `CODEDNA_AI=off` turns AI off.
 
 ## Limitations
 

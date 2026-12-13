@@ -1,5 +1,6 @@
-import { ANALYSIS_SCHEMA_VERSION, type RepoAnalysis, type RepositoryText } from '@codedna/shared';
+import { ANALYSIS_SCHEMA_VERSION, type FrameworkInfo, type RepoAnalysis, type RepositoryText } from '@codedna/shared';
 import { findNextRoutes } from './adapters/ui/next-app-router.js';
+import { findReactRouterPages } from './adapters/ui/react-router.js';
 import { attachGates } from './features/access.js';
 import { attachData } from './features/data.js';
 import { findDuplicates } from './features/duplicates.js';
@@ -63,16 +64,24 @@ export function analyzeRepository(snapshot: unknown, options: AnalyzeOptions = {
   diagnostics.push(...imports.diagnostics);
   const next = findNextRoutes(program.files);
   diagnostics.push(...next.diagnostics);
-  const framework = detectFramework(checked.manifests, imports.edges, next.routes);
+  let routes = next.routes;
+  let framework: FrameworkInfo = detectFramework(checked.manifests, imports.edges, routes);
   const supported = program.files.length > 0;
 
   let features: RepoAnalysis['features'] = [];
   if (supported && now() <= deadline) {
     const isLocalModule = (specifier: string, from: string) => specifier.startsWith('.') || specifier.startsWith('/') || matchesAlias(specifier, resolution.optionsFor(from));
     const resolver = createResolver(program, { isLocalModule });
-    const detected = detectFeatures({ program, resolver, routes: next.routes, imports: imports.edges }, { deadline, now });
+    if (framework.id !== 'next-app-router') {
+      const reactRoutes = findReactRouterPages(program, resolver);
+      if (reactRoutes.some((route) => route.kind === 'page')) {
+        routes = [...routes, ...reactRoutes];
+        framework = { id: 'react', label: 'React Router', support: 'limited', evidence: ['Static page paths from createBrowserRouter'] };
+      }
+    }
+    const detected = detectFeatures({ program, resolver, routes, imports: imports.edges }, { deadline, now });
     // Data on each step, then the permission gates on the way (both read the code, never run it).
-    features = attachGates(attachData(detected.features, program.files), program.files, next.routes);
+    features = attachGates(attachData(detected.features, program.files), program.files, routes);
     partial ||= detected.partial;
     diagnostics.push(...detected.diagnostics);
   } else if (supported) {
@@ -96,7 +105,7 @@ export function analyzeRepository(snapshot: unknown, options: AnalyzeOptions = {
     framework,
     files,
     imports: imports.edges,
-    routes: next.routes,
+    routes,
     features,
     fileRoles,
     duplicates: supported ? findDuplicates(program.files) : [],
@@ -107,7 +116,7 @@ export function analyzeRepository(snapshot: unknown, options: AnalyzeOptions = {
       files: files.length,
       skippedFiles: checked.skippedFiles,
       imports: imports.edges.length,
-      routes: next.routes.length,
+      routes: routes.length,
       features: features.length,
       durationMs: Math.max(0, now() - started),
     },

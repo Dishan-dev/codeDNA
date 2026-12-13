@@ -1,0 +1,144 @@
+import assert from 'node:assert/strict';
+import { execFileSync, fork, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { cp, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const extension = fileURLToPath(new URL('..', import.meta.url));
+const root = join(extension, '..', '..');
+const archive = process.argv[2] ? resolve(process.argv[2]) : join(extension, 'dist', 'codedna.vsix');
+const parent = await realpath(tmpdir());
+const directory = await mkdtemp(join(parent, 'codedna-vsix-'));
+const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', FORCE_COLOR: '0' };
+const children = [];
+const timeout = AbortSignal.timeout(150_000);
+const launchedAt = performance.now();
+let phase = 'extract the VSIX';
+let appLog = '';
+let log = '';
+
+async function get(url) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(url, { headers: { connection: 'close' }, signal: timeout });
+    } catch (error) {
+      if (attempt === 3 || timeout.aborted || !['ECONNRESET', 'ECONNREFUSED'].includes(error.cause?.code)) throw error;
+      await delay(250);
+    }
+  }
+}
+
+try {
+  // Put the installed extension outside this workspace so Node cannot find its dependencies here.
+  if (process.platform === 'win32') execFileSync('tar.exe', ['-xf', archive, '-C', directory]);
+  else execFileSync('unzip', ['-q', archive, '-d', directory]);
+
+  const entry = join(directory, 'extension/dist/cli/dist/cli.js');
+  phase = 'load the packaged test data generator';
+  const inputs = pathToFileURL(join(directory, 'extension/dist/cli/dist/qa/generated-inputs.js')).href;
+  const { generatedInputs } = await import(inputs);
+  assert.equal((await generatedInputs(1)).email, 'qa+1@example.test');
+  const app = join(directory, 'fixture-app');
+  await cp(join(root, 'bench/fixtures/clean-navigation'), app, { recursive: true });
+  await cp(join(root, 'bench/layout.jsx'), join(app, 'app/layout.jsx'));
+  const web = join(root, 'apps/web');
+  await symlink(join(web, 'node_modules'), join(app, 'node_modules'), 'junction');
+  const webPackage = JSON.parse(await readFile(join(web, 'package.json'), 'utf8'));
+  const dependencies = Object.fromEntries(['next', 'react', 'react-dom'].map((name) => [name, webPackage.dependencies[name]]));
+  await writeFile(join(app, 'package.json'), JSON.stringify({ name: 'fixture-app', private: true, dependencies }));
+
+  phase = 'analyze the fixture';
+  const json = execFileSync(process.execPath, [entry, 'analyze', app, '--json'], { cwd: app, env, timeout: 15_000, encoding: 'utf8' });
+  const feature = JSON.parse(json).features.find((item) => item.title.includes('Learn about the club'));
+  assert.ok(feature, 'The packaged CLI must analyze the App Router fixture.');
+
+  phase = 'start the fixture';
+  const appServer = fork(join(root, 'bench/server.mjs'), [], { cwd: app, env, silent: true, execArgv: [] });
+  children.push(appServer);
+  const appOutput = (data) => { appLog = (appLog + data.toString()).slice(-3_000); };
+  appServer.stdout.on('data', appOutput);
+  appServer.stderr.on('data', appOutput);
+  const [appPort] = await once(appServer, 'message', { signal: timeout });
+  const appUrl = 'http://127.0.0.1:' + appPort;
+  const reserved = createServer();
+  await new Promise((done) => reserved.listen(0, '127.0.0.1', done));
+  const port = reserved.address().port;
+  await new Promise((done) => reserved.close(done));
+
+  phase = 'start the packaged CodeDNA map';
+  const local = spawn(process.execPath, [entry, app, '--port', String(port), '--no-open', '--no-test'], { cwd: app, env, windowsHide: true });
+  children.push(local);
+  local.stdout.on('data', (data) => { log += data.toString(); });
+  local.stderr.on('data', (data) => { log += data.toString(); });
+  for (const path of ['/', '/about']) {
+    const response = await get(appUrl + path);
+    assert.ok(response.ok);
+    await response.text();
+  }
+
+  let page;
+  while (!(page = /\bOpen (http:\/\/(?:localhost|127\.0\.0\.1):\d+\/r\/[\w.-]+)/.exec(log)?.[1])) {
+    if (local.exitCode !== null || timeout.aborted) throw new Error('The packaged CodeDNA server did not start.');
+    await delay(150);
+  }
+  phase = 'load the packaged map and stylesheet';
+  const home = await get(page);
+  assert.equal(home.status, 200);
+  const asset = /\/_next\/static\/[^"\\\s]+\.css/.exec(await home.text())?.[0];
+  assert.ok(asset && (await get(new URL(asset, page))).ok);
+  const base = new URL(page).origin + '/api/local';
+  const id = new URL(page).pathname.split('/').at(-1);
+  phase = 'start the deeper look-only browser run';
+  const session = await (await get(base + '/qa-session/' + id)).json();
+  assert.equal(session.deep, true);
+  const endpoint = base + '/qa-run/' + id;
+  const started = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-codedna-token': session.token, connection: 'close' },
+    body: JSON.stringify({ url: appUrl, mode: 'look', discoverPages: true, deep: true, featureIds: [feature.id] }),
+    signal: timeout,
+  });
+  assert.equal(started.status, 202);
+  phase = 'read the look-only browser results';
+  let status;
+  do {
+    await delay(200);
+    status = await (await get(endpoint)).json();
+  } while (status.state === 'running');
+  assert.equal(status.state, 'done', JSON.stringify(status));
+  assert.equal(status.mode, 'look');
+  assert.ok(status.checks.some((check) => check.caseKind === 'reach' && check.status === 'passed'));
+  assert.ok(status.checks.some((check) => check.caseKind === 'happy-path' && check.status === 'passed' && check.steps.some((step) => step.kind === 'result' && step.detail?.includes('/about'))));
+  assert.ok(status.checks.some((check) => check.caseKind === 'mobile-happy-path' && check.status === 'passed'));
+  assert.ok(status.checks.some((check) => check.caseKind === 'deep-link' && check.status === 'passed'));
+  const report = JSON.parse(await readFile(join(app, '.codedna/qa-report.json'), 'utf8'));
+  assert.equal(report.mode, 'look');
+  const accessibility = report.suites.find((suite) => suite.runner === 'accessibility');
+  assert.ok(accessibility?.checks.some((check) => check.page === '/about' && check.status !== 'skipped'), JSON.stringify(accessibility));
+
+  phase = 'export the fixture’s flow as Playwright tests';
+  execFileSync(process.execPath, [entry, 'export-tests', app], { cwd: app, env, timeout: 20_000 });
+  const specs = join(app, 'tests', 'codedna');
+  const generated = (await readdir(specs)).filter((file) => file.endsWith('.spec.ts'));
+  const sources = await Promise.all(generated.map((file) => readFile(join(specs, file), 'utf8')));
+  assert.ok(sources.some((source) => source.includes("from '@playwright/test'") && source.includes("getByRole('link'")));
+  console.log('Verified the packaged CLI, mobile navigation, accessibility, and standalone test export in ' + ((performance.now() - launchedAt) / 1000).toFixed(1) + ' seconds.');
+} catch (error) {
+  throw new Error('Could not ' + phase + '.\n' + appLog + '\n' + log.slice(-3_000), { cause: error });
+} finally {
+  for (const child of children.reverse()) {
+    if (child.exitCode !== null || child.signalCode !== null) continue;
+    const stopped = once(child, 'exit').catch(() => undefined);
+    child.kill();
+    await Promise.race([stopped, delay(2500, undefined, { ref: false })]);
+  }
+  const resolved = await realpath(directory);
+  const within = relative(parent, resolved);
+  if (within && !isAbsolute(within) && !within.startsWith('..' + sep) && /^codedna-vsix-/.test(within)) {
+    await rm(resolved, { recursive: true, force: true, maxRetries: 3 });
+  }
+}

@@ -1,11 +1,18 @@
 import type { QaLiveRun, QaRunRequest } from '@codedna/shared';
 
+interface LocalSession {
+  token: string;
+  showBrowser?: boolean;
+  discoverPages?: boolean;
+  deep?: boolean;
+}
+
 /**
  * The local CodeDNA page's run API: the same one its Test buttons use. A run needs the page's
  * token, which only this computer can read (the server answers on localhost only).
  */
 export class LocalRuns {
-  private credentials: { token: string; showBrowser?: boolean } | undefined;
+  private credentials: LocalSession | undefined;
 
   /** `pageUrl` is the address `codedna` printed: http://localhost:<port>/r/<id>. */
   constructor(private readonly pageUrl: string) {}
@@ -19,17 +26,24 @@ export class LocalRuns {
     return encodeURIComponent(new URL(this.pageUrl).pathname.split('/').filter(Boolean).pop() ?? '');
   }
 
-  private async session(): Promise<{ token: string; showBrowser?: boolean }> {
+  private async session(): Promise<LocalSession> {
     if (this.credentials) return this.credentials;
     const answer = await fetch(`${this.base}/qa-session/${this.id}`, { signal: AbortSignal.timeout(10_000) });
     if (!answer.ok) throw new Error('This CodeDNA page can’t run tests.');
-    this.credentials = (await answer.json()) as { token: string; showBrowser?: boolean };
+    this.credentials = (await answer.json()) as LocalSession;
     return this.credentials;
   }
 
-  async start(request: QaRunRequest): Promise<QaLiveRun> {
+  async start(request: QaRunRequest, allowLegacyPages = false): Promise<QaLiveRun> {
     const session = await this.session();
+    if (request.deep && !session.deep) throw new Error('Deeper checks need an updated CodeDNA CLI. Update the CLI used by “CodeDNA: Command” and try again.');
     if (request.showBrowser && !session.showBrowser) throw new Error('Live Flow Checks need an updated CodeDNA CLI. Update the CLI used by “CodeDNA: Command” and try again.');
+    if (request.discoverPages && !session.discoverPages) {
+      if (!allowLegacyPages) throw new Error('Update the CLI used by “CodeDNA: Command” to discover concrete flow pages.');
+      const fixedPages = { ...request };
+      delete fixedPages.discoverPages;
+      request = fixedPages;
+    }
     const answer = await fetch(`${this.base}/qa-run/${this.id}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-codedna-token': session.token },
@@ -62,5 +76,35 @@ export async function answers(url: string, timeoutMs = 1500): Promise<boolean> {
     return response.status > 0;
   } catch {
     return false;
+  }
+}
+
+/** Read the existing app’s page title so the confirmation can show which site answered. */
+export async function localAppTitle(url: string): Promise<string | undefined> {
+  try {
+    const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(2_000) });
+    if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) {
+      await response.body?.cancel().catch(() => undefined);
+      return undefined;
+    }
+    const stream = response.body?.getReader();
+    if (!stream) return undefined;
+    const decoder = new TextDecoder();
+    let html = '';
+    try {
+      while (html.length < 32_768) {
+        const { value, done } = await stream.read();
+        if (done) break;
+        html += decoder.decode(value.subarray(0, 32_768 - html.length), { stream: true });
+        const title = /<title\b[^>]*>([^<]*)<\/title\s*>/i.exec(html)?.[1];
+        if (title) return title.replace(/\s+/g, ' ').trim().slice(0, 160);
+        if (/<\/head\s*>/i.test(html)) break;
+      }
+      return undefined;
+    } finally {
+      await stream.cancel().catch(() => undefined);
+    }
+  } catch {
+    return undefined;
   }
 }

@@ -47,11 +47,11 @@ function HowToTurnOn({ ai }: { ai: AiState }) {
       {ai.where === 'hosted' ? (
         <p>The AI helper only runs on your own computer, so code from this page is never sent anywhere from here.</p>
       ) : (
-        <p>{ai.reason ?? 'The AI helper needs an Anthropic API key.'}</p>
+        <p>{ai.reason ?? 'The AI helper needs an Anthropic or Gemini API key.'}</p>
       )}
       <p>To use it, run CodeDNA in your project with your own key:</p>
       <pre className="overflow-x-auto rounded-lg border border-line bg-code p-3 font-mono text-[12.5px]" tabIndex={0}>
-        {'export ANTHROPIC_API_KEY=sk-ant-…\nnpx codedna-cli'}
+        {'export ANTHROPIC_API_KEY=sk-ant-…   # or GEMINI_API_KEY=…\nnpx codedna-cli'}
       </pre>
       <p className="text-[13px] text-muted">Every request shows exactly what will be sent and asks first. Everything else in CodeDNA works without AI.</p>
     </div>
@@ -59,12 +59,12 @@ function HowToTurnOn({ ai }: { ai: AiState }) {
 }
 
 /** The consent dialog: the exact text and code that would leave this computer. */
-function Consent({ prompt, model, onSend, onCancel }: { prompt: AiPrompt; model?: string; onSend: (remember: boolean) => void; onCancel: () => void }) {
+function Consent({ prompt, model, provider, onSend, onCancel }: { prompt: AiPrompt; model?: string; provider?: string; onSend: (remember: boolean) => void; onCancel: () => void }) {
   const [remember, setRemember] = useState(false);
   return (
     <>
       <p className="mt-2 text-[14.5px] leading-relaxed text-ink/90">
-        {`This will be sent to Anthropic${model ? ` (${model})` : ''} with your API key, straight from your computer. Nothing else is sent.`}
+        {`This will be sent to ${provider ?? 'Anthropic'}${model ? ` (${model})` : ''} with your API key, straight from your computer. Nothing else is sent.`}
       </p>
       {prompt.code.length ? (
         <p className="mt-3 text-[13px] font-medium text-ink">
@@ -92,7 +92,7 @@ function Consent({ prompt, model, onSend, onCancel }: { prompt: AiPrompt; model?
           Cancel
         </button>
         <button type="button" onClick={() => onSend(remember)} className={cn('min-h-[44px] rounded-xl bg-accent px-4 text-[14px] font-medium text-on-accent shadow-card hover:bg-accent/90', focus)}>
-          Send to Claude
+          {provider === 'Google Gemini' ? 'Send to Gemini' : 'Send to Claude'}
         </button>
       </div>
     </>
@@ -167,6 +167,7 @@ export function useAiAsk() {
           <Consent
             prompt={pending.prompt}
             {...(ai.model ? { model: ai.model } : {})}
+            {...(ai.provider ? { provider: ai.provider } : {})}
             onCancel={() => setPending(undefined)}
             onSend={(remember) => {
               if (remember)
@@ -251,12 +252,12 @@ export function AiSettings() {
   const id = useId();
   const state =
     ai.where === 'ready'
-      ? `Ready on this computer${ai.model ? ` (${ai.model})` : ''}. Each request shows what will be sent and asks first.`
+      ? `Ready on this computer${ai.model ? ` (${ai.provider ? `${ai.provider}, ` : ''}${ai.model})` : ''}. Each request shows what will be sent and asks first.`
       : ai.where === 'checking'
         ? 'Checking…'
         : ai.where === 'hosted'
-          ? 'Runs only through “npx codedna-cli” on your computer, with your own Anthropic key. This hosted page never sends code.'
-          : (ai.reason ?? 'Needs ANTHROPIC_API_KEY when you run “codedna”.');
+          ? 'Runs only through “npx codedna-cli” on your computer, with your own Anthropic or Gemini key. This hosted page never sends code.'
+          : (ai.reason ?? 'Needs ANTHROPIC_API_KEY or GEMINI_API_KEY when you run “codedna”.');
   return (
     <div className="rounded-xl border border-line glass p-5 shadow-card">
       <div className="flex items-start justify-between gap-4">

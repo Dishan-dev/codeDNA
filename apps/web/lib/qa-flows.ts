@@ -1,4 +1,4 @@
-import { qaPlanFor, worstStatus, type Feature, type QaCaseKind, type QaCheck, type QaLiveRun, type QaPlan, type QaReport, type QaStatus, type QaStepKind } from '@codedna/shared';
+import { qaPlanFor, qaStatusOf, worstStatus, type Feature, type QaCaseKind, type QaCheck, type QaLiveRun, type QaPlan, type QaReport, type QaStatus, type QaStepKind } from '@codedna/shared';
 
 /**
  * Joins the QA plan (what should be tried, from the code) with the last report (what happened),
@@ -24,17 +24,19 @@ export interface FlowView {
 
 /** The steps a case goes through, before it has run: what the browser will do, in order. */
 export function plannedSteps(plan: QaPlan, kind: QaCaseKind): { kind: QaStepKind; label: string }[] {
+  if (kind === 'deep-link') return [{ kind: 'open', label: 'Open the destination in a fresh browser' }];
   const trigger = plan.trigger ? `“${plan.trigger.label}”` : 'it';
   const steps: { kind: QaStepKind; label: string }[] = [
     { kind: 'open', label: `Open ${plan.page ?? 'the page'}` },
     { kind: 'find', label: `Find ${trigger}` },
   ];
-  if (kind === 'reach') return steps;
+  if (kind === 'reach' || kind === 'mobile-reach') return steps;
   if (kind === 'duplicate') steps.push({ kind: 'press', label: 'Send the details a first time' });
   if (plan.shape === 'form') steps.push({ kind: 'fill', label: kind === 'duplicate' ? 'Fill in the same details' : 'Fill in the form' });
+  if (kind === 'refresh-midway') return [...steps, { kind: 'result', label: 'Refresh and check the form' }];
   steps.push({ kind: 'press', label: `${plan.trigger?.verb === 'press' ? 'Press' : 'Click'} ${trigger}` });
   if (plan.expectations.sendsData || plan.expectations.request) steps.push({ kind: 'request', label: 'Send to the server' }, { kind: 'server', label: 'Server answers' });
-  steps.push({ kind: 'result', label: 'What happens next' });
+  steps.push({ kind: 'result', label: kind === 'back-after-submit' ? 'Go back to the form' : 'What happens next' });
   return steps;
 }
 
@@ -50,12 +52,14 @@ export function flowViews(features: readonly Feature[], report?: QaReport, live?
   const now = ongoing && live.current ? `flow:${live.current.featureId}:${live.current.caseKind}` : undefined;
   const views = new Map<string, FlowView>();
   for (const feature of features) {
-    const plan = qaPlanFor(feature);
+    const deep = report?.deep === true || live?.deep === true;
+    const observed = deep ? checks.get(`flow:${feature.id}:reach`)?.page : undefined;
+    const plan = qaPlanFor(feature, { deep, ...(observed ? { page: observed } : {}) });
     const cases: CaseView[] = plan.cases.map((item) => {
       const check = checks.get(`flow:${feature.id}:${item.kind}`);
       const id = `flow:${feature.id}:${item.kind}`;
       if (id === now) return { ...item, state: 'running' as const };
-      return { ...item, ...(check ? { check } : {}), state: check ? check.status : 'untested' };
+      return { ...item, ...(check ? { check } : {}), state: check ? qaStatusOf(check) : 'untested' };
     });
     const ran = cases.map((item) => item.state).filter((state): state is QaStatus => state !== 'untested' && state !== 'unavailable' && state !== 'running');
     const state: FlowState = plan.unavailable ? 'unavailable' : cases.some((item) => item.state === 'running') ? 'running' : ran.some((value) => value !== 'skipped') ? worstStatus(ran) : ran.length ? 'skipped' : 'untested';
@@ -65,7 +69,7 @@ export function flowViews(features: readonly Feature[], report?: QaReport, live?
 }
 
 export function flowCounts(views: Iterable<FlowView>): Record<FlowState, number> {
-  const counts: Record<FlowState, number> = { passed: 0, failed: 0, warning: 0, skipped: 0, untested: 0, unavailable: 0, running: 0 };
+  const counts: Record<FlowState, number> = { passed: 0, failed: 0, flaky: 0, warning: 0, skipped: 0, untested: 0, unavailable: 0, running: 0 };
   for (const view of views) counts[view.state]++;
   return counts;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { qaTotals, validateQaReport, worstStatus, type QaReport } from './qa.js';
+import { isAiSuspicion, qaTotals, qaVerdict, validateQaReport, worstStatus, type QaReport } from './qa.js';
 
 const report: QaReport = {
   version: 1,
@@ -25,14 +25,28 @@ const report: QaReport = {
 
 describe('QA reports', () => {
   it('counts checks across suites', () => {
-    expect(qaTotals(report)).toEqual({ passed: 1, failed: 1, warning: 1, skipped: 0, total: 3 });
+    expect(qaTotals(report)).toEqual({ passed: 1, failed: 1, flaky: 0, warning: 1, skipped: 0, total: 3 });
   });
 
   it('takes the worst status', () => {
     expect(worstStatus(['passed', 'warning', 'failed'])).toBe('failed');
+    expect(worstStatus(['warning', 'flaky'])).toBe('flaky');
+    expect(worstStatus(['flaky', 'failed'])).toBe('failed');
     expect(worstStatus(['passed', 'skipped'])).toBe('passed');
     expect(worstStatus(['skipped'])).toBe('skipped');
     expect(worstStatus([])).toBe('skipped');
+  });
+
+  it('warns on flaky checks and on AI findings in both new and older reports', () => {
+    const suite = report.suites[0]!;
+    const flaky = { id: 'retry', title: 'Retry', status: 'flaky', retryStatus: 'passed', source: 'confirmed' } as const;
+    const suspicion = { id: 'ai', title: 'AI', status: 'failed', source: 'ai' } as const;
+    const legacy = { id: 'old', title: 'Old', status: 'failed' } as const;
+    const mixed: QaReport = { ...report, suites: [{ ...suite, status: 'flaky', checks: [flaky, suspicion] }, { ...suite, runner: 'explore', checks: [legacy] }] };
+    expect(isAiSuspicion(suspicion)).toBe(true);
+    expect(qaTotals(mixed)).toEqual({ passed: 0, failed: 0, flaky: 1, warning: 2, skipped: 0, total: 3 });
+    expect(qaVerdict(qaTotals(mixed))).toBe('warning');
+    expect(validateQaReport(mixed)).toEqual({ report: mixed });
   });
 
   it('accepts a good report and explains a bad one', () => {
@@ -60,6 +74,7 @@ describe('QA targets', () => {
     expect(qaWorkflowYaml()).toContain('repository: Dishan-dev/codeDNA');
     // The artifact holds the report and screenshots only, never the rest of .codedna (a saved test account).
     expect(qaWorkflowYaml()).toContain('app/.codedna/qa-report.json');
+    expect(qaWorkflowYaml()).toContain('app/.codedna/qa/**/*.jpg');
     expect(qaWorkflowYaml()).not.toMatch(/path: app\/.codedna\s*$/m);
   });
 });

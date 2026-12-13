@@ -2,6 +2,16 @@
 
 All notable changes to CodeDNA. Versions follow [Semantic Versioning](https://semver.org/); the npm package `codedna` and the hosted site are released together.
 
+## Unreleased
+
+- Export discovered UI flows as standalone Playwright specs with `codedna export-tests`.
+- Wait for slow journey requests so a click that reached the server is recorded correctly.
+- Keep the AI explorer’s browser session and recent actions across pages. Add configurable run limits and provider token counts.
+- Add `codedna test --deep` for iPhone 13, request failure recovery, interrupted flows, form validation, and Axe accessibility checks.
+- Retry failed browser checks in fresh sessions and show passing retries as Flaky.
+- Label AI explorer findings as suspicions, with short reasons, fix hints, and expandable browser details.
+- Save Playwright replays for local failures and support repeatable test data, browser dates, and local seed and reset commands.
+
 ## 1.0.0 — unreleased
 
 The first public release: the `codedna` command on npm and the hosted site.
