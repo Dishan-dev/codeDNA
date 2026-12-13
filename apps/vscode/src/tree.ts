@@ -73,6 +73,7 @@ export class FlowTree implements vscode.TreeDataProvider<Node> {
       item.id = `flow:${feature.id}`;
       const tip = new vscode.MarkdownString(undefined, true);
       tip.appendMarkdown(`**${escape(title)}**\n\n`);
+      if (node.flow.aiTitle) tip.appendText('AI wording\n\n');
       if (page) tip.appendText(`${page}\n\n`);
       if (places > 1) tip.appendText(`Found in ${places} places.\n\n`);
       tip.appendText(`Open ${feature.entry.path}:${feature.entry.highlightLine}`);

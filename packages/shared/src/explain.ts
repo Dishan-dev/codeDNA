@@ -1,7 +1,9 @@
 import type { Feature, FileRole } from './analysis.js';
+import { flowTitle } from './flow-wording.js';
 import type { LearningPart, RepoBundle } from './learning.js';
 import { knownCause } from './plain.js';
 import type { QaCheck, QaStepResult } from './qa.js';
+import { qaTriggerOf } from './qa-plan.js';
 
 /**
  * The AI layer's contract: the engine finds every fact; a small model only turns a packet of those
@@ -9,7 +11,7 @@ import type { QaCheck, QaStepResult } from './qa.js';
  * and any answer naming something outside that list is thrown away for the template text.
  */
 
-export type ExplainKind = 'file-summary' | 'broken-cause' | 'part-wording' | 'step-wording' | 'prediction-hint';
+export type ExplainKind = 'file-summary' | 'broken-cause' | 'part-wording' | 'step-wording' | 'prediction-hint' | 'flow-title';
 
 export type LearningWordingAsk =
   | { kind: 'part-wording'; partId: string }
@@ -17,7 +19,7 @@ export type LearningWordingAsk =
   | { kind: 'prediction-hint'; lessonId: string; predictionId: string };
 
 /** What the page asks for: a file's summary, or why a tested flow broke. */
-export type ExplainAsk = { kind: 'file-summary'; path: string } | { kind: 'broken-cause'; checkId: string } | LearningWordingAsk;
+export type ExplainAsk = { kind: 'file-summary'; path: string } | { kind: 'broken-cause'; checkId: string } | { kind: 'flow-title'; featureId: string } | LearningWordingAsk;
 
 export interface FactPacket {
   kind: ExplainKind;
@@ -58,6 +60,7 @@ export function readExplainAsk(value: unknown): ExplainAsk | string {
   if (ask.kind === 'file-summary' && typeof ask.path === 'string' && ask.path.length < 400) return { kind: 'file-summary', path: ask.path };
   if (ask.kind === 'broken-cause' && typeof ask.checkId === 'string' && ask.checkId.length < 400) return { kind: 'broken-cause', checkId: ask.checkId };
   if (ask.kind === 'part-wording' && identifier(ask.partId)) return { kind: ask.kind, partId: ask.partId };
+  if (ask.kind === 'flow-title' && identifier(ask.featureId)) return { kind: ask.kind, featureId: ask.featureId };
   if (ask.kind === 'step-wording' && identifier(ask.featureId) && identifier(ask.stepId)) return { kind: ask.kind, featureId: ask.featureId, stepId: ask.stepId };
   if (ask.kind === 'prediction-hint' && identifier(ask.lessonId) && identifier(ask.predictionId)) return { kind: ask.kind, lessonId: ask.lessonId, predictionId: ask.predictionId };
   return 'Unknown kind of explanation.';
@@ -212,6 +215,8 @@ export function explainAsk(packet: Pick<FactPacket, 'kind'>): string {
       return 'In one plain sentence, describe what this traced step does. Keep the same action and level of certainty.';
     case 'prediction-hint':
       return 'Rewrite the hint as one friendly sentence that guides the learner to the evidence without giving the answer.';
+    case 'flow-title':
+      return 'Rewrite the template as one short task name that starts with a verb. Keep the same action. Use at most 72 characters and leave off ending punctuation.';
   }
 }
 
@@ -222,6 +227,20 @@ export function explainPrompt(packet: FactPacket): { system: string; user: strin
 
 export function learningPartSummary(part: Pick<LearningPart, 'files'>, lessons: number): string {
   return `This part brings together ${part.files.length} ${part.files.length === 1 ? 'file' : 'files'}. ${lessons ? 'Follow the lessons to see how they work together.' : 'Open the files to see how this part is built.'}`;
+}
+
+export function flowTitleFacts(feature: Feature): FactPacket {
+  const template = flowTitle(feature);
+  const trigger = qaTriggerOf(feature);
+  const handler = feature.codeName && /^[A-Za-z_$][\w$]{0,79}$/.test(feature.codeName) ? feature.codeName : undefined;
+  const facts = {
+    template: clip(template, 160),
+    beginsWith: feature.entryKind,
+    ...(trigger ? { control: clip(trigger.label, 100), action: trigger.verb } : {}),
+    ...(feature.page ? { page: clip(feature.page, 160) } : {}),
+    ...(handler ? { handler } : {}),
+  };
+  return { kind: 'flow-title', facts, names: namesOf([facts.page, handler]), template };
 }
 
 /** The name and summary are shown together or the part keeps its template. */

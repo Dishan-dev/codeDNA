@@ -54,7 +54,8 @@ describe('the sidebar list', () => {
     const next = { ...order, title: 'Up next:', page: '/learn', steps: [{ ...trigger, title: 'You click “Up next”' }] };
     expect(flowTitle(next)).toBe('Go to the next lesson');
     expect(flowTitle({ ...next, title: 'Contact:', codeName: 'handleSaveContact', steps: [{ ...trigger, title: 'You click “Contact”' }] })).toBe('Save contact');
-    expect(flowTitle({ ...order, title: 'Order ·', codeName: 'handler', steps: [] })).toBe('Order');
+    expect(flowTitle({ ...order, title: 'Order ·', codeName: 'handler', steps: [] })).toBe('Submit “Order”');
+    expect(flowTitle({ ...order, entryKind: 'link', title: 'Docs?', steps: [] })).toBe('Open “Docs”');
   });
 
   it('turns conditions and named calls into plain steps and merges consecutive repeats', () => {

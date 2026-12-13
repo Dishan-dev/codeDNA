@@ -4,7 +4,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
 import { qaTargetOf, validateQaReport, type QaReport, type RepoAnalysis } from '@codedna/shared';
 import { analyze, checkNode, playwrightEntry } from './cli.js';
-import { answers, localAppTitle } from './api.js';
+import { answers, LocalRuns, localAppTitle } from './api.js';
 import { findDevScript, pickAppFolder } from './dev-script.js';
 import { startDevServer } from './dev-server.js';
 import { approveTestCopy, cliCommand, DEV_PORTS, featureSlug, flowTree, healthSummary, problemsFrom, replayFile, type CliCommand, type FlowItem } from './model.js';
@@ -63,6 +63,7 @@ class Sidebar implements vscode.Disposable {
   readonly view: vscode.TreeView<Node>;
   root: vscode.Uri | undefined;
   private analysis: RepoAnalysis | undefined;
+  private readonly flowWording = new Map<string, { hash: string; title: string }>();
   private healthRead = 0;
   private summary = '';
   private runProgress: string | undefined;
@@ -127,6 +128,16 @@ class Sidebar implements vscode.Disposable {
     if (!this.analysis && !this.running) void this.load();
   }
 
+  get revision(): string | undefined {
+    return this.analysis?.revision;
+  }
+
+  async nameFlow(root: vscode.Uri, flow: FlowItem, title: string): Promise<void> {
+    if (this.root?.toString() !== root.toString() || !this.analysis?.features.some((feature) => feature.id === flow.feature.id && feature.contentHash === flow.feature.contentHash)) return;
+    this.flowWording.set(flow.feature.id, { hash: flow.feature.contentHash, title });
+    await this.showHealth();
+  }
+
   /** Re-reads only the last test report: quick, so it follows every test run. */
   async showHealth(): Promise<void> {
     const { analysis, root } = this;
@@ -148,6 +159,12 @@ class Sidebar implements vscode.Disposable {
       .catch(() => undefined);
     if (this.analysis !== analysis || this.root !== root || this.healthRead !== reading) return;
     const parts = flowTree(analysis.features, report);
+    for (const part of parts) for (const flow of part.flows) {
+      const wording = this.flowWording.get(flow.feature.id);
+      if (wording?.hash !== flow.feature.contentHash) continue;
+      flow.title = wording.title;
+      flow.aiTitle = true;
+    }
     this.tree.show(parts, root);
     this.onShow({ root, analysis, report });
     this.view.message = parts.length ? '' : 'No flows found yet: no buttons or forms that do something.';
@@ -165,6 +182,7 @@ class Sidebar implements vscode.Disposable {
     if (root?.toString() === this.root?.toString()) return;
     this.root = root;
     this.analysis = undefined;
+    this.flowWording.clear();
     this.summary = '';
     this.runProgress = undefined;
     this.view.description = '';
@@ -434,6 +452,17 @@ export function activate(context: vscode.ExtensionContext): void {
       const folder = await root();
       const flow: FlowItem | undefined = node && node.kind !== 'part' ? node.flow : undefined;
       if (folder) await panel.open(command(folder), folder.fsPath, flow ? `/flow/${flow.slug}` : '').catch(failed('CodeDNA didn’t open'));
+    }),
+    vscode.commands.registerCommand('codedna.polishFlowName', async (node?: Node) => {
+      if (node?.kind !== 'flow' || !vscode.workspace.isTrusted) return;
+      const folder = sidebar.root;
+      if (!folder) return;
+      await vscode.window.withProgress({ location: { viewId: 'codedna.flows' } }, async () => {
+        const page = await panel.serverFor(command(folder), folder.fsPath, { revision: sidebar.revision });
+        const wording = await new LocalRuns(page.url).flowWording(node.flow.feature.id);
+        if (wording?.source === 'ai' || wording?.source === 'cache') await sidebar.nameFlow(folder, node.flow, wording.text);
+        else void vscode.window.showInformationMessage('Using plain wording for now.');
+      }).then(undefined, failed('CodeDNA couldn’t reword this flow'));
     }),
     vscode.commands.registerCommand('codedna.openInBrowser', async () => {
       const folder = await root();

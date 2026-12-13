@@ -87,6 +87,7 @@ export interface AnalysisResult {
 
 export * from './analysis.js';
 export * from './explain.js';
+export * from './flow-wording.js';
 export * from './plain.js';
 export * from './glossary.js';
 export * from './learning.js';

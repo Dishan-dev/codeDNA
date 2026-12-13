@@ -1,4 +1,5 @@
-import { isAiSuspicion, qaCheckSummary, qaPlanFor, qaStatusOf, qaTriggerOf, worstStatus, type Feature, type QaCheck, type QaReport, type Step, type StepStage } from '@codedna/shared';
+import { actionWords, flowTitle, isAiSuspicion, qaCheckSummary, qaPlanFor, qaStatusOf, startsWithAction, worstStatus, type Feature, type QaCheck, type QaReport, type Step, type StepStage } from '@codedna/shared';
+export { flowTitle } from '@codedna/shared';
 
 /**
  * What the sidebar shows, worked out from `codedna analyze --json` and `.codedna/qa-report.json`.
@@ -14,6 +15,7 @@ const ORDER: Record<Health, number> = { broken: 0, flaky: 1, ai: 2, look: 3, wor
 export interface FlowItem {
   feature: Feature;
   title: string;
+  aiTitle?: boolean;
   health: Health;
   /** The flow's page in the app: /r/<repo>/flow/<slug>. */
   slug: string;
@@ -29,27 +31,8 @@ export interface PartItem {
 /** Something a person sets out to do: not a plain link, not a small detail. */
 export const isMain = (feature: Feature) => feature.importance !== 'detail' && feature.entryKind !== 'link';
 
-const tidy = (value: string) => value.trim().replace(/[\s·:;.!…]+$/, '');
+const tidy = (value: string) => value.trim().replace(/[\s·:;.!?…]+$/, '');
 const titleCase = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
-const words = (value: string) => value.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
-const action = /^(?:add|apply|back|change|check|choose|clear|close|connect|continue|copy|create|delete|download|edit|export|find|go|hide|import|join|learn|log|move|open|pick|play|post|print|read|refresh|remove|rename|replay|reset|retry|run|save|search|select|send|share|show|sign|start|stop|submit|switch|test|try|update|upload|view)\b/i;
-
-/** Name the task using the control, its page, and the traced handler when it names a clearer action. */
-export function flowTitle(feature: Feature): string {
-  const trigger = qaTriggerOf(feature);
-  const label = tidy(trigger?.label ?? '');
-  const fallback = tidy(feature.title) || feature.title;
-  const page = `${feature.page ?? ''} ${feature.pageTitle ?? ''} ${feature.area ?? ''} ${feature.section ?? ''}`;
-  if (/^(?:up next|next|next part)$/i.test(label || fallback) && /learn|lesson/i.test(page)) return 'Go to the next lesson';
-  if (!label) return fallback;
-  if (action.test(label)) return titleCase(label);
-  const handler = tidy(words((feature.codeName ?? '').replace(/^(?:handle|on)(?=[A-Z_])/, '')));
-  if (handler && action.test(handler) && /^[\w ]+$/.test(handler)) return titleCase(handler);
-  if (action.test(fallback)) return fallback;
-  if (trigger?.verb === 'type') return `Enter text in “${label}”`;
-  if (feature.entryKind === 'link' || feature.effects.some((effect) => effect.kind === 'navigation')) return `Open “${label}”`;
-  return fallback;
-}
 
 const stageText: Record<StepStage, string> = {
   click: 'Use the control', form: 'Use the form', client: 'Run the button action', request: 'Send a request',
@@ -61,8 +44,8 @@ function stepLabel(step: Step): string {
   const title = tidy(step.title);
   const call = /^(?:runs|calls)\s+([\w.]+)/i.exec(title)?.[1]?.split('.').at(-1);
   if (call) {
-    const name = words(call.replace(/^(?:handle|on)(?=[A-Z_])/, ''));
-    if (action.test(name)) return titleCase(name);
+    const name = actionWords(call.replace(/^(?:handle|on)(?=[A-Z_])/, ''));
+    if (startsWithAction(name)) return titleCase(name);
   }
   if (step.stage === 'check' || !title || /[!<>=`{}()]|\[|\]|\/|\b\w+\.\w+\b|\b[a-z]+[A-Z][a-zA-Z]*\b/.test(title)) return stageText[step.stage];
   if (/^(?:runs|calls)\b/i.test(title)) return stageText[step.stage];
@@ -75,7 +58,7 @@ function conditionWords(source: string): string | undefined {
   if (/^!(?:parsed|result)\.success$/.test(condition)) return 'the input fails validation';
   const simple = /^(!)?([a-z][a-z\d_]*)(?:\.(?:trim\(\)))?$/i.exec(condition);
   if (!simple?.[2]) return undefined;
-  const name = simple[2].toLowerCase() === 'url' ? 'URL' : words(simple[2]);
+  const name = simple[2].toLowerCase() === 'url' ? 'URL' : actionWords(simple[2]);
   return `the ${name} ${simple[1] ? 'is missing' : 'is present'}`;
 }
 

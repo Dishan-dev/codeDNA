@@ -37,6 +37,16 @@ function fakeGemini(reply: { text?: string; finishReason?: string; status?: numb
 }
 
 describe('the AI helper', () => {
+  it('only sends traced labels for a flow name and rejects an ungrounded name', async () => {
+    const { fetch, requests } = fakeGemini({ text: JSON.stringify({ results: [{ id: 'p1', text: 'Open /made-up.' }] }) });
+    const helper = createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fetch);
+    expect(await helper.explain({ kind: 'flow-title', featureId: order.id })).toMatchObject({ source: 'template', text: 'Place order' });
+    const packet = JSON.stringify(requests[0]);
+    expect(packet).toContain('Place order');
+    expect(packet).not.toContain('excerpt');
+    expect(packet).not.toContain('!session');
+  });
+
   it('rewords learning facts through Gemini and reuses the validated part wording', async () => {
     const part = bundle.learningPath!.parts.find((item) => item.featureIds.includes(order.id))!;
     const response = 'Orders and checkout\nThis part covers checkout. Follow its lessons to see how it works.';
