@@ -4,6 +4,14 @@ All notable changes to CodeDNA. Versions follow [Semantic Versioning](https://se
 
 ## Unreleased
 
+- Add a report of pages, API routes, and server actions that have no traced caller in `codedna analyze`.
+- Flag a traced page sign-in check when its control is visible in a fresh signed-out browser on localhost.
+- Add `codedna test --changed-from <ref>` to test affected flows and write a CI summary.
+- Write a CodeTour for each traced flow with `codedna export-tours`.
+- Require repeated browser evidence to confirm a failure. Keep AI observations advisory and base optional failure wording on the recorded result.
+- Scan desktop and iPhone 13 views separately for accessibility and keep simulated recovery runs from sending writes.
+- Confirm a double submission when two responses from the traced endpoint report different newly created records.
+
 - Export discovered UI flows as standalone Playwright specs with `codedna export-tests`.
 - Wait for slow journey requests so a click that reached the server is recorded correctly.
 - Keep the AI explorer’s browser session and recent actions across pages. Add configurable run limits and provider token counts.

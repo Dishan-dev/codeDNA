@@ -40,6 +40,8 @@ Use **Run Deeper Flow Checks** in the sidebar’s **⋯** menu to test mobile la
 
 Run `codedna export-tests` from your project to keep discovered flows as standalone Playwright specs in `tests/codedna/`. [Export and run the specs](apps/cli/README.md#export-playwright-tests)
 
+Run `codedna export-tours` to walk through each flow in VS Code with CodeTour. For CI, `codedna test --changed-from origin/main` runs flows affected by your Git changes. [CLI guide](apps/cli/README.md#test-flows-affected-by-a-pull-request)
+
 From a clone of this repo, build once, then point CodeDNA at your project folder:
 
 ```sh
@@ -134,7 +136,7 @@ Learning your own folder (`pnpm codedna`):
 - Same file types as above. `.env*` files, anything in `.gitignore`, build output and symlinks are skipped.
 - It doesn't yet report other languages, so a folder of PHP just shows "no lessons yet".
 
-Not built yet: the "Test it" stage in lessons (see the [roadmap](docs/roadmap.md)). The VS Code extension is built but not yet on the Marketplace. Progress is saved only in this browser, so clearing site data resets it.
+See the [roadmap](docs/roadmap.md) for the planned lesson testing stage. Progress is saved in this browser. Clearing site data resets it.
 
 ## Checks
 

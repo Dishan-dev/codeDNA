@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+
+- Compare failed cases with a fresh run. Show **Flaky** when the retry passes and ask for review when the two attempts disagree.
+- Open saved local replays in the bundled Playwright viewer. Use only recorded test facts for optional AI failure wording.
+- Compare page sign-in checks with what a fresh local browser can see. Flag a mismatch for review.
+- Include separate desktop and iPhone 13 accessibility scans in deeper QA reports.
+- Bundle the CLI with CodeTour export and Git-scoped PR checks.
+
 ## 0.5.0
 
 - Bundle the CLI that exports discovered flows as standalone Playwright specs.

@@ -50,6 +50,22 @@ npx playwright test --config tests/codedna
 
 Playwright’s `baseURL` setting takes precedence when running the specs with your own configuration. Otherwise the tests use the address supplied on export, the latest matching local QA report’s address, or `http://localhost:3000`.
 
+## Export CodeTours
+
+Run `codedna export-tours` to write one `.tour` file per traced flow in `.tours/`. Open the project with the VS Code CodeTour extension to follow the plain-language steps at their source lines. Rerunning the export keeps existing files and your edits.
+
+## Test flows affected by a pull request
+
+Check out the PR and fetch the base branch with its history. Start a test copy of the app, then run the following command from the app folder.
+
+```sh
+codedna test --changed-from origin/main --url http://localhost:3000 --yes
+```
+
+CodeDNA compares the checkout with the Git merge base, follows imports from changed files to their callers, and checks the affected flows. Shared configuration changes can affect every flow. The Markdown summary goes to `.codedna/pr-summary.md` and the GitHub Actions job summary when available. Use `--markdown <file>` to choose another output path. The default run only looks. Use `--for-real` for full checks on a test copy.
+
+`codedna analyze` also lists pages, API routes, and server actions that have no incoming link or call in traced flows. Treat them as review candidates. External callers and paths built at runtime can still reach them. During local browser QA, if a traced page sign-in check exists and the expected control is visible in a signed-out visit, CodeDNA flags the mismatch for review.
+
 ## Deeper browser checks
 
 ```sh
@@ -57,7 +73,7 @@ codedna test --url http://localhost:3000 --only walk,flows --deep
 codedna test --url http://localhost:3000 --only walk,flows --deep --for-real
 ```
 
-`--deep` checks whether controls can be reached in the iPhone 13 viewport, opens known destinations in a fresh browser session, and reports serious and critical Axe findings under **Accessibility**. `--for-real` also tries normal submissions on the phone, simulates server errors, timeouts and offline connections for traced requests, tests refresh and Back around form submissions, and exercises whitespace and numeric boundaries. These checks take longer and can send test data, so use a local test copy for the second command.
+`--deep` checks whether controls can be reached in an emulated iPhone 13 viewport, opens known destinations in a fresh browser session, and reports serious and critical Axe findings for desktop and phone views under **Accessibility**. `--for-real` also tries normal submissions on the phone, simulates server errors, timeouts and offline connections for traced requests, tests refresh and Back around form submissions, and exercises whitespace and numeric boundaries. Use a local test copy for the second command because its full flow checks can send test data.
 
 ## Follow a journey with AI
 
@@ -81,7 +97,7 @@ Each run defaults to 10 distinct page paths and 24 decisions in total. You can r
 
 ## Repeat a browser test
 
-Failed fixed browser checks are retried once in a fresh session. If the retry passes, the report shows **Flaky**. AI explorer findings show as **AI suspicion**. Each failed step has a short reason and a fix hint, with the original error available in Details.
+Failed fixed browser checks are retried once in a fresh session. A matching failure confirms the result. A passing retry shows as **Flaky**, and a different failure or an interrupted retry is flagged for review. AI explorer findings show as **AI suspicion**. Each failed step has a short reason and a fix hint, with the original error available in Details.
 
 The QA report records a run seed and a fixed browser date. Put these values in `codedna.config.json` in the app folder to replay the same generated values and date. Each case uses the same values whether you run it alone or with the rest of the suite. When a configured reset runs before retrying, CodeDNA repeats the first attempt’s input values.
 
