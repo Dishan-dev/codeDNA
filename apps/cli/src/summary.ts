@@ -39,6 +39,10 @@ export function formatSummary(name: string, analysis: RepoAnalysis, plan?: Learn
     lines.push('Lessons hidden in your app:');
     for (const hidden of plan.hiddenLessons) lines.push(`  • ${hidden.title}`);
   }
+  if (analysis.unreached?.length) {
+    lines.push('', `No traced link or call (${plural(analysis.unreached.length, 'entry')}). These may still have other callers.`);
+    for (const entry of analysis.unreached) lines.push(`  • ${entry.label} (${entry.path}:${entry.line})`);
+  }
   for (const limitation of analysis.limitations) lines.push(limitation);
   lines.push('');
   lines.push('Your code was read on this computer and never left it.');

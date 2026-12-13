@@ -45,6 +45,19 @@ describe('analyzeRepository', () => {
     expect(result.limitations).toEqual(['Lessons are built for Next.js App Router apps. Other code is shown, but features may be missing.']);
   });
 
+  it('lists unlinked pages and standalone server entries, keeping traced destinations out', () => {
+    const result = analyzeRepository(snap({
+      ...NEXT_APP,
+      'app/done/page.tsx': 'export default function Done() { return <p>Done</p>; }',
+      'app/manual/page.tsx': 'export default function Manual() { return <p>Manual</p>; }',
+      'app/api/events/route.ts': 'export function POST() { return Response.json({ ok: true }); }',
+      'lib/manual.ts': "'use server';\nexport async function runManual() { return 42; }",
+    }));
+    expect(result.unreached?.map(({ kind, path }) => [kind, path])).toEqual([
+      ['page', 'app/manual/page.tsx'], ['route-handler', 'app/api/events/route.ts'], ['server-action', 'lib/manual.ts'],
+    ]);
+  });
+
   it('attaches React Router form flows to their literal browser routes', () => {
     const result = analyzeRepository(snap({
       'src/router.tsx': `import { createBrowserRouter as makeRouter } from 'react-router-dom';
