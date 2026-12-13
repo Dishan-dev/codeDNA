@@ -34,5 +34,138 @@
   ],
   "path": [
     "lesson-35c297eb"
-  ]
+  ],
+  "learningPath": {
+    "startHere": [
+      "lib/hooks/use-media-query.ts",
+      "components/shared/icons/index.tsx",
+      "components/shared/modal.tsx",
+      "lib/hooks/use-scroll.ts",
+      "lib/utils.ts"
+    ],
+    "fileOrder": [
+      "lib/hooks/use-media-query.ts",
+      "lib/hooks/use-scroll.ts",
+      "lib/utils.ts",
+      "components/shared/modal.tsx",
+      "components/shared/counting-numbers.tsx",
+      "components/home/demo-modal.tsx",
+      "components/shared/popover.tsx",
+      "components/shared/tooltip.tsx",
+      "app/fonts/index.ts",
+      "components/layout/navbar.tsx",
+      "components/shared/icons/buymeacoffee.tsx",
+      "components/shared/icons/expanding-arrow.tsx",
+      "components/shared/icons/github.tsx",
+      "components/shared/icons/google.tsx",
+      "components/shared/icons/loading-circle.tsx",
+      "components/shared/icons/loading-dots.tsx",
+      "components/shared/icons/loading-spinner.tsx",
+      "components/shared/icons/twitter.tsx",
+      "components/shared/icons/index.tsx",
+      "components/layout/footer.tsx",
+      "components/home/card.tsx",
+      "components/home/component-grid.tsx",
+      "components/home/web-vitals.tsx",
+      "lib/constants.ts",
+      "app/layout.tsx",
+      "app/middleware.ts",
+      "app/opengraph-image.tsx",
+      "app/page.tsx",
+      "app/sitemap.ts",
+      "lib/hooks/use-intersection-observer.ts",
+      "lib/hooks/use-local-storage.ts",
+      "next.config.js",
+      "postcss.config.js",
+      "prettier.config.js",
+      "tailwind.config.js",
+      "tsconfig.json"
+    ],
+    "parts": [
+      {
+        "id": "part-ef3715f2",
+        "title": "Home · Use media query",
+        "files": [
+          "lib/hooks/use-media-query.ts",
+          "lib/utils.ts",
+          "components/shared/modal.tsx",
+          "components/home/demo-modal.tsx",
+          "components/shared/popover.tsx",
+          "components/shared/tooltip.tsx",
+          "components/home/component-grid.tsx"
+        ],
+        "featureIds": [
+          "feature:components/shared/tooltip.tsx:22:9",
+          "feature:components/home/component-grid.tsx:15:7",
+          "feature:components/home/component-grid.tsx:38:9"
+        ]
+      },
+      {
+        "id": "part-b2a6a983",
+        "title": "Hooks",
+        "files": [
+          "lib/hooks/use-scroll.ts",
+          "app/fonts/index.ts",
+          "components/layout/navbar.tsx",
+          "components/layout/footer.tsx",
+          "app/layout.tsx",
+          "lib/hooks/use-intersection-observer.ts",
+          "lib/hooks/use-local-storage.ts"
+        ],
+        "featureIds": [
+          "feature:components/layout/navbar.tsx:22:11"
+        ]
+      },
+      {
+        "id": "part-aaf4e471",
+        "title": "Home · Counting numbers",
+        "files": [
+          "components/shared/counting-numbers.tsx",
+          "components/home/card.tsx",
+          "components/home/web-vitals.tsx",
+          "lib/constants.ts",
+          "app/page.tsx"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-7bfb77b0",
+        "title": "Icons",
+        "files": [
+          "components/shared/icons/buymeacoffee.tsx",
+          "components/shared/icons/expanding-arrow.tsx",
+          "components/shared/icons/github.tsx",
+          "components/shared/icons/google.tsx",
+          "components/shared/icons/loading-circle.tsx",
+          "components/shared/icons/loading-dots.tsx",
+          "components/shared/icons/loading-spinner.tsx",
+          "components/shared/icons/twitter.tsx",
+          "components/shared/icons/index.tsx"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-d298cb39",
+        "title": "App code · Middleware",
+        "files": [
+          "app/middleware.ts",
+          "app/opengraph-image.tsx",
+          "app/sitemap.ts",
+          "next.config.js"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-020d1ebf",
+        "title": "App code · Postcss.config",
+        "files": [
+          "postcss.config.js",
+          "prettier.config.js",
+          "tailwind.config.js",
+          "tsconfig.json"
+        ],
+        "featureIds": []
+      }
+    ]
+  }
 }

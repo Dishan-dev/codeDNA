@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { analyzeRepository, buildLearningPlan } from '@codedna/core';
+import { analyzeRepository, buildRepoBundle } from '@codedna/core';
 import { describe, expect, it } from 'vitest';
 import { readLocalSnapshot } from './local-snapshot.js';
 
@@ -28,7 +28,7 @@ async function summarise(repo: GoldenRepo) {
   const local = await readLocalSnapshot(folderOf(repo));
   // A clock that never moves: no time limit is hit, so the result is the same on any machine.
   const analysis = analyzeRepository(local.snapshot, { now: () => 0 });
-  const plan = buildLearningPlan(analysis);
+  const { plan, learningPath } = buildRepoBundle(repo.name, analysis, 'github');
   return {
     repo: `${repo.repo}@${repo.commit.slice(0, 12)}${repo.folder ? `/${repo.folder}` : ''}`,
     framework: analysis.framework,
@@ -39,6 +39,7 @@ async function summarise(repo: GoldenRepo) {
     features: analysis.features.map((feature) => `${feature.id} → ${feature.title} [${feature.steps.length} steps]`),
     areas: (plan.areas ?? []).map((area) => `${area.title}: ${area.lessonIds.length} lessons, ${area.featureIds.length} features`),
     path: plan.path,
+    learningPath,
   };
 }
 
