@@ -2,6 +2,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { pathStates } from '@codedna/learn-ui';
 import { qaTotals, type Progress, type RepoBundle } from '@codedna/shared';
+import { lessonOrder } from './flows';
 import { useQaReport, type QaReportState } from './qa-results';
 import { scanQuality } from './quality';
 
@@ -90,7 +91,7 @@ export function useProjects(store: ProjectStore = projectStore): readonly Projec
 
 /** Where this project stands now. `refreshKey` (the current page) re-reads a newly loaded QA report. */
 export function useProjectStatus(bundle: RepoBundle, progress: Progress, refreshKey?: string): ProjectStatus & { qaState: QaReportState } {
-  const items = pathStates(bundle.plan, progress);
+  const items = pathStates({ path: lessonOrder(bundle) }, progress);
   const done = items.filter((item) => item.state === 'done').length;
   const quality = useMemo(() => scanQuality(bundle), [bundle]);
   const qaState = useQaReport(bundle, refreshKey);

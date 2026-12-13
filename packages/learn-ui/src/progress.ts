@@ -118,7 +118,7 @@ export interface PathItem {
 }
 
 /** Done lessons, then the next one to do; the rest wait their turn. */
-export function pathStates(plan: LearningPlan, progress: Progress): PathItem[] {
+export function pathStates(plan: Pick<LearningPlan, 'path'>, progress: Progress): PathItem[] {
   let nextFound = false;
   return plan.path.map((lessonId) => {
     const entry = progress.lessons[lessonId];
