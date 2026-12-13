@@ -483,12 +483,22 @@ export function activate(context: vscode.ExtensionContext): void {
       panel.stop();
       void vscode.window.showInformationMessage(was ? 'CodeDNA stopped.' : 'CodeDNA wasn’t running.');
     }),
-    vscode.commands.registerCommand('codedna.openPlace', async (base: vscode.Uri, place: Place) => {
-      const document = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(base, place.path));
-      const start = Math.max(0, place.startLine - 1);
-      const end = Math.max(start, place.endLine - 1);
-      const range = new vscode.Range(start, 0, end, document.lineAt(Math.min(end, document.lineCount - 1)).text.length);
-      await vscode.window.showTextDocument(document, { selection: range, preview: true });
+    vscode.commands.registerCommand('codedna.openPlace', async (base: vscode.Uri | string, place: Place) => {
+      const folder = typeof base === 'string' ? vscode.Uri.parse(base) : base;
+      if (!folder || !vscode.workspace.getWorkspaceFolder(folder) || typeof place?.path !== 'string' || isAbsolute(place.path)) return;
+      const file = vscode.Uri.joinPath(folder, place.path);
+      const path = relative(folder.fsPath, file.fsPath);
+      if (!path || path === '..' || path.startsWith(`..${sep}`) || isAbsolute(path)) return;
+      try {
+        const document = await vscode.workspace.openTextDocument(file);
+        const line = (value: number) => Number.isInteger(value) ? Math.max(0, Math.min(document.lineCount - 1, value - 1)) : 0;
+        const start = line(place.startLine);
+        const end = Math.max(start, line(place.endLine));
+        await vscode.window.showTextDocument(document, { selection: new vscode.Range(start, 0, end, document.lineAt(end).text.length), preview: true });
+      } catch (error) {
+        log.appendLine(`Couldn’t open ${place.path}: ${String(error)}`);
+        void vscode.window.showInformationMessage('This source file could not be opened. Try reading the app again.');
+      }
     }),
   );
 }

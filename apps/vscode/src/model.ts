@@ -42,13 +42,20 @@ const stageText: Record<StepStage, string> = {
 
 function stepLabel(step: Step): string {
   const title = tidy(step.title);
-  const call = /^(?:runs|calls)\s+([\w.]+)/i.exec(title)?.[1]?.split('.').at(-1);
+  if (step.confidence === 'gap') return 'Continue in code that runs later';
+  if (/^Stops early\b/.test(title)) return 'Stops early';
+  if (/^Stops with an error\b/.test(title)) return 'Stops with an error';
+  if (/^Sends you to \/(?:login|sign-?in)(?:$|\/|\?)/i.test(title)) return 'Opens the sign-in page';
+  if (/^Sends you to \//.test(title)) return 'Opens another page';
+  if (/^Reads (?:the )?session cookie$/i.test(title)) return 'Reads the session cookie';
+  if (/^Checks the data with /.test(title)) return 'Validates the data';
+  const call = /^(?:the server )?(?:runs|calls)\s+([\w.]+)/i.exec(title)?.[1]?.split('.').at(-1);
   if (call) {
     const name = actionWords(call.replace(/^(?:handle|on)(?=[A-Z_])/, ''));
     if (startsWithAction(name)) return titleCase(name);
   }
   if (step.stage === 'check' || !title || /[!<>=`{}()]|\[|\]|\/|\b\w+\.\w+\b|\b[a-z]+[A-Z][a-zA-Z]*\b/.test(title)) return stageText[step.stage];
-  if (/^(?:runs|calls)\b/i.test(title)) return stageText[step.stage];
+  if (/^(?:the server )?(?:runs|calls)\b/i.test(title)) return stageText[step.stage];
   return title;
 }
 
@@ -56,29 +63,43 @@ function conditionWords(source: string): string | undefined {
   const condition = source.trim().replace(/^if\s*\((.*)\)$/, '$1');
   if (/^!(?:session|user|isLoggedIn|isAuthenticated)$/i.test(condition)) return 'you’re signed out';
   if (/^!(?:parsed|result)\.success$/.test(condition)) return 'the input fails validation';
-  const simple = /^(!)?([a-z][a-z\d_]*)(?:\.(?:trim\(\)))?$/i.exec(condition);
+  const simple = /^(!)?([a-z][a-z\d_]*)(?:\.trim\(\))?$/i.exec(condition);
   if (!simple?.[2]) return undefined;
-  const name = simple[2].toLowerCase() === 'url' ? 'URL' : actionWords(simple[2]);
+  if (/^(?:url|appUrl|appAddress)$/i.test(simple[2])) return simple[1] ? 'no app address is set' : 'an app address is set';
+  if (/^(?:is|has|can)[A-Z]/.test(simple[2])) return undefined;
+  const name = actionWords(simple[2]);
   return `the ${name} ${simple[1] ? 'is missing' : 'is present'}`;
 }
 
 export interface FlowStep {
   label: string;
   step: Step;
+  related: Step[];
 }
 
 /** Keep original source locations while giving each distinct step a short display label. */
 export function flowSteps(feature: Feature): FlowStep[] {
   const displayed: FlowStep[] = [];
-  for (const step of feature.steps) {
-    const branch = feature.branches.find((item) => item.stepId === step.id);
+  const byId = new Map(feature.steps.map((step) => [step.id, step]));
+  const branches = new Map(feature.branches.map((branch) => [branch.stepId, branch]));
+  const samePath = (left: Step, right: Step) => JSON.stringify(left.when ?? []) === JSON.stringify(right.when ?? []);
+  for (let index = 0; index < feature.steps.length; index++) {
+    const step = feature.steps[index]!;
+    const branch = branches.get(step.id);
     const condition = branch && conditionWords(branch.condition);
-    const nextId = branch?.outcomes[0]?.nextStepId;
-    const next = nextId && feature.steps.find((item) => item.id === nextId);
-    const outcome = next && (next.stage !== 'check' ? stepLabel(next) : undefined);
+    const nextId = branch?.outcomes.find((item) => item.label === 'Yes')?.nextStepId;
+    const next = nextId ? byId.get(nextId) : undefined;
+    const outcome = next && next.stage !== 'check' && next.confidence !== 'gap' ? stepLabel(next) : undefined;
     const label = condition && outcome ? `If ${condition} → ${outcome.charAt(0).toLowerCase()}${outcome.slice(1)}` : stepLabel(step);
+    const related: Step[] = [];
+    if (condition && next && outcome?.startsWith('Stops ') && feature.steps[index + 1] === next) {
+      related.push(next);
+      index++;
+    }
     const previous = displayed.at(-1);
-    if (previous?.label !== label || (label === stageText[step.stage] && previous.step.title !== step.title)) displayed.push({ label, step });
+    if (previous?.label === label && previous.step.stage === step.stage && previous.step.title === step.title && samePath(previous.step, step)) {
+      previous.related.push(step, ...related);
+    } else displayed.push({ label, step, related });
   }
   return displayed;
 }

@@ -79,22 +79,25 @@ export class FlowTree implements vscode.TreeDataProvider<Node> {
       tip.appendText(`Open ${feature.entry.path}:${feature.entry.highlightLine}`);
       item.tooltip = tip;
       item.accessibilityInformation = { label: health === 'untested' ? title : `${title}, ${HEALTH_LABEL[health]}` };
-      const open = this.open({ path: feature.entry.path, startLine: feature.entry.startLine, endLine: feature.entry.endLine }, 'Open where it starts');
+      const open = this.open({ path: feature.entry.path, startLine: feature.entry.highlightLine, endLine: feature.entry.highlightEndLine ?? feature.entry.highlightLine }, 'Open where it starts');
       if (open) item.command = open;
       return item;
     }
-    const { step, label } = node.point;
+    const { step, label, related } = node.point;
     const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.None);
     item.iconPath = new vscode.ThemeIcon(STAGE_ICON[step.stage] ?? 'circle-small', new vscode.ThemeColor(`codedna.lane.${STAGE_LANE[step.stage] ?? 'wire'}`));
     item.contextValue = 'step';
     item.id = `step:${node.flow.feature.id}:${step.id}`;
     const tip = new vscode.MarkdownString();
-    tip.appendMarkdown(`${escape(step.plain)}\n\n`);
-    if (step.unknownReason) tip.appendMarkdown(`_${escape(step.unknownReason)}_\n\n`);
-    tip.appendMarkdown(`\`${escape(step.code.path)}:${step.code.highlightLine}\``);
+    if (this.root) tip.isTrusted = { enabledCommands: ['codedna.openPlace'] };
+    const locations = new Map([step, ...related].map(({ code }) => [`${code.path}:${code.highlightLine}`, code]));
+    for (const [caption, code] of locations) {
+      const place = { path: code.path, startLine: code.highlightLine, endLine: code.highlightEndLine ?? code.highlightLine };
+      const args = this.root && encodeURIComponent(JSON.stringify([this.root.toString(), place]));
+      if (args) tip.appendMarkdown(`[${escape(caption)}](command:codedna.openPlace?${args})\n\n`);
+      else tip.appendText(`${caption}\n\n`);
+    }
     item.tooltip = tip;
-    const open = this.open({ path: step.code.path, startLine: step.code.highlightLine, endLine: step.code.highlightEndLine ?? step.code.highlightLine }, 'Open this step');
-    if (open) item.command = open;
     return item;
   }
 
