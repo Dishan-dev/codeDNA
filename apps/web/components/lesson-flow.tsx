@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { ActionBar, CONCEPT_TINT, ConceptChip, ConceptSteps, Icon, STAGES as STEP_STAGES, buttonClass, defaultChoices, placesOf, placeText, visibleSteps, type IconName } from '@codedna/learn-ui';
 import { LESSON_STAGES, type Feature, type Lesson, type LessonStage } from '@codedna/shared';
+import { lessonOrder } from '@/lib/flows';
 import { cn } from '@/lib/utils';
 import { AiAskButton, ExplainBack } from './ai-helper';
 import { useRepo } from './repo-shell';
@@ -228,8 +229,9 @@ function JourneySummary({ feature }: { feature: Feature }) {
 
 function RecapStage({ lesson, feature, justFinished, onFinish }: { lesson: Lesson; feature: Feature; justFinished: boolean; onFinish: (href: string) => void }) {
   const { bundle, base } = useRepo();
-  const position = bundle.plan.path.indexOf(lesson.id);
-  const nextId = bundle.plan.path[position + 1];
+  const order = lessonOrder(bundle);
+  const position = order.indexOf(lesson.id);
+  const nextId = order[position + 1];
   const next = nextId ? bundle.plan.lessons[nextId] : undefined;
   return (
     <>

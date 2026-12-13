@@ -15,6 +15,30 @@ export interface AppPart {
   featureIds: string[];
 }
 
+interface LearnPart extends AppPart {
+  id?: string;
+  files?: string[];
+}
+
+/** The Learn view uses the graph's grouping and order when the saved bundle has it. */
+export function learnPartsOf(bundle: RepoBundle): LearnPart[] {
+  const graphParts = bundle.learningPath?.parts;
+  if (!graphParts?.length) return partsOf(bundle);
+  const lessonByFeature = new Map(bundle.plan.path.map((id) => [bundle.plan.lessons[id]?.featureId, id]));
+  const parts = graphParts.map(({ id, title, files, featureIds }) => {
+    const lessonIds = featureIds.flatMap((featureId) => lessonByFeature.get(featureId) ?? []);
+    const summary = `This part brings together ${files.length} ${files.length === 1 ? 'file' : 'files'}. ${lessonIds.length ? 'Follow the lessons to see how they work together.' : 'Open the files to see how this part is built.'}`;
+    return { id, title, files, featureIds, lessonIds, areas: [{ title, summary, lessonIds, featureIds }] };
+  });
+  const placed = new Set(parts.flatMap((part) => part.lessonIds));
+  // Older or partial bundles may have a lesson whose entry file was absent from the graph.
+  return bundle.plan.path.every((id) => placed.has(id)) ? parts : partsOf(bundle);
+}
+
+export function lessonOrder(bundle: RepoBundle, parts = learnPartsOf(bundle)): string[] {
+  return [...new Set(parts.flatMap((part) => part.lessonIds))];
+}
+
 /**
  * The app's big parts, in path order. An area with no bigger part is a part of its own, so small
  * apps keep one level and big apps get two.
