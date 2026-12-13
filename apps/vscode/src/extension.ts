@@ -63,6 +63,9 @@ class Sidebar implements vscode.Disposable {
   readonly view: vscode.TreeView<Node>;
   root: vscode.Uri | undefined;
   private analysis: RepoAnalysis | undefined;
+  private healthRead = 0;
+  private summary = '';
+  private runProgress: string | undefined;
   private running: AbortController | undefined;
   private watcher: vscode.FileSystemWatcher | undefined;
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -97,7 +100,6 @@ class Sidebar implements vscode.Disposable {
       this.useRoot(root);
       if (!root) {
         this.view.message = '';
-        this.view.description = '';
         if (loud) this.help(new TestStartError('app', 'Open the folder that contains your Next.js app.'), undefined);
         return;
       }
@@ -129,9 +131,12 @@ class Sidebar implements vscode.Disposable {
   async showHealth(): Promise<void> {
     const { analysis, root } = this;
     if (!analysis || !root) return;
+    const reading = ++this.healthRead;
     if (!analysis.supported) {
       this.tree.clear();
       this.onShow(undefined);
+      this.summary = '';
+      this.view.description = '';
       this.view.message = `CodeDNA reads Next.js (App Router) apps. This folder looks like ${analysis.framework.label}. If your app is in a subfolder, set “CodeDNA: App Folder”.`;
       return;
     }
@@ -141,18 +146,28 @@ class Sidebar implements vscode.Disposable {
         return 'report' in result ? result.report : undefined;
       })
       .catch(() => undefined);
-    if (this.analysis !== analysis || this.root !== root) return;
+    if (this.analysis !== analysis || this.root !== root || this.healthRead !== reading) return;
     const parts = flowTree(analysis.features, report);
     this.tree.show(parts, root);
     this.onShow({ root, analysis, report });
     this.view.message = parts.length ? '' : 'No flows found yet: no buttons or forms that do something.';
-    this.view.description = parts.length ? healthSummary(parts) : '';
+    this.summary = parts.length ? healthSummary(parts) : '';
+    this.view.description = this.runProgress ?? this.summary;
+  }
+
+  progress(folder: vscode.Uri, message?: string): void {
+    if (this.root?.toString() !== folder.toString()) return;
+    this.runProgress = message;
+    this.view.description = message ?? this.summary;
   }
 
   private useRoot(root: vscode.Uri | undefined): void {
     if (root?.toString() === this.root?.toString()) return;
     this.root = root;
     this.analysis = undefined;
+    this.summary = '';
+    this.runProgress = undefined;
+    this.view.description = '';
     this.tree.clear();
     this.onShow(undefined);
     this.watcher?.dispose();
@@ -269,17 +284,31 @@ export function activate(context: vscode.ExtensionContext): void {
   const tests = new FlowTests({
     log,
     help,
+    progress: (folder, message) => sidebar.progress(folder, message),
     page: (folder, live) => panel.serverFor(command(folder), folder.fsPath, live),
     appUrl,
     startApp: async (folder, signal, output) => {
       const scope = vscode.workspace.getWorkspaceFolder(folder);
       const known = config(folder).get<string>('appUrl', '').trim() || context.workspaceState.get<string>(`codedna.appUrl:${folder.fsPath}`);
       const parsed = known ? qaTargetOf(known) : undefined;
+      if (parsed && (!('kind' in parsed) || parsed.kind !== 'local')) {
+        throw new TestStartError('port', 'Test my app uses a local app address such as http://localhost:3000.');
+      }
       const running = await panel.runningUrl();
-      const paired = parsed && 'kind' in parsed && parsed.kind === 'local' && (!running || new URL(running).port !== new URL(parsed.url).port) ? parsed.url : undefined;
+      const paired = parsed && 'kind' in parsed ? parsed.url : undefined;
+      if (paired && running && new URL(running).port === new URL(paired).port) {
+        throw new TestStartError('port', 'The app address points to CodeDNA. Choose the address of your project.');
+      }
       const script = scope ? await findDevScript(folder.fsPath, scope.uri.fsPath) : undefined;
       return ensureApp(folder.fsPath, script, paired, signal, output);
     },
+    confirmLook: (folder) => approveTestCopy(
+      context.workspaceState, folder.fsPath, undefined,
+      () => vscode.window.showWarningMessage(
+        'Use a test copy of your app. CodeDNA may start its dev script, look for controls and follow links.',
+        { modal: true, detail: folder.fsPath }, 'Use this test copy',
+      ).then(Boolean),
+    ),
     confirmFull: (folder, url, title) => approveTestCopy(
       context.workspaceState, folder.fsPath, url,
       () => vscode.window.showWarningMessage(
@@ -312,19 +341,26 @@ export function activate(context: vscode.ExtensionContext): void {
     log.appendLine(what);
     help(error, sidebar.root);
   };
+  let launching = false;
   const testMyApp = async (deep = false) => {
     if (!vscode.workspace.isTrusted) {
       void vscode.window.showWarningMessage('Trust the workspace before CodeDNA starts your app.');
       return;
     }
-    const analysis = await sidebar.load({ newRoot: true, loud: true });
-    if (!analysis) return;
-    if (!analysis.supported) {
-      help(new TestStartError('app', 'Choose the folder containing a Next.js App Router app.'), sidebar.root);
-      return;
+    if (launching) return;
+    launching = true;
+    try {
+      const analysis = await sidebar.load({ newRoot: true, loud: true });
+      if (!analysis) return;
+      if (!analysis.supported) {
+        help(new TestStartError('app', 'Choose the folder containing a Next.js App Router app.'), sidebar.root);
+        return;
+      }
+      await vscode.commands.executeCommand('codedna.flows.focus').then(undefined, () => undefined);
+      await tests.runFlows(undefined, deep ? 'full' : 'look', { revision: analysis.revision, app: 'auto', ...(deep ? { deep } : {}) });
+    } finally {
+      launching = false;
     }
-    await vscode.commands.executeCommand('codedna.flows.focus').then(undefined, () => undefined);
-    await tests.runFlows(undefined, deep ? 'full' : 'look', { revision: analysis.revision, app: 'auto', ...(deep ? { deep } : {}) });
   };
 
   context.subscriptions.push(

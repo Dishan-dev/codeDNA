@@ -229,10 +229,10 @@ export const cliKey = (command: CliCommand): string => typeof command === 'strin
 export async function approveTestCopy(
   state: { get(key: string): unknown; update(key: string, value: boolean): PromiseLike<void> },
   folder: string,
-  url: string,
+  url: string | undefined,
   ask: () => PromiseLike<boolean>,
 ): Promise<boolean> {
-  const key = 'codedna.fullConsent:' + folder + ':' + new URL(url).origin;
+  const key = url ? 'codedna.fullConsent:' + folder + ':' + new URL(url).origin : 'codedna.lookConsent:' + folder;
   if (state.get(key) === true) return true;
   const approved = await ask();
   if (approved) await state.update(key, true);
