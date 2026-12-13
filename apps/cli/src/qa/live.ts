@@ -37,6 +37,8 @@ export function readRunRequest(value: unknown, bundle: RepoBundle): QaRunRequest
 export function createLiveQa({ root, bundle, version, timeoutMs = 600_000 }: { root: string; bundle: RepoBundle; version: string; timeoutMs?: number }): LiveQa {
   let run: QaLiveRun = { state: 'idle', checks: [], log: [] };
   let controller: AbortController | undefined;
+  const busy = () => run.state === 'running';
+  const alreadyRunning = 'A run is already going. Stop it or wait for it to finish.';
   const log = (line: string) => {
     run.log.push(line);
     if (run.log.length > MAX_LOG) run.log.splice(0, run.log.length - MAX_LOG);
@@ -46,7 +48,7 @@ export function createLiveQa({ root, bundle, version, timeoutMs = 600_000 }: { r
     status: () => run,
     stop: () => controller?.abort(),
     start: async (value) => {
-      if (run.state === 'running') return 'A run is already going. Stop it or wait for it to finish.';
+      if (busy()) return alreadyRunning;
       const request = readRunRequest(value, bundle);
       if (typeof request === 'string') return request;
       const target = qaTargetOf(request.url);
@@ -56,6 +58,7 @@ export function createLiveQa({ root, bundle, version, timeoutMs = 600_000 }: { r
         const owner = await checkOwnership(target.origin);
         if (owner !== true) return owner;
       }
+      if (busy()) return alreadyRunning;
       controller = new AbortController();
       const runId = newRunId();
       const journeys = request.kind === 'journeys';

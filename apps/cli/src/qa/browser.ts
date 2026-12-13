@@ -23,6 +23,7 @@ export const pause = (context: QaContext) => (context.target === 'deployed' ? ne
 export async function openSession(browser: Browser, context: QaContext, options?: BrowserContextOptions, allowSend: () => boolean = () => false): Promise<BrowserContext> {
   const session = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
   const origin = context.appUrl ? new URL(context.appUrl).origin : undefined;
+  const hasPrivateHeaders = Object.keys(context.headers ?? {}).length > 0;
   await session.route('**/*', async (route) => {
     const request = route.request();
     let own = false;
@@ -31,10 +32,33 @@ export async function openSession(browser: Browser, context: QaContext, options?
     } catch {
       // data: and blob: addresses are never the app's.
     }
-    if (!context.interact && !['GET', 'HEAD', 'OPTIONS'].includes(request.method()) && !(own && allowSend())) return route.abort('blockedbyclient');
-    return own ? route.continue({ headers: { ...request.headers(), ...context.headers, [QA_HEADER]: context.runId } }) : route.continue();
+    const writes = !['GET', 'HEAD', 'OPTIONS'].includes(request.method());
+    const signingIn = own && writes && allowSend();
+    if (!context.interact && writes && !signingIn) return route.abort('blockedbyclient');
+    if (!own) return route.continue();
+    const headers = { ...request.headers(), ...context.headers, [QA_HEADER]: context.runId };
+    if (!hasPrivateHeaders && !signingIn) return route.continue({ headers });
+    // Keep private additions out of the browser's redirect chain.
+    const response = await route.fetch({ headers, maxRedirects: 0, timeout: Math.min(30_000, context.timeoutMs) }).catch(() => undefined);
+    if (!response) return route.abort('failed');
+    try {
+      const location = response.headers().location;
+      if (signingIn && location && response.status() >= 300 && response.status() < 400) {
+        const next = URL.canParse(location, request.url()) ? new URL(location, request.url()) : undefined;
+        if (next?.origin !== origin) return await route.abort('blockedbyclient');
+      }
+      await route.fulfill({ response });
+    } finally {
+      await response.dispose().catch(() => undefined);
+    }
   });
   return session;
+}
+
+export async function openQaPage(session: BrowserContext, clock?: Date): Promise<Page> {
+  const page = await session.newPage();
+  if (clock) await page.clock.setFixedTime(clock);
+  return page;
 }
 
 /**
@@ -45,11 +69,29 @@ export async function checkOwnership(origin: string, headers: Record<string, str
   const address = `${origin}${QA_OWNER_PATH}`;
   const howTo = `To allow it, publish ${address} containing the line “${QA_OWNER_LINE}” (in Next.js: public${QA_OWNER_PATH}). Only do this on a test or preview copy of your app.`;
   try {
-    const response = await fetcher(address, { headers, redirect: 'follow', signal: AbortSignal.timeout(10_000) });
-    if (new URL(response.url || address).origin !== origin) return `${address} sends the browser to another site. ${howTo}`;
-    if (!response.ok) return `${origin} hasn’t agreed to be tested with data (${QA_OWNER_PATH} answered ${response.status}). ${howTo}`;
-    const text = (await response.text()).slice(0, 10_000);
-    return ownerFileAllows(text) ? true : `${address} doesn’t contain “${QA_OWNER_LINE}”. ${howTo}`;
+    const signal = AbortSignal.timeout(10_000);
+    let current = address;
+    for (let redirects = 0; redirects <= 5; redirects++) {
+      const response = await fetcher(current, { headers, redirect: 'manual', signal });
+      const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+      const next = location ? new URL(location, current) : undefined;
+      if (new URL(response.url || current).origin !== origin || (next && next.origin !== origin)) {
+        await response.body?.cancel();
+        return `${address} sends the browser to another site. ${howTo}`;
+      }
+      if (next) {
+        await response.body?.cancel();
+        current = next.href;
+        continue;
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        return `${origin} hasn’t agreed to be tested with data (${QA_OWNER_PATH} answered ${response.status}). ${howTo}`;
+      }
+      const text = (await response.text()).slice(0, 10_000);
+      return ownerFileAllows(text) ? true : `${address} doesn’t contain “${QA_OWNER_LINE}”. ${howTo}`;
+    }
+    return `${address} redirects too many times. ${howTo}`;
   } catch (error) {
     return `CodeDNA couldn’t read ${address}: ${explainNetworkError(error, origin)} ${howTo}`;
   }

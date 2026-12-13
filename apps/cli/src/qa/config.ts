@@ -67,9 +67,9 @@ export function seedForRun(runId: string): number {
   return seed >>> 0;
 }
 
-/** Case numbers remain unique within a run. A retry can use a distinct test identity. */
-export function qaSerial(context: Pick<QaContext, 'runSeed'>, serial: number, attempt: 0 | 1): number {
-  return (context.runSeed ?? 0) * 1_000_000 + serial * 2 + attempt;
+/** A case gets the same values when run alone. After a configured reset, repeat the same inputs. */
+export function qaInputSeed(context: Pick<QaContext, 'runSeed' | 'resetBeforeRetry'>, caseId: string, attempt: 0 | 1 = 0): number {
+  return seedForRun(JSON.stringify([context.runSeed ?? 0, caseId])) * 2 + (context.resetBeforeRetry ? 0 : attempt);
 }
 
 /** Local hooks run only after the runner has shown its plan and received consent. */

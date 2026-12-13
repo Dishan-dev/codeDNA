@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import type { Browser } from 'playwright-core';
 import { isParameterizedPage } from '@codedna/shared';
-import { openSession } from './browser.js';
+import { openQaPage, openSession } from './browser.js';
 import type { QaContext } from './types.js';
 
 const MAX_PAGES = 10;
@@ -45,7 +45,7 @@ export async function discoverFlowPages(browser: Browser, context: QaContext, ro
       const request = route.request();
       return request.isNavigationRequest() && new URL(request.url()).origin !== origin ? route.abort() : route.fallback();
     });
-    const page = await session.newPage();
+    const page = await openQaPage(session, context.clock);
     for (let visitedCount = 0; visitedCount < MAX_PAGES && unresolved.size && !context.signal?.aborted; ) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) break;

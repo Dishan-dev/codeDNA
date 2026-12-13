@@ -10,7 +10,7 @@ import { main, type Io } from '../main.js';
 import type { LocalServer } from '../server.js';
 import { checkOwnership, checkReachable, explainNavigationError, explainNetworkError, launchBrowser, pageStatusOf } from './browser.js';
 import { browserCheck, explainFailure, retryResult } from './case-runner.js';
-import { qaSerial, readQaConfig, seedForRun } from './config.js';
+import { qaInputSeed, readQaConfig, seedForRun } from './config.js';
 import { boundaryValueFor, flowTargets, flowsRunner, refusalOf, valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
 import { matchesFlowPage } from './flow-pages.js';
 import { formatMarkdown, mergeFlowReport, newRunId, runQa } from './index.js';
@@ -247,6 +247,13 @@ describe('QA safety and planning', () => {
     expect(await checkOwnership('https://shop.example', {}, site(404, ''))).toContain('answered 404');
     expect(await checkOwnership('https://shop.example', {}, site(200, 'hello'))).toContain('doesn’t contain “codedna: allow-testing”');
     expect(await checkOwnership('https://shop.example', {}, site(200, 'codedna: allow-testing', 'https://other.example/x'))).toContain('another site');
+    const localRedirect = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '/qa-policy' } }))
+      .mockResolvedValueOnce(new Response('codedna: allow-testing'));
+    expect(await checkOwnership('https://shop.example', { 'x-test-preview': 'sample' }, localRedirect)).toBe(true);
+    expect(localRedirect.mock.calls.map(([url, options]) => [new URL(String(url)).pathname, options?.redirect])).toEqual([
+      ['/.well-known/codedna.txt', 'manual'], ['/qa-policy', 'manual'],
+    ]);
   });
 });
 
@@ -307,9 +314,11 @@ describe('repeatable QA settings', () => {
     const runSeed = seedForRun('run-20261213-123456');
     expect(seedForRun('run-20261213-123456')).toBe(runSeed);
     expect(seedForRun('run-20261213-123457')).not.toBe(runSeed);
-    expect(qaSerial({ runSeed }, 42, 0)).toBe(runSeed * 1_000_000 + 84);
-    expect(qaSerial({ runSeed }, 42, 1)).not.toBe(qaSerial({ runSeed }, 42, 0));
-    expect(qaSerial({ runSeed }, 43, 0)).not.toBe(qaSerial({ runSeed }, 42, 1));
+    const first = qaInputSeed({ runSeed }, 'flow:order:empty');
+    expect(qaInputSeed({ runSeed }, 'flow:order:empty', 0)).toBe(first);
+    expect(qaInputSeed({ runSeed }, 'flow:order:empty', 1)).not.toBe(first);
+    expect(qaInputSeed({ runSeed }, 'flow:order:happy-path')).not.toBe(first);
+    expect(qaInputSeed({ runSeed, resetBeforeRetry: true }, 'flow:order:empty', 1)).toBe(first);
   });
 
   it('runs configured hooks only after consent in a local full terminal run', async () => {
@@ -326,6 +335,7 @@ describe('repeatable QA settings', () => {
       const runner = {
         id: 'flows', title: 'Flows', unavailable: async () => undefined, plan: async () => [],
         run: async (run: QaContext) => {
+          if (run.prepareFlow) expect(run.resetBeforeRetry).toBe(true);
           await run.prepareFlow?.();
           return { runner: 'flows', title: 'Flows', status: 'passed' as const, checks: [], startedAt: '', durationMs: 0 };
         },
@@ -613,6 +623,14 @@ describe('running flows on a real browser', () => {
       });
       expect(passed.trace).toBeUndefined();
       expect(existsSync(join(root, '.codedna', 'qa', context.runId, 'before-sign-in.zip'))).toBe(false);
+      const preview = await browserCheck(browser, { ...context, headers: { 'x-test-preview': 'sample' } }, {
+        base, file: 'preview', run: async ({ page }) => {
+          const response = await page.goto(url);
+          return { ...base, status: response?.ok() ? 'passed' : 'failed' };
+        },
+      });
+      expect(preview.status).toBe('passed');
+      expect(preview.trace).toBeUndefined();
     } finally {
       await browser.close();
       rmSync(root, { recursive: true, force: true });

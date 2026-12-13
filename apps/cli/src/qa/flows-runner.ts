@@ -7,7 +7,7 @@ import type { Locator, Page } from 'playwright-core';
 import { boundaryRules, featureStepFor, isDeepQaCase, isDestructiveFlow, isParameterizedPage, qaPlanFor, ruleText, worstStatus, type Feature, type QaCasePlan, type QaCheck, type QaHttp, type QaPlan, type QaStatus, type QaStepKind, type QaStepResult, type QaSuite, type ValidationRule } from '@codedna/shared';
 import { closeOnAbort, explainNavigationError, findTrigger, launchBrowser, mark, pageStatusOf, pause, watchPage, type WatchMark } from './browser.js';
 import { browserCheck } from './case-runner.js';
-import { qaSerial } from './config.js';
+import { qaInputSeed } from './config.js';
 import { blockWrites, directPage, installFault, isFault, isMobileCase, mobileProblem, phoneOptions, waitForRecovery } from './deep-cases.js';
 import { discoverFlowPages } from './flow-pages.js';
 import { generatedInputs, type GeneratedInputs } from './generated-inputs.js';
@@ -548,7 +548,6 @@ export const flowsRunner: QaRunner = {
     const release = closeOnAbort(browser, context.signal);
     const checks: QaCheck[] = [];
     const deadline = Date.now() + context.timeoutMs;
-    let serial = 0;
     const record = (check: QaCheck) => {
       const result = { ...check, source: 'confirmed' as const };
       checks.push(result);
@@ -600,7 +599,7 @@ export const flowsRunner: QaRunner = {
           const file = `${slug(feature.title)}-${feature.id.slice(-6).replace(/[^a-z0-9]/gi, '')}-${testCase.kind}`;
           const started = Date.now();
           const runVariant = async (value?: number): Promise<QaCheck> => {
-            const caseSerial = ++serial;
+            const inputCase = JSON.stringify([id, value ?? null]);
             const sessionContext = isDeepQaCase(testCase.kind) && !testCase.acts ? { ...context, interact: false } : context;
             return browserCheck(browser, sessionContext, {
               base,
@@ -611,8 +610,8 @@ export const flowsRunner: QaRunner = {
               ...(testCase.acts && context.prepareFlow ? { beforeRetry: context.prepareFlow } : {}),
               run: async ({ page, number, file }) => {
                 const screenshot = `${file}.jpg`;
-                const outcome = await runCase(page, context, feature, plan, testCase, join(folder, screenshot), qaSerial(context, caseSerial, number), destination, value);
-              if (outcome.destination && testCase.kind === 'happy-path' && plan.shape === 'link') destination = outcome.destination;
+                const outcome = await runCase(page, context, feature, plan, testCase, join(folder, screenshot), qaInputSeed(context, inputCase, number), destination, value);
+                if (outcome.destination && testCase.kind === 'happy-path' && plan.shape === 'link') destination = outcome.destination;
                 return {
                   ...base,
                   status: outcome.skipped ? 'skipped' : worstStatus(outcome.steps.map((step) => step.status)),
