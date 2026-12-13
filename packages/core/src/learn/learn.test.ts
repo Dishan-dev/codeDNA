@@ -109,6 +109,38 @@ describe('lessons', () => {
 });
 
 describe('challenge generators', () => {
+  it('anchors practice questions to the trace and connects file choices to the graph', () => {
+    const order = lesson('Place order');
+    expect(order.predictions?.map((item) => item.topic)).toEqual(['next-file', 'early-check']);
+    for (const item of order.predictions!) {
+      expect(new Set(item.options.map((option) => option.label)).size).toBe(item.options.length);
+      expect(item.options.length).toBeGreaterThanOrEqual(3);
+      expect(item.options.length).toBeLessThanOrEqual(4);
+      expect(order.story.find((step) => step.id === item.answerStepId)).toMatchObject({ code: item.codeRef });
+    }
+    const check = order.predictions![1]!;
+    expect(Object.values(check.replay)).toHaveLength(1);
+    expect(check.options.find((option) => option.id === check.answerId)?.label).toBe('Checks !token');
+  });
+
+  it('asks for a server answer only when a concrete branch returns it', () => {
+    const path = 'app/api/availability/route.ts';
+    const content = [
+      'export function GET(request: Request) {',
+      '  const mode = new URL(request.url).searchParams.get("mode");',
+      '  if (mode === "closed") return Response.json("Closed");',
+      '  if (mode === "full") return Response.json("Full");',
+      '  return Response.json("Open");',
+      '}',
+    ].join('\n');
+    const traced = analyzeRepository({ ...loadFixture('shop-app'), files: [{ id: path, path, content }] });
+    const [item] = Object.values(buildLearningPlan(traced).lessons);
+    const answer = item?.predictions?.find((prediction) => prediction.topic === 'server-answer');
+    expect(answer?.prompt).toContain('when `mode === "closed"` is true');
+    expect(answer?.options.find((option) => option.id === answer.answerId)?.label).toBe('Response.json("Closed")');
+    expect(answer?.codeRef.highlightLine).toBe(3);
+  });
+
   it('Predict asks about the path that leaves the usual flow, with real outcomes as options', () => {
     const predict = lesson('Place order').challenges.filter((item) => item.kind === 'predict')[1]!;
     expect(predict.prompt).toBe('In “Place order”, the code asks `!session`. If the answer is “Yes”, what happens next?');

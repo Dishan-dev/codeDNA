@@ -46,6 +46,13 @@ export interface PredictChallenge extends ChallengeBase {
   options: ChoiceOption[];
   answerId: StableId;
 }
+export interface FlowPrediction extends PredictChallenge {
+  topic: 'next-file' | 'server-answer' | 'early-check';
+  answerStepId: StableId;
+  hint: string;
+  /** Branch answers to use when replaying the evidence. */
+  replay: Record<StableId, StableId>;
+}
 export interface OrderChallenge extends ChallengeBase {
   kind: 'order';
   /** Step ids in a deterministic shuffled order. */
@@ -98,6 +105,8 @@ export interface Lesson {
   story: Step[];
   concepts: ConceptId[];
   challenges: Challenge[];
+  /** Practice grounded in a traced step. Saved bundles can omit it. */
+  predictions?: FlowPrediction[];
   testScenarios: TestScenario[];
 }
 

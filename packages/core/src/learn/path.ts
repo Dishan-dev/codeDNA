@@ -22,7 +22,7 @@ const FILE_CONVENTIONS = new Set(['index', 'page', 'layout', 'route', 'loading',
 const TITLE_TEMPLATES = new Map([['lib', 'Shared code'], ['utils', 'Utilities'], ['ui', 'Interface'], ['signin', 'Sign in'], ['signup', 'Sign up'], ['auth', 'Sign-in and access']]);
 const canStartHere = (file: string) => !SUPPORT_DIRECTORY.test(file) && !SUPPORT_FILE.test(file);
 
-function dependencyGraphOf({ files, imports, features }: PathInput): FileGraph {
+export function dependencyGraphOf({ files, imports, features }: PathInput): FileGraph {
   const graph: FileGraph = new DirectedGraph({ allowSelfLoops: false });
   for (const path of [...new Set(files.map((file) => file.path))].sort(compare)) graph.addNode(path);
 
@@ -166,8 +166,7 @@ function flowRank(feature: Feature, rank: Readonly<Record<string, number>>): num
 }
 
 /** Build a reading path from resolved dependencies and file-to-file transitions in traced flows. */
-export function buildLearningPath(analysis: PathInput): LearningPath {
-  const graph = dependencyGraphOf(analysis);
+export function buildLearningPath(analysis: PathInput, graph: FileGraph = dependencyGraphOf(analysis)): LearningPath {
   if (!graph.order) return { startHere: [], fileOrder: [], parts: [] };
 
   const rank = pagerank(graph, { getEdgeWeight: 'weight', maxIterations: 200 });
