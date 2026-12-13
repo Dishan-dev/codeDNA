@@ -57,8 +57,9 @@ export class FlowTree implements vscode.TreeDataProvider<Node> {
     if (node.kind === 'part') {
       const item = new vscode.TreeItem(node.part.title, vscode.TreeItemCollapsibleState.Expanded);
       // A part is a line on the map: its station dot in the line's colour.
-      item.iconPath = new vscode.ThemeIcon('git-commit', new vscode.ThemeColor(`codedna.line.${partHue(this.parts, node.part.title)}`));
+      item.iconPath = new vscode.ThemeIcon('git-commit', new vscode.ThemeColor(`codedna.line.${node.part.hue ?? partHue(this.parts, node.part.title)}`));
       item.contextValue = 'part';
+      item.id = `part:${node.part.title}`;
       return item;
     }
     if (node.kind === 'flow') {
@@ -70,7 +71,7 @@ export class FlowTree implements vscode.TreeDataProvider<Node> {
         item.iconPath = HEALTH_ICON[health];
       }
       item.contextValue = node.flow.trace ? 'flowReplay' : 'flow';
-      item.id = `flow:${feature.id}`;
+      item.id = `flow:${node.flow.id}`;
       const tip = new vscode.MarkdownString(undefined, true);
       tip.appendMarkdown(`**${escape(title)}**\n\n`);
       if (node.flow.aiTitle) tip.appendText('AI wording\n\n');
