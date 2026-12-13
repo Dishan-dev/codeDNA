@@ -605,6 +605,14 @@ describe('running flows on a real browser', () => {
       const suspected = await browserCheck(browser, context, { base, file: 'suspicion', ai: true, run: async () => ({ ...base, status: 'failed' }) });
       expect(suspected).toMatchObject({ status: 'warning', source: 'ai' });
       expect(suspected.retryStatus).toBeUndefined();
+      const passed = await browserCheck(browser, context, {
+        base, file: 'before-sign-in', run: async ({ beforeSignIn }) => {
+          await beforeSignIn();
+          return { ...base, status: 'passed' };
+        },
+      });
+      expect(passed.trace).toBeUndefined();
+      expect(existsSync(join(root, '.codedna', 'qa', context.runId, 'before-sign-in.zip'))).toBe(false);
     } finally {
       await browser.close();
       rmSync(root, { recursive: true, force: true });

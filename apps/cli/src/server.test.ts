@@ -122,6 +122,35 @@ describe('QA runs from the page', () => {
   const post = (port: number, path: string, headers: Record<string, string>, body = '{"url":"http://localhost:3000","mode":"look"}') =>
     fetch(`http://localhost:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body });
 
+  it('downloads a local browser trace through the same page session', async () => {
+    const { mkdir, mkdtemp, rmdir, unlink, writeFile } = await import('node:fs/promises');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const qaDir = await mkdtemp(join(tmpdir(), 'codedna-trace-'));
+    const runId = 'run-20261213-121212';
+    const run = join(qaDir, runId);
+    const archive = join(run, 'failed-check.zip');
+    await mkdir(run);
+    await writeFile(archive, 'fixture archive');
+    const server = await startLocalServer({ bundle, ui: (_request, response) => response.end('ui'), port: 0, qaDir, qa: live().qa });
+    servers.push(server);
+    try {
+      const address = `${server.url}/api/local/qa-trace/local-demo/${runId}/failed-check.zip`;
+      const { token } = await (await fetch(`${server.url}/api/local/qa-session/local-demo`)).json() as { token: string };
+      expect((await fetch(address)).status).toBe(403);
+      const response = await fetch(address, { headers: { 'x-codedna-token': token } });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-disposition')).toBe('attachment; filename="failed-check.zip"');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.text()).toBe('fixture archive');
+      expect((await fetch(address.replace('failed-check', 'missing'), { headers: { 'x-codedna-token': token } })).status).toBe(404);
+    } finally {
+      await unlink(archive);
+      await rmdir(run);
+      await rmdir(qaDir);
+    }
+  });
+
   it('starts a run only with the page’s token, from the page’s own origin', async () => {
     const { qa, started, stops } = live();
     const server = await startLocalServer({ bundle, ui: (_request, response) => response.end('ui'), port: 0, qa });

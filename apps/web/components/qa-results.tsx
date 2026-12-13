@@ -7,6 +7,7 @@ import type { QaReportState } from '@/lib/qa-results';
 import { cn } from '@/lib/utils';
 import { useRepo } from './repo-shell';
 import { QaStepDetail } from './qa-step-detail';
+import { QaTraceDownload } from './qa-trace-download';
 import { Card, focus } from './ui';
 
 export const QA_STATUS: Record<QaStatus, { label: string; icon: IconName; chip: string; dot: string }> = {
@@ -90,6 +91,7 @@ function CheckRow({ check, runner }: { check: QaCheck; runner: string }) {
               </Link>
             ) : null}
             {check.durationMs !== undefined ? <span className="text-muted">{check.durationMs < 1000 ? `${check.durationMs} ms` : `${(check.durationMs / 1000).toFixed(1)} s`}</span> : null}
+            <QaTraceDownload trace={check.trace} />
           </div>
           {check.caseKind === 'explore' && check.steps?.length ? (
             <details className="mt-2">

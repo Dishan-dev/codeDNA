@@ -93,14 +93,19 @@ export async function browserCheck(browser: Browser, context: QaContext, check: 
     let session: BrowserContext | undefined;
     let recording = false;
     let saved = false;
+    let wroteArchive = false;
+    let retain = false;
     const stopTracing = async (keep: boolean) => {
-      if (!recording || !session) return;
+      if (!recording || !session) return true;
       recording = false;
+      wroteArchive ||= keep;
       try {
         await session.tracing.stop(keep ? { path: archive } : undefined);
         saved = keep;
+        return true;
       } catch {
         // A closed browser or a full disk should not replace the check's result.
+        return false;
       }
     };
     try {
@@ -111,13 +116,12 @@ export async function browserCheck(browser: Browser, context: QaContext, check: 
       }
       const page = await session.newPage();
       if (context.clock) await page.clock.setFixedTime(context.clock);
-      const observed = await check.run({ page, number, file, beforeSignIn: () => stopTracing(true), allowSignInSend: (allow) => { sending = allow; } });
+      const observed = await check.run({ page, number, file, beforeSignIn: async () => {
+        if (!(await stopTracing(true))) throw new Error('CodeDNA could not safely stop recording before sign-in.');
+      }, allowSignInSend: (allow) => { sending = allow; } });
       const keep = observed.status === 'failed' && !context.signal?.aborted;
       await stopTracing(keep);
-      if (saved && !keep) {
-        await rm(archive, { force: true }).catch(() => undefined);
-        saved = false;
-      }
+      retain = keep && saved;
       const steps = observed.steps?.map((step) => {
         const explained = explainFailure(step, observed.caseKind);
         return check.ai && explained.status === 'failed' ? { ...explained, status: 'warning' as const } : explained;
@@ -127,7 +131,7 @@ export async function browserCheck(browser: Browser, context: QaContext, check: 
         source,
         status: check.ai && observed.status === 'failed' ? 'warning' : observed.status,
         ...(steps ? { steps } : {}),
-        ...(saved ? { trace: `${context.runId}/${file}.zip` } : {}),
+        ...(retain ? { trace: `${context.runId}/${file}.zip` } : {}),
       };
     } catch (error) {
       await stopTracing(false);
@@ -140,6 +144,7 @@ export async function browserCheck(browser: Browser, context: QaContext, check: 
       };
     } finally {
       await session?.close().catch(() => undefined);
+      if (wroteArchive && !retain) await rm(archive, { force: true }).catch(() => undefined);
     }
   };
 

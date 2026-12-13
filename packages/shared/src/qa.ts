@@ -9,6 +9,11 @@ import type { StableId } from './index.js';
  */
 export const QA_REPORT_VERSION = 1 as const;
 
+/** The relative archive names produced by the browser runner. */
+export function qaTracePath(value: unknown): string | undefined {
+  return typeof value === 'string' && /^run-\d{8}-\d{6}\/[a-z0-9-]+\.zip$/.test(value) ? value : undefined;
+}
+
 export type QaStatus = 'passed' | 'failed' | 'flaky' | 'warning' | 'skipped';
 export type QaSource = 'confirmed' | 'ai';
 

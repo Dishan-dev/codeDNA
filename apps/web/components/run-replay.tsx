@@ -8,6 +8,7 @@ import { buildReplay, reachedBy } from '@/lib/qa-replay';
 import { cn } from '@/lib/utils';
 import { FlowExplorer, type Shown } from './flow-explorer';
 import { QaStepDetail } from './qa-step-detail';
+import { QaTraceDownload } from './qa-trace-download';
 import { useRepo } from './repo-shell';
 import { LineBadge } from './transit-map';
 import { ButtonLink, PageMessage, buttonClass, focus } from './ui';
@@ -32,11 +33,12 @@ export function RunReplay({ checkId }: { checkId: string }) {
   const { bundle, base, qa } = useRepo();
   const replay = useMemo(() => buildReplay(bundle.features, qa.report, checkId), [bundle.features, qa.report, checkId]);
   const line = useMemo(() => (replay ? lineColors(bundle).get(replay.feature.id) : undefined), [bundle, replay]);
-  const [frame, setFrame] = useState(0);
+  const [position, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
   /** A stop picked on the map to look at, until the run moves on. */
   const [inspect, setInspect] = useState<Shown>();
   const count = replay?.frames.length ?? 0;
+  const frame = Math.min(position, Math.max(0, count - 1));
   const ended = frame >= count - 1;
   const broke = replay?.failedAt !== undefined && frame === replay.failedAt;
 
@@ -118,9 +120,12 @@ export function RunReplay({ checkId }: { checkId: string }) {
             </p>
           ) : null}
         </div>
-        <ButtonLink href={`${base}/flow/${bundle.slugs[replay.feature.id]}`} variant="secondary" icon="branch">
-          Explore the flow
-        </ButtonLink>
+        <div className="flex flex-wrap items-center gap-3">
+          <QaTraceDownload trace={check.trace} />
+          <ButtonLink href={`${base}/flow/${bundle.slugs[replay.feature.id]}`} variant="secondary" icon="branch">
+            Explore the flow
+          </ButtonLink>
+        </div>
       </header>
 
       <section aria-label={`Test run: ${check.title}`} tabIndex={0} onKeyDown={onKey} className={cn('rounded-xl border border-line glass', focus)}>
@@ -157,14 +162,16 @@ export function RunReplay({ checkId }: { checkId: string }) {
                 ) : null}
               </div>
             ) : null}
-            <QaStepDetail step={current.run} className={cn('mt-3 max-w-3xl rounded-lg px-3 py-2 text-[14px]', broke ? 'border border-danger/50 bg-danger-soft text-danger' : 'bg-surface-2 text-ink/85')} />
+            <QaStepDetail step={current.run} className={cn('mt-3 max-w-3xl rounded-lg px-3 py-2 text-[14px]', broke ? current.run.status === 'flaky' ? 'border border-warning/50 bg-warning-soft text-warning' : 'border border-danger/50 bg-danger-soft text-danger' : 'bg-surface-2 text-ink/85')} />
             {broke ? (
-              <p className="mt-3 flex flex-wrap items-center gap-3 text-[13.5px] font-bold text-danger">
+              <p className={cn('mt-3 flex flex-wrap items-center gap-3 text-[13.5px] font-bold', status.tone)}>
                 <Icon name="unknown" className="h-4 w-4" />
-                This is where the run broke.
-                <Link href={`${base}/broken`} className={cn('text-accent underline-offset-4 hover:underline', focus)}>
-                  What to fix →
-                </Link>
+                {current.run.status === 'flaky' ? 'The first attempt stopped here. The retry passed.' : 'This is where the run broke.'}
+                {current.run.status === 'failed' ? (
+                  <Link href={`${base}/broken`} className={cn('text-accent underline-offset-4 hover:underline', focus)}>
+                    What to fix →
+                  </Link>
+                ) : null}
               </p>
             ) : null}
           </div>
