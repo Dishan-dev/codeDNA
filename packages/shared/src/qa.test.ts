@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAiSuspicion, qaTotals, qaVerdict, validateQaReport, worstStatus, type QaReport } from './qa.js';
+import { isAiSuspicion, normalizeQaCheck, qaTotals, qaVerdict, validateQaReport, worstStatus, type QaCheck, type QaReport } from './qa.js';
 
 const report: QaReport = {
   version: 1,
@@ -46,11 +46,24 @@ describe('QA reports', () => {
     expect(isAiSuspicion(suspicion)).toBe(true);
     expect(qaTotals(mixed)).toEqual({ passed: 0, failed: 0, flaky: 1, warning: 2, skipped: 0, total: 3 });
     expect(qaVerdict(qaTotals(mixed))).toBe('warning');
-    expect(validateQaReport(mixed)).toEqual({ report: mixed });
+    expect(validateQaReport(mixed)).toMatchObject({ report: { suites: [
+      { status: 'flaky', checks: [flaky, { ...suspicion, status: 'warning' }] },
+      { status: 'warning', checks: [{ ...legacy, status: 'warning', source: 'ai' }] },
+    ] } });
+  });
+
+  it('keeps AI-only steps advisory and preserves an independently confirmed failure', () => {
+    const confirmed = { kind: 'server', label: 'Server answers', status: 'failed' } as const;
+    const ai = { kind: 'result', label: 'Check the result', status: 'failed', decidedBy: 'ai' } as const;
+    const check: QaCheck = { id: 'mixed', title: 'Save', status: 'failed', steps: [ai] };
+    expect(normalizeQaCheck(check)).toMatchObject({ source: 'ai', status: 'warning', steps: [{ status: 'warning' }] });
+    expect(normalizeQaCheck({ ...check, steps: [confirmed, ai] })).toMatchObject({ source: 'confirmed', status: 'failed', steps: [{ status: 'failed' }, { status: 'warning' }] });
   });
 
   it('accepts a good report and explains a bad one', () => {
-    expect(validateQaReport(JSON.parse(JSON.stringify(report)))).toEqual({ report });
+    expect(validateQaReport(JSON.parse(JSON.stringify(report)))).toMatchObject({ report: { repoId: report.repoId, suites: [
+      { status: 'failed', checks: [{ source: 'confirmed' }, { source: 'confirmed' }] }, { status: 'warning' },
+    ] } });
     expect(validateQaReport(null)).toEqual({ problem: 'This isn’t a CodeDNA QA report.' });
     expect(validateQaReport({ ...report, version: 2 })).toEqual({ problem: 'This report is from a different CodeDNA version (2).' });
     expect(validateQaReport({ ...report, suites: [{ ...report.suites[0], status: 'great' }] })).toEqual({ problem: 'This QA report has a damaged section.' });
