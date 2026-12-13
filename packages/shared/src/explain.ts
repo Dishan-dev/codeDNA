@@ -1,9 +1,8 @@
 import type { Feature, FileRole } from './analysis.js';
 import { flowTitle } from './flow-wording.js';
 import type { LearningPart, RepoBundle } from './learning.js';
-import { knownCause } from './plain.js';
-import type { QaCheck, QaStepResult } from './qa.js';
-import { qaTriggerOf } from './qa-plan.js';
+import { qaStatusOf, type QaCheck, type QaStepKind } from './qa.js';
+import { qaPlanFor, qaTriggerOf } from './qa-plan.js';
 
 /**
  * The AI layer's contract: the engine finds every fact; a small model only turns a packet of those
@@ -19,7 +18,7 @@ export type LearningWordingAsk =
   | { kind: 'prediction-hint'; lessonId: string; predictionId: string };
 
 /** What the page asks for: a file's summary, or why a tested flow broke. */
-export type ExplainAsk = { kind: 'file-summary'; path: string } | { kind: 'broken-cause'; checkId: string } | { kind: 'flow-title'; featureId: string } | LearningWordingAsk;
+export type ExplainAsk = { kind: 'file-summary'; path: string } | { kind: 'broken-cause'; checkId: string; reportAt?: string } | { kind: 'flow-title'; featureId: string } | LearningWordingAsk;
 
 export interface FactPacket {
   kind: ExplainKind;
@@ -50,7 +49,6 @@ export const EXPLAIN_SYSTEM = [
   'Write short, plain sentences. No lists, no headings, no markdown, no code blocks.',
 ].join(' ');
 
-const MAX_EXCERPT_LINES = 30;
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const identifier = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 480;
 
@@ -58,7 +56,12 @@ export function readExplainAsk(value: unknown): ExplainAsk | string {
   if (!value || typeof value !== 'object') return 'Say what to explain.';
   const ask = value as Record<string, unknown>;
   if (ask.kind === 'file-summary' && typeof ask.path === 'string' && ask.path.length < 400) return { kind: 'file-summary', path: ask.path };
-  if (ask.kind === 'broken-cause' && typeof ask.checkId === 'string' && ask.checkId.length < 400) return { kind: 'broken-cause', checkId: ask.checkId };
+  if (ask.kind === 'broken-cause' && identifier(ask.checkId)) {
+    if (ask.reportAt === undefined) return { kind: ask.kind, checkId: ask.checkId };
+    if (typeof ask.reportAt === 'string' && ask.reportAt.length <= 40 && Number.isFinite(Date.parse(ask.reportAt))) {
+      return { kind: ask.kind, checkId: ask.checkId, reportAt: ask.reportAt };
+    }
+  }
   if (ask.kind === 'part-wording' && identifier(ask.partId)) return { kind: ask.kind, partId: ask.partId };
   if (ask.kind === 'flow-title' && identifier(ask.featureId)) return { kind: ask.kind, featureId: ask.featureId };
   if (ask.kind === 'step-wording' && identifier(ask.featureId) && identifier(ask.stepId)) return { kind: ask.kind, featureId: ask.featureId, stepId: ask.stepId };
@@ -159,47 +162,60 @@ export function fileFacts(path: string, features: readonly Feature[], role?: Fil
   };
 }
 
-/** The facts for a broken report: what the tester did, what broke, the answer, the errors and the code. */
-export function brokenFacts(check: QaCheck, feature: Feature, template: string): FactPacket {
+const FAILURES: Record<QaStepKind, string> = {
+  open: 'The page did not open cleanly.',
+  find: 'CodeDNA could not find the expected control.',
+  fill: 'CodeDNA could not fill the field.',
+  press: 'CodeDNA could not use the control.',
+  request: 'The expected request did not reach the server.',
+  server: 'The server did not complete the request.',
+  result: 'The test did not see the expected outcome.',
+};
+
+/** Reword a confirmed observation. Raw errors, excerpts, request values, and credentials stay local. */
+export function brokenFacts(check: QaCheck, feature: Feature): FactPacket | undefined {
+  if (qaStatusOf(check) !== 'failed') return undefined;
   const steps = check.steps ?? [];
   const at = steps.findIndex((step) => step.status === 'failed');
-  const broken: QaStepResult | undefined = at >= 0 ? steps[at] : undefined;
-  const traced = [...steps.slice(0, at >= 0 ? at + 1 : steps.length)].reverse().find((step) => step.featureStepId)?.featureStepId;
-  const step = traced ? feature.steps.find((item) => item.id === traced) : undefined;
-  const http = broken?.http ?? [...steps].reverse().find((item) => item.http)?.http;
-  const excerpt = step?.code.excerpt ? step.code.excerpt.split('\n').slice(0, MAX_EXCERPT_LINES).join('\n') : undefined;
-  const evidence = (check.evidence ?? []).slice(0, 8).map((line) => clip(line, 300));
-  const known = knownCause(check);
+  const broken = steps[at];
+  const plan = qaPlanFor(feature, { discoverPage: true, deep: true });
+  const caseKind = plan.cases.find((item) => item.kind === check.caseKind)?.kind;
+  const traced = broken?.featureStepId ? feature.steps.find((step) => step.id === broken.featureStepId) : undefined;
+  const http = broken?.http;
+  const status = http && Number.isInteger(http.status) && http.status! >= 100 && http.status! <= 599 ? http.status : undefined;
+  const method = http?.method && /^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$/.test(http.method) ? http.method : undefined;
+  const candidate = http?.url && URL.canParse(http.url, 'http://localhost') ? new URL(http.url, 'http://localhost').pathname : undefined;
+  const path = candidate && (candidate === feature.page || candidate === plan.expectations.request?.path) ? candidate : undefined;
+  const fields = http?.sent?.filter((name) => typeof name === 'string' && /^[a-zA-Z_$][\w.$-]{0,60}$/.test(name)).slice(0, 10) ?? [];
+  const event = broken && Object.hasOwn(FAILURES, broken.kind) ? broken.kind : undefined;
+  // These are fixed observations the browser runner records, not free-form error text.
+  const detail = typeof broken?.detail === 'string' ? broken.detail : '';
+  const observation = /^The page crashed:/.test(detail) ? 'The page threw an error during the check.'
+    : /^It worked without signing in:/.test(detail) ? 'The server accepted the request while the browser was signed out.'
+    : /^(?:It accepted |The app accepted the invalid value)/.test(detail) ? 'The server accepted input the test expected it to refuse.'
+    : undefined;
+  const template = observation ?? (status && status >= 400
+    ? `The ${event === 'open' ? 'page' : 'request'} returned HTTP ${status}.`
+    : event ? FAILURES[event] : 'The test recorded a failure without identifying the step that caused it.');
   const facts: Record<string, unknown> = {
-    flow: feature.title,
-    case: check.caseKind ?? check.title,
-    whatBroke: template,
-    testerDid: steps.slice(0, at >= 0 ? at + 1 : steps.length).map((item) => item.label),
-    ...(broken?.detail ? { brokenStep: `${broken.label}: ${broken.detail}` } : {}),
-    ...(check.detail ? { testSaw: check.detail } : {}),
-    ...(http ? { request: `${http.method} ${http.url.replace(/^https?:\/\/[^/]+/, '')}`, ...(http.status ? { status: http.status } : {}), ...(http.sent?.length ? { fieldsSent: http.sent } : {}) } : {}),
-    ...(evidence.length ? { errors: evidence } : {}),
-    ...(step ? { file: step.code.path, line: step.code.highlightLine, ...(excerpt ? { code: excerpt } : {}) } : {}),
-    ...(feature.rules?.length ? { rulesInTheCode: feature.rules.slice(0, 8).map((rule) => rule.source) } : {}),
-    ...(known ? { commonPattern: known.cause } : {}),
+    flow: clip(flowTitle(feature), 120),
+    ...(caseKind ? { case: caseKind } : {}),
+    observation: template,
+    ...(event ? { step: event } : {}),
+    ...(method ? { request: path ? `${method} ${path}` : method } : {}),
+    ...(status !== undefined ? { status } : {}),
+    ...(fields.length ? { fieldsSent: fields } : {}),
+    ...(traced ? { file: traced.code.path, line: traced.code.highlightLine } : {}),
   };
-  const textNames = namesIn([excerpt ?? '', ...evidence, check.detail ?? '', broken?.detail ?? '', ...(feature.rules ?? []).map((rule) => rule.source)].join('\n'));
-  return {
-    kind: 'broken-cause',
-    facts,
-    names: namesOf([
-      feature.page,
-      feature.codeName,
-      ...(step ? [step.code.path, ...step.code.path.split('/')] : []),
-      ...(http ? [http.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]] : []),
-      ...(http?.sent ?? []),
-      ...(feature.rules ?? []).flatMap((rule) => [rule.field]),
-      ...feature.steps.map((item) => item.code.path),
-      ...codeNamesIn(feature.steps.map((item) => item.title)),
-      ...textNames,
-    ]),
-    template,
-  };
+  return { kind: 'broken-cause', facts, names: namesOf([path, traced?.code.path, ...fields]), template };
+}
+
+/** An explanation may restate the HTTP answer but may not assign its own test result. */
+export function validFailureWording(text: string, facts: FactPacket['facts']): boolean {
+  if (!text || text.length > 320 || /[\r\n]|\b(?:verdict|reclassify|because|caused by|due to)\b|\b(?:result|status|fix)\s*:/i.test(text)) return false;
+  if (/\b(?:flow|test|check|retry|run)\s+(?:has |was )?(?:passed|failed|flaky|skipped|succeeded)\b/i.test(text)) return false;
+  const statuses = text.matchAll(/\b(?:HTTP(?: status(?: code)?)?|status(?: code)?|returned|answered|responded with)\s+(\d{3})\b|\b(\d{3})\s+(?:error|response)\b/gi);
+  return [...statuses].every((match) => Number(match[1] ?? match[2]) === facts.status);
 }
 
 /** What to write for a packet, in plain words. */
@@ -208,7 +224,7 @@ export function explainAsk(packet: Pick<FactPacket, 'kind'>): string {
     case 'file-summary':
       return 'In one plain sentence, say what this file does in the app.';
     case 'broken-cause':
-      return 'In one or two plain sentences, say the most likely cause of this failure. Then write a line starting "Fix:" with one concrete thing to change. If the facts are not enough to tell, say the cause is not known.';
+      return 'Restate the recorded observation in one short paragraph of at most 320 characters. Preserve any HTTP status you mention. Give no test verdict, speculation about the cause, or fix.';
     case 'part-wording':
       return 'Write two lines in the text value. Put a short name (at most 60 characters) on the first line and exactly two plain sentences about this part on the second.';
     case 'step-wording':

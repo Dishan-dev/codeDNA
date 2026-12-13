@@ -124,7 +124,7 @@ Everything in CodeDNA works without AI. AI only rewords what the engine already 
 
 **What is sent**
 
-- **AI wording** (file summaries, broken-report causes): small packets of facts the engine traced, such as file paths, step names, field names, checks and, for a broken report, the error and up to 30 lines around the failing step. Never whole files. Answers that name a file, function, route or field the packet doesn't hold are thrown away.
+- **AI wording** sends short facts the engine traced, such as file paths, step names, and field names. For a confirmed QA failure, it can reword the recorded step and HTTP result. The QA packet leaves out source excerpts, raw errors, URLs with query values, and submitted values. CodeDNA keeps the original test verdict.
 - **AI helper**: the exact message and code lines shown in its consent dialog, only after you press Send.
 - **`--ai` explorer**: page paths, control labels and recent step results. Never your code.
 

@@ -182,17 +182,28 @@ describe('AI wording (explain)', () => {
   });
 
   it('explains why a tested flow broke, from the saved report', async () => {
-    const { client, requests } = fakeClient({ text: JSON.stringify({ results: [{ id: 'p1', text: 'The order is saved with a userId that has no matching user.\nFix: check the session before saving.' }] }) });
+    const { client, requests } = fakeClient({ text: JSON.stringify({ results: [{ id: 'p1', text: 'The server returned HTTP 500 while handling the order.' }] }) });
     const where = place();
     try {
       const save = order.steps.find((step) => step.stage === 'database' && step.code.path === 'app/actions/orders.ts')!;
       mkdirSync(join(where.dir, '.codedna'), { recursive: true });
-      writeFileSync(where.reportPath, JSON.stringify({ version: 1, repoId: bundle.id, repoName: 'Snackshop', createdAt: '2026-12-02T00:00:00Z', tool: { name: 'codedna', version: '0' }, suites: [{ runner: 'flows', title: 'Flows', status: 'failed', startedAt: '', durationMs: 0, checks: [{ id: 'c1', title: 'Place order', status: 'failed', featureId: order.id, caseKind: 'happy-path', evidence: ['500 POST http://localhost:3000/checkout'], steps: [{ kind: 'server', label: 'Server answers', status: 'failed', detail: 'Answered 500.', http: { method: 'POST', url: 'http://localhost:3000/checkout', status: 500, sent: ['productId', 'quantity'] }, featureStepId: save.id }] }] }] }));
+      const confirmed = {
+        id: 'c1', title: 'Place order', status: 'failed', featureId: order.id, caseKind: 'happy-path',
+        evidence: ['private-console-value'],
+        inputs: { productId: 'private-field-value' },
+        steps: [{ kind: 'server', label: 'Server answers', status: 'failed', detail: 'Answered 500. private-response-value', http: { method: 'POST', url: 'http://localhost:3000/checkout?code=private-query-value', status: 500, sent: ['productId', 'quantity'] }, featureStepId: save.id }],
+      };
+      writeFileSync(where.reportPath, JSON.stringify({ version: 1, repoId: bundle.id, repoName: 'Snackshop', createdAt: '2026-12-02T00:00:00Z', tool: { name: 'codedna', version: '0' }, suites: [{ runner: 'flows', title: 'Flows', status: 'failed', startedAt: '', durationMs: 0, checks: [confirmed, { ...confirmed, id: 'ai', source: 'ai' }] }] }));
       const helper = createAiHelper(bundle, { ANTHROPIC_API_KEY: 'k' }, client, where);
       const answer = await helper.explain({ kind: 'broken-cause', checkId: 'c1' });
       expect(answer).toMatchObject({ source: 'ai', facts: { status: 500, fieldsSent: ['productId', 'quantity'], file: 'app/actions/orders.ts' } });
-      expect(String((requests[0]!.messages as { content: string }[])[0]!.content)).toContain('"status": 500');
+      const prompt = String((requests[0]!.messages as { content: string }[])[0]!.content);
+      expect(prompt).toContain('"status": 500');
+      expect(prompt).not.toMatch(/private-(?:console|field|response|query)-value|export async function/);
       expect(await helper.explain({ kind: 'broken-cause', checkId: 'nope' })).toEqual({ problem: 'CodeDNA has no facts for that here.' });
+      expect(await helper.explain({ kind: 'broken-cause', checkId: 'ai' })).toHaveProperty('problem');
+      expect(await helper.explain({ kind: 'broken-cause', checkId: 'c1', reportAt: '2026-12-01T00:00:00Z' })).toHaveProperty('problem');
+      expect(requests).toHaveLength(1);
     } finally {
       rmSync(where.dir, { recursive: true, force: true });
     }

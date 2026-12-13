@@ -117,9 +117,10 @@ export function createAiHelper(bundle: RepoBundle, env: Env = process.env, clien
       if (ask.kind === 'file-summary') packet = fileFacts(ask.path, bundle.features, bundle.fileRoles?.find((role) => role.path === ask.path));
       else if (ask.kind === 'broken-cause') {
         const report = place ? await readReport(place.reportPath) : undefined;
-        const check = report?.suites.flatMap((suite) => suite.checks).find((item) => item.id === ask.checkId && item.status === 'failed');
+        const check = report && (!ask.reportAt || ask.reportAt === report.createdAt)
+          ? report.suites.flatMap((suite) => suite.checks).find((item) => item.id === ask.checkId && item.status === 'failed') : undefined;
         const feature = check?.featureId ? bundle.features.find((item) => item.id === check.featureId) : undefined;
-        if (check && feature) packet = brokenFacts(check, feature, check.detail ?? `“${feature.title}” broke.`);
+        if (check && feature) packet = brokenFacts(check, feature);
       } else if (ask.kind === 'flow-title') {
         const feature = bundle.features.find((item) => item.id === ask.featureId);
         if (feature) packet = flowTitleFacts(feature);
