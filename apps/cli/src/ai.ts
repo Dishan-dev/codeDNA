@@ -84,7 +84,7 @@ export function geminiReplyText(reply: GeminiReply): { text: string } | { proble
 
 /** AI wording for the status line: on with a provider, or off with the reason. */
 function wordingOf(env: Env): NonNullable<AiStatus['wording']> {
-  const chosen = explainProviderFrom(env, AI_MODEL);
+  const chosen = explainProviderFrom(env);
   return 'problem' in chosen ? { enabled: false, reason: chosen.problem } : { enabled: true, provider: chosen.label };
 }
 
@@ -115,11 +115,9 @@ export function createAiHelper(bundle: RepoBundle, env: Env = process.env, clien
         if (check && feature) packet = brokenFacts(check, feature, check.detail ?? `“${feature.title}” broke.`);
       }
       if (!packet) return { problem: 'CodeDNA has no facts for that here.' };
-      const chosen = explainProviderFrom(env, AI_MODEL);
+      const chosen = explainProviderFrom(env, {}, { ...(api ? { anthropic: api } : {}), ...(geminiFetch ? { fetch: geminiFetch } : {}) });
       if ('problem' in chosen) return { source: 'template', text: packet.template, reason: chosen.problem };
-      const provider =
-        chosen.provider.kind === 'anthropic' && api ? { ...chosen.provider, client: api } : chosen.provider.kind === 'gemini' && geminiFetch ? { ...chosen.provider, fetch: geminiFetch } : chosen.provider;
-      return explain(packet, { provider, limit, ...(place ? { cachePath: place.cachePath } : {}) });
+      return explain(packet, { provider: chosen.provider, limit, ...(place ? { cachePath: place.cachePath } : {}) });
     },
     ask: async (value) => {
       const status = aiStatusOf(env);

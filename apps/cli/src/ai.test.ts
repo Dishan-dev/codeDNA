@@ -129,7 +129,7 @@ describe('AI wording (explain)', () => {
   };
 
   it('rewords a file card from engine facts, then answers from the cache', async () => {
-    const { client, requests } = fakeClient({ text: 'It takes the order form, checks you are signed in and saves the order.' });
+    const { client, requests } = fakeClient({ text: JSON.stringify({ results: [{ id: 'x', text: 'It takes the order form, checks you are signed in and saves the order.' }] }) });
     const where = place();
     try {
       const helper = createAiHelper(bundle, { ANTHROPIC_API_KEY: 'k' }, client, where);
@@ -145,7 +145,7 @@ describe('AI wording (explain)', () => {
   });
 
   it('explains why a tested flow broke, from the saved report', async () => {
-    const { client, requests } = fakeClient({ text: 'The order is saved with a userId that has no matching user.\nFix: check the session before saving.' });
+    const { client, requests } = fakeClient({ text: JSON.stringify({ results: [{ id: 'x', text: 'The order is saved with a userId that has no matching user.\nFix: check the session before saving.' }] }) });
     const where = place();
     try {
       const save = order.steps.find((step) => step.stage === 'database' && step.code.path === 'app/actions/orders.ts')!;

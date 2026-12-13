@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkAnswer, type FactPacket } from '@codedna/shared';
-import { explain, explainProviderFrom, type ExplainProvider } from './explain.js';
+import { anthropicProvider, geminiProvider, ollamaProvider, type AiProvider } from './ai/provider.js';
+import { explain, explainProviderFrom } from './explain.js';
 
 const packet: FactPacket = {
   kind: 'file-summary',
@@ -15,11 +16,8 @@ const packet: FactPacket = {
 /** A stand-in for the Anthropic client: answers with the given text and counts calls. */
 function fakeAnthropic(answer: string) {
   const calls: unknown[] = [];
-  const provider: ExplainProvider = {
-    kind: 'anthropic',
-    model: 'claude-opus-5-5',
-    client: { beta: { messages: { create: async (body: unknown) => (calls.push(body), { stop_reason: 'end_turn', content: [{ type: 'text', text: answer }] }) } } } as never,
-  };
+  const reply = JSON.stringify({ results: [{ id: 'x', text: answer }] });
+  const provider: AiProvider = anthropicProvider('claude-opus-5-5', { beta: { messages: { create: async (body: unknown) => (calls.push(body), { stop_reason: 'end_turn', content: [{ type: 'text', text: reply }] }) } } } as never);
   return { provider, calls };
 }
 
@@ -43,7 +41,7 @@ describe('explain()', () => {
     // Only the packet goes out: the fixed system prompt and the facts, never a whole file.
     const body = calls[0] as { system: string; messages: { content: string }[]; output_config: unknown };
     expect(body.messages[0]!.content).toContain('"file": "app/actions/orders.ts"');
-    expect(body.output_config).toEqual({ effort: 'low' });
+    expect(body.output_config).toMatchObject({ effort: 'low', format: { type: 'json_schema' } });
     expect(JSON.parse(readFileSync(cachePath, 'utf8'))).toMatchObject({ version: 1, calls: 1 });
     expect(readFileSync(join(cachePath, '..', '.gitignore'), 'utf8')).toBe('*\n');
   });
@@ -65,56 +63,48 @@ describe('explain()', () => {
   });
 
   it('falls back to the template when the model fails', async () => {
-    const provider: ExplainProvider = { kind: 'anthropic', model: 'claude-opus-5-5', client: { beta: { messages: { create: async () => ({ stop_reason: 'refusal', content: [] }) } } } as never };
+    const provider = anthropicProvider('claude-opus-5-5', { beta: { messages: { create: async () => ({ stop_reason: 'refusal', content: [] }) } } } as never);
     expect(await explain(packet, { provider, limit: 5 })).toMatchObject({ source: 'template', reason: 'The AI declined to answer this one.' });
   });
 
   it('talks to Ollama on this computer', async () => {
     const asked: string[] = [];
-    const provider: ExplainProvider = {
-      kind: 'ollama',
-      model: 'llama3.2',
-      host: 'http://localhost:11434',
-      fetch: (async (url: string) => (asked.push(url), new Response(JSON.stringify({ message: { content: 'It saves the order.' } })))) as unknown as typeof fetch,
-    };
+    const provider = ollamaProvider('llama3.2', 'http://localhost:11434', (async (url: string) => (asked.push(url), new Response(JSON.stringify({ message: { content: JSON.stringify({ results: [{ id: 'x', text: 'It saves the order.' }] }) } })))) as unknown as typeof fetch);
     expect(await explain(packet, { provider, limit: 5 })).toMatchObject({ source: 'ai', text: 'It saves the order.', model: 'llama3.2' });
     expect(asked).toEqual(['http://localhost:11434/api/chat']);
   });
 
   it('talks to Gemini with the key in a header, never in the URL', async () => {
     const asked: { url: string; init: RequestInit }[] = [];
-    const provider: ExplainProvider = {
-      kind: 'gemini',
-      model: 'gemini-3.6-flash',
-      apiKey: 'secret-key',
-      fetch: (async (url: string, init: RequestInit) => (asked.push({ url, init }), new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'thinking…', thought: true }, { text: 'It saves the order.' }] }, finishReason: 'STOP' }] })))) as unknown as typeof fetch,
-    };
+    const provider = geminiProvider('secret-key', 'gemini-3.6-flash', (async (url: string, init: RequestInit) => (asked.push({ url, init }), new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'thinking…', thought: true }, { text: JSON.stringify({ results: [{ id: 'x', text: 'It saves the order.' }] }) }] }, finishReason: 'STOP' }] })))) as unknown as typeof fetch);
     expect(await explain(packet, { provider, limit: 5 })).toMatchObject({ source: 'ai', text: 'It saves the order.', model: 'gemini-3.6-flash' });
     expect(asked[0]!.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent');
     expect(asked[0]!.url).not.toContain('secret-key');
     expect((asked[0]!.init.headers as Record<string, string>)['x-goog-api-key']).toBe('secret-key');
-    expect(JSON.parse(String(asked[0]!.init.body))).toMatchObject({ systemInstruction: { parts: [{ text: expect.any(String) }] }, generationConfig: { thinkingConfig: { thinkingLevel: 'low' } } });
+    expect(JSON.parse(String(asked[0]!.init.body))).toMatchObject({ systemInstruction: { parts: [{ text: expect.any(String) }] }, generationConfig: { thinkingConfig: { thinkingLevel: 'low' }, responseMimeType: 'application/json', responseJsonSchema: { required: ['results'] } } });
   });
 
   it('says plainly when Gemini refuses the key or declines', async () => {
-    const answering = (status: number, body: unknown = {}) => ({ kind: 'gemini', model: 'gemini-3.6-flash', apiKey: 'k', fetch: (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch }) as ExplainProvider;
+    const answering = (status: number, body: unknown = {}) => geminiProvider('k', 'gemini-3.6-flash', (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch);
     expect(await explain(packet, { provider: answering(403), limit: 5 })).toMatchObject({ source: 'template', reason: expect.stringContaining('GEMINI_API_KEY') });
     expect(await explain(packet, { provider: answering(404), limit: 5 })).toMatchObject({ reason: expect.stringContaining('CODEDNA_GEMINI_MODEL') });
     expect(await explain(packet, { provider: answering(200, { promptFeedback: { blockReason: 'SAFETY' } }), limit: 5 })).toMatchObject({ reason: 'The AI declined to answer this one.' });
   });
 
   it('picks the provider from the environment, off by default without a key', () => {
-    expect(explainProviderFrom({ GEMINI_API_KEY: 'g' }, 'claude-opus-5-5')).toMatchObject({ provider: { kind: 'gemini', model: 'gemini-3.6-flash' }, label: 'Google Gemini (gemini-3.6-flash)' });
-    expect(explainProviderFrom({ GOOGLE_API_KEY: 'g', CODEDNA_GEMINI_MODEL: 'gemini-3.8-flash' }, 'x')).toMatchObject({ provider: { kind: 'gemini', model: 'gemini-3.8-flash' } });
-    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', GEMINI_API_KEY: 'g' }, 'claude-opus-5-5')).toMatchObject({ provider: { kind: 'anthropic' } });
-    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', GEMINI_API_KEY: 'g', CODEDNA_AI_PROVIDER: 'gemini' }, 'x')).toMatchObject({ provider: { kind: 'gemini' } });
-    expect(explainProviderFrom({ CODEDNA_AI_PROVIDER: 'gemini' }, 'x')).toMatchObject({ problem: expect.stringContaining('GEMINI_API_KEY') });
-    expect(explainProviderFrom({}, 'claude-opus-5-5')).toHaveProperty('problem');
-    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', CODEDNA_AI: 'off' }, 'claude-opus-5-5')).toHaveProperty('problem');
-    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k' }, 'claude-opus-5-5')).toMatchObject({ provider: { kind: 'anthropic', model: 'claude-opus-5-5' } });
-    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', CODEDNA_AI_MODEL: 'claude-haiku-5-5' }, 'claude-opus-5-5')).toMatchObject({ provider: { model: 'claude-haiku-5-5' } });
-    expect(explainProviderFrom({ CODEDNA_AI_PROVIDER: 'ollama' }, 'x')).toMatchObject({ provider: { kind: 'ollama', host: 'http://localhost:11434' } });
-    expect(explainProviderFrom({ CODEDNA_AI_PROVIDER: 'ollama', OLLAMA_HOST: 'http://gpu.example.com:11434' }, 'x')).toHaveProperty('problem');
+    expect(explainProviderFrom({ GEMINI_API_KEY: 'g' })).toMatchObject({ provider: { kind: 'gemini', model: 'gemini-3.6-flash' }, label: 'Google Gemini (gemini-3.6-flash)' });
+    expect(explainProviderFrom({ GOOGLE_API_KEY: 'g', CODEDNA_GEMINI_MODEL: 'gemini-3.8-flash' }, {})).toMatchObject({ provider: { kind: 'gemini', model: 'gemini-3.8-flash' } });
+    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', GEMINI_API_KEY: 'g' })).toMatchObject({ provider: { kind: 'gemini' } });
+    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', GEMINI_API_KEY: 'g', CODEDNA_AI_PROVIDER: 'anthropic' }, {})).toMatchObject({ provider: { kind: 'anthropic' } });
+    expect(explainProviderFrom({ GEMINI_API_KEY: 'g' }, { provider: 'gemini', model: 'gemini-3.8-flash' })).toMatchObject({ provider: { kind: 'gemini', model: 'gemini-3.8-flash' } });
+    expect(explainProviderFrom({}, { provider: 'gpt' })).toMatchObject({ problem: expect.stringContaining('gpt') });
+    expect(explainProviderFrom({ CODEDNA_AI_PROVIDER: 'gemini' }, {})).toMatchObject({ problem: expect.stringContaining('GEMINI_API_KEY') });
+    expect(explainProviderFrom({})).toHaveProperty('problem');
+    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', CODEDNA_AI: 'off' })).toHaveProperty('problem');
+    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k' })).toMatchObject({ provider: { kind: 'anthropic', model: 'claude-opus-5-5' } });
+    expect(explainProviderFrom({ ANTHROPIC_API_KEY: 'k', CODEDNA_AI_MODEL: 'claude-haiku-5-5' })).toMatchObject({ provider: { model: 'claude-haiku-5-5' } });
+    expect(explainProviderFrom({ CODEDNA_AI_PROVIDER: 'ollama' }, {})).toMatchObject({ provider: { kind: 'ollama', model: 'llama3.2' } });
+    expect(explainProviderFrom({ CODEDNA_AI_PROVIDER: 'ollama', OLLAMA_HOST: 'http://gpu.example.com:11434' }, {})).toHaveProperty('problem');
   });
 });
 

@@ -19,14 +19,14 @@ export function geminiModelFrom(env: Env): string {
 }
 
 /**
- * Which hosted provider the environment asks for. CODEDNA_AI_PROVIDER picks one by name; without
- * it, an Anthropic key wins and a Gemini key alone means Gemini.
+ * Which provider the environment asks for. CODEDNA_AI_PROVIDER picks one by name; without it, a
+ * Gemini key means Gemini, then an Anthropic key means Anthropic.
  */
 export function chosenProvider(env: Env): 'anthropic' | 'gemini' | 'ollama' | undefined {
   const named = (env.CODEDNA_AI_PROVIDER ?? '').trim().toLowerCase();
   if (named === 'ollama' || named === 'gemini' || named === 'anthropic') return named;
-  if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) return 'anthropic';
   if (geminiKeyFrom(env)) return 'gemini';
+  if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) return 'anthropic';
   return undefined;
 }
 

@@ -2,23 +2,19 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import { checkAnswer, explainPrompt, type ExplainResult, type FactPacket } from '@codedna/shared';
-import { callGemini, chosenProvider, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem } from './gemini.js';
+import { checkAnswer, explainAsk, type ExplainResult, type FactPacket } from '@codedna/shared';
+import { AiDeclinedError, selectProvider, type AiProvider, type AiSettings, type RewordSchema } from './ai/provider.js';
+import { geminiProblem } from './gemini.js';
 
 /**
- * explain(): turn one packet of engine facts into plain words with a small model. Provider-neutral
- * (Anthropic's API, Google's Gemini API, or a local model through Ollama), cached per packet so each repo is paid for
- * once until its code changes, capped per repo, and checked: an answer naming a file, route or
- * field the packet doesn't hold is thrown away for the template text. Never sees whole files.
+ * explain(): turn one packet of engine facts into plain words through an AiProvider (Gemini,
+ * Anthropic, or a local model through Ollama), cached per packet so each repo is paid for once
+ * until its code changes, capped per repo, and checked: an answer naming a file, route or field
+ * the packet doesn't hold is thrown away for the template text. Never sees whole files.
  */
 
-export type ExplainProvider =
-  | { kind: 'anthropic'; model: string; client?: Pick<Anthropic, 'beta'> }
-  | { kind: 'gemini'; model: string; apiKey: string; fetch?: typeof fetch }
-  | { kind: 'ollama'; model: string; host: string; fetch?: typeof fetch };
-
 export interface ExplainOptions {
-  provider: ExplainProvider;
+  provider: AiProvider;
   /** Where answers are kept, e.g. `<project>/.codedna/ai-cache.json`. */
   cachePath?: string;
   /** Most model calls for this repo; templates after that. */
@@ -32,27 +28,12 @@ interface CacheFile {
 }
 
 const MAX_ENTRIES = 2_000;
-const env = (name: string, values: Record<string, string | undefined>) => values[name]?.trim() || undefined;
+const TEXT_SCHEMA: RewordSchema = { fields: { text: { description: 'The plain-words answer.', maxLength: 900 } } };
 
-/** Which provider and model to use, from the environment. Undefined when AI can't run here. */
-export function explainProviderFrom(values: Record<string, string | undefined>, defaultModel: string): { provider: ExplainProvider; label: string } | { problem: string } {
-  if (/^(?:off|0|false|no)$/i.test(values.CODEDNA_AI ?? '')) return { problem: 'AI wording is turned off (CODEDNA_AI=off).' };
-  const kind = chosenProvider(values);
-  if (kind === 'ollama') {
-    const model = env('CODEDNA_OLLAMA_MODEL', values) ?? 'llama3.2';
-    const host = (env('OLLAMA_HOST', values) ?? 'http://localhost:11434').replace(/\/+$/, '');
-    if (!/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host)) return { problem: 'OLLAMA_HOST must be on this computer (localhost), so nothing leaves it.' };
-    return { provider: { kind: 'ollama', model, host }, label: `Ollama on this computer (${model})` };
-  }
-  if (kind === 'gemini') {
-    const apiKey = geminiKeyFrom(values);
-    if (!apiKey) return { problem: 'Set GEMINI_API_KEY before running “codedna” to use Gemini.' };
-    const model = geminiModelFrom(values);
-    return { provider: { kind: 'gemini', model, apiKey }, label: `Google Gemini (${model})` };
-  }
-  if (!values.ANTHROPIC_API_KEY && !values.ANTHROPIC_AUTH_TOKEN) return { problem: 'Set ANTHROPIC_API_KEY or GEMINI_API_KEY, or CODEDNA_AI_PROVIDER=ollama for a model on this computer, before running “codedna”.' };
-  const model = env('CODEDNA_AI_MODEL', values) ?? defaultModel;
-  return { provider: { kind: 'anthropic', model }, label: `Anthropic (${model})` };
+/** Which provider and model to use, from the environment and settings; a plain reason when AI can't run here. */
+export function explainProviderFrom(values: Record<string, string | undefined>, settings: AiSettings = {}, inject: { fetch?: typeof fetch; anthropic?: Pick<Anthropic, 'beta'> } = {}): { provider: AiProvider; label: string } | { problem: string } {
+  const chosen = selectProvider(values, settings, inject);
+  return 'problem' in chosen ? chosen : { provider: chosen.provider, label: chosen.provider.label };
 }
 
 /** The cache key: the packet's facts, its kind and the model. Changed code means changed facts. */
@@ -84,39 +65,11 @@ async function writeCache(path: string | undefined, cache: CacheFile): Promise<v
   await rename(temp, path);
 }
 
-/** Models that take server-side fallbacks on a refusal; the small ones don't. */
-const takesFallbacks = (model: string) => /^claude-(?:opus|sonnet|fable)-/.test(model);
-
-async function callModel(provider: ExplainProvider, packet: FactPacket): Promise<string> {
-  const prompt = explainPrompt(packet);
-  if (provider.kind === 'ollama') {
-    const response = await (provider.fetch ?? fetch)(`${provider.host}/api/chat`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: provider.model, stream: false, options: { temperature: 0.2 }, messages: [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }] }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (!response.ok) throw new Error(`Ollama answered ${response.status}.`);
-    const body = (await response.json()) as { message?: { content?: unknown } };
-    return typeof body.message?.content === 'string' ? body.message.content : '';
-  }
-  if (provider.kind === 'gemini') {
-    const reply = await callGemini({ apiKey: provider.apiKey, model: provider.model, system: prompt.system, user: prompt.user, maxOutputTokens: 2_000, ...(provider.fetch ? { fetch: provider.fetch } : {}) });
-    if (geminiDeclined(reply.finishReason)) throw new Error('The model declined.');
-    return reply.text;
-  }
-  const client = provider.client ?? new Anthropic();
-  const message = await client.beta.messages.create({
-    model: provider.model,
-    max_tokens: 2_000,
-    // Short rewording: low effort keeps it quick and cheap.
-    output_config: { effort: 'low' },
-    ...(takesFallbacks(provider.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-    system: prompt.system,
-    messages: [{ role: 'user', content: prompt.user }],
-  });
-  if (message.stop_reason === 'refusal') throw new Error('The model declined.');
-  return message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
+async function callModel(provider: AiProvider, packet: FactPacket, id: string): Promise<string> {
+  const reply = await provider.reword([{ id, facts: packet.facts, ask: explainAsk(packet) }], TEXT_SCHEMA);
+  const results = (reply.raw as { results?: Array<{ id?: unknown; text?: unknown }> } | null)?.results;
+  const mine = Array.isArray(results) ? (results.find((item) => item?.id === id) ?? results[0]) : undefined;
+  return typeof mine?.text === 'string' ? mine.text : '';
 }
 
 /** Tidy a model's answer: plain text, no markdown, a sensible length. */
@@ -144,7 +97,7 @@ export async function explain(packet: FactPacket, options: ExplainOptions): Prom
   cache.calls += 1;
   let text: string;
   try {
-    text = tidy(await callModel(provider, packet));
+    text = tidy(await callModel(provider, packet, key));
   } catch (error) {
     await writeCache(options.cachePath, cache).catch(() => undefined);
     return { source: 'template', text: packet.template, reason: explainProblem(error) };
@@ -163,6 +116,8 @@ export async function explain(packet: FactPacket, options: ExplainOptions): Prom
 export function explainProblem(error: unknown): string {
   const gemini = geminiProblem(error);
   if (gemini) return gemini;
+  if (error instanceof AiDeclinedError) return 'The AI declined to answer this one.';
+  if (error instanceof SyntaxError) return 'The AI gave an answer CodeDNA couldn’t read.';
   if (error instanceof Anthropic.AuthenticationError) return 'Your Anthropic API key was refused. Check ANTHROPIC_API_KEY.';
   if (error instanceof Anthropic.PermissionDeniedError) return 'Your Anthropic key can’t use this model.';
   if (error instanceof Anthropic.NotFoundError) return 'That model wasn’t found. Check CODEDNA_AI_MODEL.';
@@ -170,6 +125,5 @@ export function explainProblem(error: unknown): string {
   if (error instanceof Anthropic.APIConnectionError) return 'Couldn’t reach the AI service.';
   if (error instanceof Anthropic.APIError) return `The AI service had a problem (${error.status ?? 'no answer'}).`;
   if (error instanceof Error && /Ollama|ECONNREFUSED|fetch failed/i.test(error.message)) return 'Ollama on this computer didn’t answer. Is it running (“ollama serve”)?';
-  if (error instanceof Error && /declined/.test(error.message)) return 'The AI declined to answer this one.';
   return 'The AI couldn’t answer this time.';
 }

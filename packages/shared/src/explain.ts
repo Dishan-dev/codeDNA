@@ -152,11 +152,14 @@ export function brokenFacts(check: QaCheck, feature: Feature, template: string):
   };
 }
 
+/** What to write for a packet, in plain words. */
+export function explainAsk(packet: Pick<FactPacket, 'kind'>): string {
+  return packet.kind === 'file-summary'
+    ? 'In one plain sentence, say what this file does in the app.'
+    : 'In one or two plain sentences, say the most likely cause of this failure. Then write a line starting "Fix:" with one concrete thing to change. If the facts are not enough to tell, say the cause is not known.';
+}
+
 /** The request for one packet: the fixed system prompt, and the facts with what to write. */
 export function explainPrompt(packet: FactPacket): { system: string; user: string } {
-  const ask =
-    packet.kind === 'file-summary'
-      ? 'In one plain sentence, say what this file does in the app.'
-      : 'In one or two plain sentences, say the most likely cause of this failure. Then write a line starting "Fix:" with one concrete thing to change. If the facts are not enough to tell, say the cause is not known.';
-  return { system: EXPLAIN_SYSTEM, user: `Facts (JSON):\n${JSON.stringify(packet.facts, null, 1)}\n\n${ask}` };
+  return { system: EXPLAIN_SYSTEM, user: `Facts (JSON):\n${JSON.stringify(packet.facts, null, 1)}\n\n${explainAsk(packet)}` };
 }
