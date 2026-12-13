@@ -63,7 +63,20 @@ export function FileCard({ path }: { path: string }) {
     return found;
   }, [features, path]);
 
-  if (!role)
+  if (!role) {
+    const file = bundle.files?.find((item) => item.path === path);
+    if (file) {
+      return (
+        <div className="max-w-4xl">
+          <ButtonLink href={`${base}/learn`} variant="quiet" icon="back" className="-ml-2 text-sm text-muted">Back to Learn</ButtonLink>
+          <Card className="mt-3 space-y-3">
+            <h1 className="break-all font-mono text-2xl font-semibold text-ink">{file.path}</h1>
+            <p className="text-sm text-muted">{file.lines} {file.lines === 1 ? 'line' : 'lines'}</p>
+            <p className="text-[15px] text-ink">Open this path in your project to read the code.</p>
+          </Card>
+        </div>
+      );
+    }
     return (
       <PageMessage title="CodeDNA has no card for this file">
         <p>No flow passes through it, or the code changed since this link was made.</p>
@@ -72,6 +85,7 @@ export function FileCard({ path }: { path: string }) {
         </ButtonLink>
       </PageMessage>
     );
+  }
   const layer = LAYER[role.layer];
   // Bundles from before plain summaries existed: put the sentence together here, the same way.
   const summary = role.summary ?? composeFileSummary(role.path, bundle.features, role.layer);

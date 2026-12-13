@@ -30,6 +30,8 @@ export interface StoryPlayerProps {
   inlineConcepts?: boolean;
   /** What QA testing showed for each step: tested paths green, broken red, the rest grey. */
   coverage?: Record<string, StepCoverage>;
+  /** Alternate wording for the traced step's caption. */
+  renderCaption?: (step: Step) => ReactNode;
   /** Extra things under the caption for the current step (e.g. the AI helper). */
   stepExtra?: (step: Step) => ReactNode;
 }
@@ -82,7 +84,7 @@ export function useReducedMotion(): boolean {
  * that travels between them; below it, one plain caption per step and the real code beside it.
  * At a fork the story stops so the learner picks the path. Keyboard: ← → to move, space to play.
  */
-export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProgress, onConceptOpen, autoPlay = false, initialChoices, inlineConcepts = true, coverage, stepExtra }: StoryPlayerProps) {
+export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProgress, onConceptOpen, autoPlay = false, initialChoices, inlineConcepts = true, coverage, renderCaption, stepExtra }: StoryPlayerProps) {
   const [example, setExample] = useState(false);
   useEffect(() => {
     try {
@@ -276,7 +278,7 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
             </div>
           ) : (
             <p className="mt-3 max-w-prose text-[17px] leading-[1.7] text-ink/90 sm:text-lg">
-              <RichText text={step.plain} />
+              {renderCaption ? renderCaption(step) : <RichText text={step.plain} />}
             </p>
           )}
 

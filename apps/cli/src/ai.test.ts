@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AI_MODEL, aiPromptFor, type RepoBundle } from '@codedna/shared';
+import { AI_MODEL, aiPromptFor, learningWordingFacts, type RepoBundle } from '@codedna/shared';
 import { aiStatusOf, createAiHelper, createExploreDecider, replyText } from './ai.js';
 import { vetDecision, type ExploreSnapshot } from './qa/explore-runner.js';
 
@@ -37,6 +37,33 @@ function fakeGemini(reply: { text?: string; finishReason?: string; status?: numb
 }
 
 describe('the AI helper', () => {
+  it('rewords learning facts through Gemini and reuses the validated part wording', async () => {
+    const part = bundle.learningPath!.parts.find((item) => item.featureIds.includes(order.id))!;
+    const response = 'Orders and checkout\nThis part covers checkout. Follow its lessons to see how it works.';
+    const { fetch, requests } = fakeGemini({ text: JSON.stringify({ results: [{ id: 'p1', text: response }] }) });
+    const helper = createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fetch);
+    const ask = { kind: 'part-wording', partId: part.id } as const;
+    expect(await helper.explain(ask)).toMatchObject({ source: 'ai', text: response });
+    expect(await helper.explain(ask)).toMatchObject({ source: 'cache', text: response });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('builds step and hint packets without source, and falls back for an invented field', async () => {
+    const step = order.steps.find((item) => item.title === 'Checks !session')!;
+    const ask = { kind: 'step-wording', featureId: order.id, stepId: step.id } as const;
+    const question = Object.values(bundle.plan.lessons).find((item) => item.featureId === order.id)!;
+    const prediction = question.predictions![0]!;
+    expect(learningWordingFacts(bundle, { kind: 'prediction-hint', lessonId: question.id, predictionId: prediction.id })?.facts).toEqual({ hint: prediction.hint });
+    const { fetch, requests } = fakeGemini({ text: JSON.stringify({ results: [{ id: 'p1', text: 'It checks the field "madeup".' }] }) });
+    const helper = createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fetch);
+    expect(await helper.explain({ ...ask, stepId: 'missing' })).toHaveProperty('problem');
+    expect(await helper.explain(ask)).toMatchObject({ source: 'template', text: step.plain });
+    const body = JSON.stringify(requests[0]);
+    expect(body).toContain('!session');
+    expect(body).not.toContain('excerpt');
+    expect(body).not.toContain('Asks a yes/no question');
+  });
+
   it('is off without a key, and can be turned off', () => {
     expect(aiStatusOf({}).enabled).toBe(false);
     expect(aiStatusOf({}).reason).toContain('ANTHROPIC_API_KEY');

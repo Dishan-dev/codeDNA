@@ -38,7 +38,7 @@ describe('story paths', () => {
 });
 
 describe('progress', () => {
-  const step = (stage: 'watch' | 'understand' | 'try' | 'test' | 'recap'): LearnerEvent => ({ type: 'lesson.step.completed', lessonId, featureKey: lesson.featureKey, contentHash: lesson.contentHash, stage });
+  const step = (stage: 'watch' | 'understand' | 'try' | 'test' | 'recap'): Extract<LearnerEvent, { type: 'lesson.step.completed' }> => ({ type: 'lesson.step.completed', lessonId, featureKey: lesson.featureKey, contentHash: lesson.contentHash, stage });
   const run = (events: LearnerEvent[], start: Progress = emptyProgress('snackshop'), today = day) => events.reduce((progress, event) => applyEvent(progress, event, today), start);
 
   it('saves where the learner is in a lesson and completes it after Understand', () => {
@@ -49,6 +49,13 @@ describe('progress', () => {
     expect(done.lessons[lessonId]).toMatchObject({ stage: 'try', completed: true });
     expect(done.xp).toBe(2 * XP.stage + XP.lessonComplete);
     expect(run([step('watch'), step('watch')]).xp).toBe(XP.stage);
+  });
+
+  it('keeps current lessons with predictions in progress until Try is finished', () => {
+    const understand: LearnerEvent = { ...step('understand'), completionStage: 'try' };
+    const practicing = run([step('watch'), understand]);
+    expect(practicing.lessons[lessonId]).toMatchObject({ stage: 'try', completed: false });
+    expect(run([{ ...understand, stage: 'try' }], practicing).lessons[lessonId]).toMatchObject({ completed: true });
   });
 
   it('raises concepts from seen to practised to mastered, never down', () => {

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { callGemini, chosenProvider, commitOf, explain, explainProviderFrom, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem, type GeminiReply } from '@codedna/node';
-import { AI_MODEL, aiPromptFor, brokenFacts, fileFacts, readAiAsk, readExplainAsk, validateQaReport, type ExplainResult, type QaReport, type RepoBundle } from '@codedna/shared';
+import { AI_MODEL, aiPromptFor, brokenFacts, fileFacts, learningWordingFacts, readAiAsk, readExplainAsk, validateQaReport, type ExplainResult, type QaReport, type RepoBundle } from '@codedna/shared';
 import type { ExploreDecider, ExploreDecision } from './qa/explore-runner.js';
 
 /**
@@ -115,12 +115,12 @@ export function createAiHelper(bundle: RepoBundle, env: Env = process.env, clien
       // The packet is built here, from what the engine and the last test found; the page only names it.
       let packet;
       if (ask.kind === 'file-summary') packet = fileFacts(ask.path, bundle.features, bundle.fileRoles?.find((role) => role.path === ask.path));
-      else {
+      else if (ask.kind === 'broken-cause') {
         const report = place ? await readReport(place.reportPath) : undefined;
         const check = report?.suites.flatMap((suite) => suite.checks).find((item) => item.id === ask.checkId && item.status === 'failed');
         const feature = check?.featureId ? bundle.features.find((item) => item.id === check.featureId) : undefined;
         if (check && feature) packet = brokenFacts(check, feature, check.detail ?? `“${feature.title}” broke.`);
-      }
+      } else packet = learningWordingFacts(bundle, ask);
       if (!packet) return { problem: 'CodeDNA has no facts for that here.' };
       const chosen = (wording ??= explainProviderFrom(env, {}, { ...(api ? { anthropic: api } : {}), ...(geminiFetch ? { fetch: geminiFetch } : {}) }));
       if ('problem' in chosen) return { source: 'template', text: packet.template, reason: chosen.problem };

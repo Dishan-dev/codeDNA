@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '@codedna/learn-ui';
 import type { ConceptId, LearnerEvent, Progress, RepoBundle } from '@codedna/shared';
+import { useAi, type AiState } from '@/lib/ai';
 import { useBundle } from '@/lib/bundle';
 import { useProgress } from '@/lib/progress-store';
 import { projectStore, useProjectStatus, type ProjectStatus } from '@/lib/projects';
@@ -25,6 +26,7 @@ interface RepoContextValue {
   /** Where the project stands: lessons, risks, last QA run. */
   status: ProjectStatus;
   qa: QaReportState;
+  ai: AiState;
 }
 const RepoContext = createContext<RepoContextValue | undefined>(undefined);
 
@@ -231,6 +233,7 @@ function MobileBar({ name, onMenu }: { name: string; onMenu: () => void }) {
 }
 
 function ShellWithBundle({ bundle, children }: { bundle: RepoBundle; children: ReactNode }) {
+  const ai = useAi(bundle);
   const { progress, loaded, dispatch } = useProgress(bundle.id, bundle.plan);
   const base = `/r/${bundle.id}`;
   const pathname = usePathname();
@@ -271,7 +274,7 @@ function ShellWithBundle({ bundle, children }: { bundle: RepoBundle; children: R
     [dispatch],
   );
   return (
-    <RepoContext.Provider value={{ bundle, progress, progressLoaded: loaded, dispatch, base, openConcept, status, qa }}>
+    <RepoContext.Provider value={{ bundle, progress, progressLoaded: loaded, dispatch, base, openConcept, status, qa, ai }}>
       <Sidebar bundle={bundle} base={base} status={status} flowsBroken={flowsBroken} collapsed={collapsed} onCollapse={collapse} open={drawer} onClose={closeDrawer} />
       <MobileBar name={bundle.name} onMenu={() => setDrawer(true)} />
       <main id="main" className={cn('min-h-screen pb-24 transition-[padding] duration-300 lg:pb-12', collapsed ? 'lg:pl-[76px]' : 'lg:pl-[264px]')}>
