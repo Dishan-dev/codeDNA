@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { checkAnswer, explainAsk, type ExplainResult, type FactPacket } from '@codedna/shared';
 import { AiDeclinedError, selectProvider, type AiProvider, type AiSettings, type RewordSchema } from './ai/provider.js';
+import { createRewordQueue, defaultQueueOptions, type RewordQueue } from './ai/queue.js';
 import { geminiProblem } from './gemini.js';
 
 /**
@@ -15,6 +16,8 @@ import { geminiProblem } from './gemini.js';
 
 export interface ExplainOptions {
   provider: AiProvider;
+  /** The shared queue for this provider (rate limit, batching, backoff); one is made when left out. */
+  queue?: RewordQueue;
   /** Where answers are kept, e.g. `<project>/.codedna/ai-cache.json`. */
   cachePath?: string;
   /** Most model calls for this repo; templates after that. */
@@ -65,11 +68,12 @@ async function writeCache(path: string | undefined, cache: CacheFile): Promise<v
   await rename(temp, path);
 }
 
-async function callModel(provider: AiProvider, packet: FactPacket, id: string): Promise<string> {
-  const reply = await provider.reword([{ id, facts: packet.facts, ask: explainAsk(packet) }], TEXT_SCHEMA);
-  const results = (reply.raw as { results?: Array<{ id?: unknown; text?: unknown }> } | null)?.results;
-  const mine = Array.isArray(results) ? (results.find((item) => item?.id === id) ?? results[0]) : undefined;
-  return typeof mine?.text === 'string' ? mine.text : '';
+/** A queue for one provider, made once and shared by every explain() call that uses it. */
+const queues = new WeakMap<AiProvider, RewordQueue>();
+export function queueFor(provider: AiProvider, env: Record<string, string | undefined> = process.env): RewordQueue {
+  let queue = queues.get(provider);
+  if (!queue) queues.set(provider, (queue = createRewordQueue(provider, defaultQueueOptions(provider.kind, env), explainProblem)));
+  return queue;
 }
 
 /** Tidy a model's answer: plain text, no markdown, a sensible length. */
@@ -95,13 +99,12 @@ export async function explain(packet: FactPacket, options: ExplainOptions): Prom
   if (cache.calls >= options.limit) return { source: 'template', text: packet.template, reason: `This project reached its limit of ${options.limit} AI answers, so CodeDNA's own wording is shown.` };
 
   cache.calls += 1;
-  let text: string;
-  try {
-    text = tidy(await callModel(provider, packet, key));
-  } catch (error) {
+  const result = await (options.queue ?? queueFor(provider)).reword({ id: key, facts: packet.facts, ask: explainAsk(packet) }, TEXT_SCHEMA);
+  if ('problem' in result) {
     await writeCache(options.cachePath, cache).catch(() => undefined);
-    return { source: 'template', text: packet.template, reason: explainProblem(error) };
+    return { source: 'template', text: packet.template, reason: result.problem };
   }
+  const text = tidy(result.fields.text ?? '');
   const check = text ? checkAnswer(text, packet) : ({ ok: false, unknown: [] } as const);
   if (!check.ok) {
     await writeCache(options.cachePath, cache).catch(() => undefined);
