@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -116,6 +116,26 @@ it('tests only flows affected by Git changes and writes a PR summary', async ({ 
     rmSync(root, { recursive: true, force: true });
   }
 }, 45_000);
+
+it('exports one CodeTour per traced flow with linked lines and keeps an edited tour', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'codedna-tours-'));
+  try {
+    cpSync(fixture, root, { recursive: true });
+    const scan = await run(['analyze', '--json'], root);
+    const analysis = JSON.parse(scan.out) as RepoAnalysis;
+    expect((await run(['export-tours'], root)).code).toBe(0);
+    const files = readdirSync(join(root, '.tours')).filter((file) => file.endsWith('.tour'));
+    expect(files).toHaveLength(analysis.features.length);
+    const order = analysis.features.find((feature) => feature.title === 'Place order')!;
+    const path = join(root, '.tours', files.find((file) => file.startsWith('place-order-'))!);
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ title: order.title, steps: order.steps.map((step) => ({ file: step.code.path, line: step.code.highlightLine })) });
+    writeFileSync(path, 'Edited tour');
+    expect((await run(['export-tours'], root)).out).toContain(`Kept ${files.length} existing tours`);
+    expect(readFileSync(path, 'utf8')).toBe('Edited tour');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
 
 describe('codedna (learn)', () => {
   it('reads the app, builds lessons and serves them on localhost', async () => {
