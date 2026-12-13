@@ -7,6 +7,7 @@ import { AnalysisWorkerError, readLocalSnapshot, runAnalysis } from '@codedna/no
 import { QA_WORKFLOW_PATH, qaTargetOf, qaTotals, qaVerdict, qaWorkflowYaml, type RepoAnalysis, type RepoBundle } from '@codedna/shared';
 import { aiStatusOf, createAiHelper, createExploreDecider } from './ai.js';
 import { exportPlaywrightSpecs } from './export-tests.js';
+import { exportCodeTours } from './export-tours.js';
 import { affectedFeatures, changedFiles } from './pr-scope.js';
 import { RUNNERS, checkOwnership, formatMarkdown, formatReport, newRunId, pruneRuns, reportPath, runQa, saveReport } from './qa/index.js';
 import { readAccount } from './qa/journeys-runner.js';
@@ -64,6 +65,7 @@ const HELP = `CodeDNA — see what any app does, and whether it works.
                             copy of your app: it asks once before sending anything.
       --deep                Add mobile, recovery, input, and accessibility checks.
   codedna export-tests     Write standalone Playwright specs into tests/codedna/.
+  codedna export-tours     Write a CodeTour for each flow into .tours/.
   codedna help --advanced   Everything else: analyze, ci, --json, --plan, --header, --only, --ai…
 
 Your code is read on this computer only and nothing is uploaded.`;
@@ -75,6 +77,7 @@ Usage:
   codedna test [folder] [--url <address>] [--for-real] [--deep] [--ai] [--only tests,walk,journeys,flows,explore] [--yes]
   codedna analyze [folder] [--json | --plan] [--out <file>]
   codedna export-tests [folder] [--url <address>] [--deep]
+  codedna export-tours [folder]
   codedna ci [folder] [--force]
 
   (no command)  Read the app in [folder] (default: this folder) and open it in your browser at
@@ -87,6 +90,7 @@ Usage:
   analyze       Print a summary of the app’s features instead.
   export-tests  Write discovered flows to tests/codedna/ as standalone Playwright specs.
                 Use --url for the fallback app address and --deep for additional cases.
+  export-tours  Write a .tour file for each traced flow in .tours/. Keeps existing tours.
   ci            Add a GitHub Actions workflow (${QA_WORKFLOW_PATH}) that tests every flow
                 of your deployed site after each deploy and every night.
   --url <a>     With test: your app, e.g. http://localhost:3000 or https://my-app.vercel.app.
@@ -132,7 +136,7 @@ Your code is read on this computer only and nothing is uploaded. Only “codedna
 buttons on the local page) runs anything from your project or acts in your app.`;
 
 interface Options {
-  command: 'learn' | 'analyze' | 'qa' | 'ci' | 'export-tests';
+  command: 'learn' | 'analyze' | 'qa' | 'ci' | 'export-tests' | 'export-tours';
   /** With no command: test the running app straight away (on unless --no-test). */
   test: boolean;
   url?: string;
@@ -164,7 +168,7 @@ function parse(argv: readonly string[]): Options | string {
   if (args[0] === 'test') {
     args.shift();
     options.command = 'qa';
-  } else if (args[0] === 'analyze' || args[0] === 'learn' || args[0] === 'qa' || args[0] === 'ci' || args[0] === 'export-tests') options.command = args.shift() as Options['command'];
+  } else if (args[0] === 'analyze' || args[0] === 'learn' || args[0] === 'qa' || args[0] === 'ci' || args[0] === 'export-tests' || args[0] === 'export-tours') options.command = args.shift() as Options['command'];
   while (args.length) {
     const arg = args.shift()!;
     if (arg === '--json') options.json = true;
@@ -234,7 +238,7 @@ function parse(argv: readonly string[]): Options | string {
   if (options.command !== 'learn' && !options.test) return '“--no-test” goes with plain “codedna”.';
   if (options.command !== 'ci' && options.force) return '“--force” goes with “codedna ci”.';
   if ((options.command === 'qa' || options.command === 'ci') && (options.json || options.plan)) return '“--json” and “--plan” go with “codedna analyze”.';
-  if (options.command === 'export-tests' && (options.json || options.plan || options.out)) return '“--json”, “--plan” and “--out” go with “codedna analyze”.';
+  if ((options.command === 'export-tests' || options.command === 'export-tours') && (options.json || options.plan || options.out)) return '“--json”, “--plan” and “--out” go with “codedna analyze”.';
   if (options.ai && !options.interact) return '“--ai” clicks and types in your app, so it needs --for-real.';
   return options;
 }
@@ -467,6 +471,15 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
       return 0;
     }
 
+    if (options.command === 'export-tours') {
+      const result = await exportCodeTours(root, analysis.features);
+      if (!result.created && !result.kept) {
+        io.err('CodeDNA found no flows to export as tours.');
+        return 1;
+      }
+      io.out(`Wrote ${result.created} tours to .tours/. Kept ${result.kept} existing tours.`);
+      return 0;
+    }
     const name = options.github ? `${options.github.owner}/${options.github.repo}` : (analysis.name ?? basename(root));
     // With --github the report carries that repo's id, so it loads on the repo's page in CodeDNA.
     const bundle = buildRepoBundle(options.github ? githubRepoId(options.github.owner, options.github.repo) : `local-${repoKey(name)}`, analysis, 'local', name);
