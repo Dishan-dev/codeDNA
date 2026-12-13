@@ -12,7 +12,7 @@ import { AppPanel } from './panel.js';
 import { FlowTests } from './testing.js';
 import { FlowTree, type Node, type Place } from './tree.js';
 import { ensureApp } from './start-app.js';
-import { testHelp, TestStartError } from './start-errors.js';
+import { testHelp, TestStartError, wordingFallback } from './start-errors.js';
 
 /**
  * CodeDNA in VS Code: a sidebar with the app's flows and their test health (click a step to jump
@@ -232,7 +232,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const help = (error: unknown, folder: vscode.Uri | undefined) => {
     log.appendLine(error instanceof Error ? error.message : String(error));
     const tip = testHelp(error);
-    const showMessage = tip.help === 'login' ? vscode.window.showWarningMessage : vscode.window.showErrorMessage;
+    const showMessage = tip.help === 'wording' ? vscode.window.showInformationMessage
+      : tip.help === 'login' ? vscode.window.showWarningMessage : vscode.window.showErrorMessage;
     const action = tip.help === 'app' && !folder ? 'Open Folder' : tip.action;
     void showMessage(tip.message, action).then(async (choice) => {
       if (!choice) return;
@@ -248,6 +249,8 @@ export function activate(context: vscode.ExtensionContext): void {
         await task(folder, 'Install Chromium', 'node', [playwrightEntry(bundledEntry), 'install', 'chromium']);
       } else if (tip.help === 'login' && folder) {
         await panel.open(command(folder), folder.fsPath, '/qa');
+      } else if (tip.help === 'wording' && folder) {
+        await panel.open(command(folder), folder.fsPath, '/more');
       } else log.show();
     }).then(undefined, (failure: unknown) => { log.appendLine(String(failure)); log.show(); });
   };
@@ -461,8 +464,8 @@ export function activate(context: vscode.ExtensionContext): void {
         const page = await panel.serverFor(command(folder), folder.fsPath, { revision: sidebar.revision });
         const wording = await new LocalRuns(page.url).flowWording(node.flow.feature.id);
         if (wording?.source === 'ai' || wording?.source === 'cache') await sidebar.nameFlow(folder, node.flow, wording.text);
-        else void vscode.window.showInformationMessage('Using plain wording for now.');
-      }).then(undefined, failed('CodeDNA couldn’t reword this flow'));
+        else help(wordingFallback(wording?.source === 'template' ? wording.reason : undefined), folder);
+      }).then(undefined, () => help(wordingFallback(), folder));
     }),
     vscode.commands.registerCommand('codedna.openInBrowser', async () => {
       const folder = await root();
