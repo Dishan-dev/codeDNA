@@ -1,0 +1,38 @@
+{
+  "repo": "steven-tey/precedent@3be40205d7cd",
+  "framework": {
+    "id": "next-app-router",
+    "label": "Next.js (App Router)",
+    "support": "full",
+    "evidence": [
+      "package.json depends on next",
+      "the code imports from next",
+      "1 page in an app folder"
+    ]
+  },
+  "supported": true,
+  "partial": false,
+  "stats": {
+    "files": 36,
+    "skippedFiles": 0,
+    "imports": 73,
+    "routes": 2,
+    "features": 4
+  },
+  "routes": [
+    "layout /",
+    "page /"
+  ],
+  "features": [
+    "feature:components/home/component-grid.tsx:15:7 → Modal [1 steps]",
+    "feature:components/home/component-grid.tsx:38:9 → Popover [2 steps]",
+    "feature:components/layout/navbar.tsx:22:11 → Open “Precedent” [2 steps]",
+    "feature:components/shared/tooltip.tsx:22:9 → Click the element [1 steps]"
+  ],
+  "areas": [
+    "Home page: 1 lessons, 4 features"
+  ],
+  "path": [
+    "lesson-35c297eb"
+  ]
+}

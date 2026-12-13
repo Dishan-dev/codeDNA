@@ -17,3 +17,6 @@ apps/web/public/starters/
 test-results/
 playwright-report/
 apps/cli/.release/
+
+# Golden repos for snapshot tests (pnpm --filter @codedna/node golden:fetch)
+packages/node/.golden-repos/

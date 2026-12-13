@@ -1,0 +1,67 @@
+{
+  "repo": "vercel/next-learn@bb2558441a66/dashboard/final-example",
+  "framework": {
+    "id": "next-app-router",
+    "label": "Next.js (App Router)",
+    "support": "full",
+    "evidence": [
+      "package.json depends on next",
+      "the code imports from next",
+      "7 pages in an app folder"
+    ]
+  },
+  "supported": true,
+  "partial": false,
+  "stats": {
+    "files": 45,
+    "skippedFiles": 0,
+    "imports": 139,
+    "routes": 11,
+    "features": 15
+  },
+  "routes": [
+    "layout /",
+    "layout /dashboard",
+    "page /",
+    "page /dashboard",
+    "page /dashboard/customers",
+    "page /dashboard/invoices",
+    "page /dashboard/invoices/[id]/edit",
+    "page /dashboard/invoices/create",
+    "page /login",
+    "route-handler /query",
+    "route-handler /seed"
+  ],
+  "features": [
+    "feature:app/dashboard/invoices/[id]/edit/not-found.tsx:10:7 → Open “Go Back” [2 steps]",
+    "feature:app/dashboard/invoices/error.tsx:20:7 → Try again [2 steps]",
+    "feature:app/page.tsx:24:11 → Open “Log in” [2 steps]",
+    "feature:app/ui/dashboard/sidenav.tsx:10:7 → Go to / [2 steps]",
+    "feature:app/ui/dashboard/sidenav.tsx:21:9 → Sign Out [4 steps]",
+    "feature:app/ui/invoices/buttons.tsx:7:5 → Open “Create Invoice” [2 steps]",
+    "feature:app/ui/invoices/buttons.tsx:32:5 → Delete an invoice [4 steps]",
+    "feature:app/ui/invoices/create-form.tsx:20:5 → Create Invoice [9 steps]",
+    "feature:app/ui/invoices/create-form.tsx:143:9 → Open “Cancel” [2 steps]",
+    "feature:app/ui/invoices/edit-form.tsx:27:5 → Edit Invoice [9 steps]",
+    "feature:app/ui/invoices/edit-form.tsx:153:9 → Open “Cancel” [2 steps]",
+    "feature:app/ui/login-form.tsx:24:5 → Log in [7 steps]",
+    "feature:app/ui/search.tsx:32:7 → Type in a field [1 steps]",
+    "feature:app/query/route.ts:16:1 → Run a database query [5 steps]",
+    "feature:app/seed/route.ts:104:1 → Fill the database with sample data [8 steps]"
+  ],
+  "areas": [
+    "Behind the scenes: 2 lessons, 2 features",
+    "Signing in: 2 lessons, 3 features",
+    "Invoices: 2 lessons, 8 features",
+    "Dashboard: 0 lessons, 1 features",
+    "Customers: 0 lessons, 1 features"
+  ],
+  "path": [
+    "lesson-35323689",
+    "lesson-9c846c6d",
+    "lesson-d384fd79",
+    "lesson-5698a1b6",
+    "lesson-25eecee6",
+    "lesson-893528c7"
+  ]
+}
