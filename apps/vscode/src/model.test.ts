@@ -69,8 +69,8 @@ describe('the sidebar list', () => {
       steps: [test, stop, call, { ...call, id: 'repeat' }],
       branches: [{ id: 'branch', stepId: test.id, condition: 'if (!url)', outcomes: [{ id: 'yes', label: 'Yes', nextStepId: stop.id }] }],
     };
-    expect(flowSteps(flow).map(({ label, step }) => [label, step.id])).toEqual([
-      ['If the URL is missing → stops early', 'guard'], ['Stops early', 'stop'], ['Start', 'call'],
+    expect(flowSteps(flow).map(({ label, step, related }) => [label, step.id, related.map((item) => item.id)])).toEqual([
+      ['If no app address is set → stops early', 'guard', ['stop']], ['Start', 'call', ['repeat']],
     ]);
   });
 
