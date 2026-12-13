@@ -16,7 +16,7 @@ const packet: FactPacket = {
 /** A stand-in for the Anthropic client: answers with the given text and counts calls. */
 function fakeAnthropic(answer: string) {
   const calls: unknown[] = [];
-  const reply = JSON.stringify({ results: [{ id: 'x', text: answer }] });
+  const reply = JSON.stringify({ results: [{ id: 'p1', text: answer }] });
   const provider: AiProvider = anthropicProvider('claude-opus-5-5', { beta: { messages: { create: async (body: unknown) => (calls.push(body), { stop_reason: 'end_turn', content: [{ type: 'text', text: reply }] }) } } } as never);
   return { provider, calls };
 }
@@ -69,14 +69,14 @@ describe('explain()', () => {
 
   it('talks to Ollama on this computer', async () => {
     const asked: string[] = [];
-    const provider = ollamaProvider('llama3.2', 'http://localhost:11434', (async (url: string) => (asked.push(url), new Response(JSON.stringify({ message: { content: JSON.stringify({ results: [{ id: 'x', text: 'It saves the order.' }] }) } })))) as unknown as typeof fetch);
+    const provider = ollamaProvider('llama3.2', 'http://localhost:11434', (async (url: string) => (asked.push(url), new Response(JSON.stringify({ message: { content: JSON.stringify({ results: [{ id: 'p1', text: 'It saves the order.' }] }) } })))) as unknown as typeof fetch);
     expect(await explain(packet, { provider, limit: 5 })).toMatchObject({ source: 'ai', text: 'It saves the order.', model: 'llama3.2' });
     expect(asked).toEqual(['http://localhost:11434/api/chat']);
   });
 
   it('talks to Gemini with the key in a header, never in the URL', async () => {
     const asked: { url: string; init: RequestInit }[] = [];
-    const provider = geminiProvider('secret-key', 'gemini-3.6-flash', (async (url: string, init: RequestInit) => (asked.push({ url, init }), new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'thinking…', thought: true }, { text: JSON.stringify({ results: [{ id: 'x', text: 'It saves the order.' }] }) }] }, finishReason: 'STOP' }] })))) as unknown as typeof fetch);
+    const provider = geminiProvider('secret-key', 'gemini-3.6-flash', (async (url: string, init: RequestInit) => (asked.push({ url, init }), new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'thinking…', thought: true }, { text: JSON.stringify({ results: [{ id: 'p1', text: 'It saves the order.' }] }) }] }, finishReason: 'STOP' }] })))) as unknown as typeof fetch);
     expect(await explain(packet, { provider, limit: 5 })).toMatchObject({ source: 'ai', text: 'It saves the order.', model: 'gemini-3.6-flash' });
     expect(asked[0]!.url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent');
     expect(asked[0]!.url).not.toContain('secret-key');
