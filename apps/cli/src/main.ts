@@ -121,9 +121,9 @@ Usage:
 
 AI helper (optional, off by default): set ANTHROPIC_API_KEY or GEMINI_API_KEY before running
 “codedna” to get friendlier explanations, feedback on your own explanations and “ask about this
-line” in the page. Each request shows exactly what will be sent and asks first. With both keys
-set, CODEDNA_AI_PROVIDER=gemini picks Gemini; CODEDNA_GEMINI_MODEL picks its model (default
-gemini-3.6-flash). CODEDNA_AI=off turns it off.
+line” in the page. Each request shows exactly what will be sent and asks first. A Gemini key
+is used first; CODEDNA_AI_PROVIDER=gemini|anthropic|ollama picks one, CODEDNA_GEMINI_MODEL or
+CODEDNA_AI_MODEL the model (Gemini: gemini-3.6-flash). CODEDNA_AI=off turns it off.
 
 Your code is read on this computer only and nothing is uploaded. Only “codedna test” (and the Test
 buttons on the local page) runs anything from your project or acts in your app.`;
