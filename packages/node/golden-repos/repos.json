@@ -1,0 +1,13 @@
+{
+  "note": "Public Next.js repos at pinned commits, for snapshot tests. Fetch with: pnpm --filter @codedna/node golden:fetch",
+  "repos": [
+    { "name": "saas-starter", "repo": "nextjs/saas-starter", "commit": "6e33e58b1e553a41fe22e6b941a7229a002de361" },
+    { "name": "next-learn-dashboard", "repo": "vercel/next-learn", "commit": "bb2558441a6673ab76c89914c25018bffa27a2ba", "folder": "dashboard/final-example" },
+    { "name": "taxonomy", "repo": "shadcn-ui/taxonomy", "commit": "298a8857c7128a0d121e7f699dfd729f23b3966d" },
+    { "name": "subscription-payments", "repo": "vercel/nextjs-subscription-payments", "commit": "bdd0813206e47e6b218d42f15a7976c8a0d3c3eb" },
+    { "name": "ai-chatbot", "repo": "vercel/ai-chatbot", "commit": "a8989b522fa3672a2ae52f053105e40993b36ca1" },
+    { "name": "precedent", "repo": "steven-tey/precedent", "commit": "3be40205d7cdf56082cd284f07f12251b9208f79" },
+    { "name": "commerce", "repo": "vercel/commerce", "commit": "f7521d57d29f0eb3d23c1399cf9bb299d61fcd21" },
+    { "name": "platforms", "repo": "vercel/platforms", "commit": "ec12e65709c8263dd3462c4d33261851b8a3157d" }
+  ]
+}

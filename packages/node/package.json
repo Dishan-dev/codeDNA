@@ -17,7 +17,8 @@
     "build": "tsc -p tsconfig.json",
     "lint": "eslint src",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsc -p tsconfig.json && vitest run"
+    "test": "tsc -p tsconfig.json && vitest run",
+    "golden:fetch": "node scripts/fetch-golden-repos.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",
