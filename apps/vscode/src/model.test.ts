@@ -186,6 +186,9 @@ describe('running codedna', () => {
     await expect(approveTestCopy(state, 'app-a', 'http://localhost:3000/orders', () => ask(false))).resolves.toBe(true);
     await expect(approveTestCopy(state, 'app-b', 'http://localhost:3000', () => ask(false))).resolves.toBe(false);
     await expect(approveTestCopy(state, 'app-a', 'http://localhost:3001', () => ask(false))).resolves.toBe(false);
-    expect(prompts).toBe(4);
+    await expect(approveTestCopy(state, 'app-a', undefined, () => ask(true))).resolves.toBe(true);
+    await expect(approveTestCopy(state, 'app-a', undefined, () => ask(false))).resolves.toBe(true);
+    await expect(approveTestCopy(state, 'app-a', 'http://localhost:3002', () => ask(false))).resolves.toBe(false);
+    expect(prompts).toBe(6);
   });
 });
