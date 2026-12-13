@@ -67,7 +67,7 @@ With `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` set, run this against your local te
 codedna test --url http://localhost:3000 --only explore --for-real --ai
 ```
 
-The explorer reuses one browser session and carries recent step results between pages. It sends the app’s paths, eligible control labels, and recent outcomes to Anthropic. CodeDNA generates the form values locally. The report shows possible problems as **AI suspicion**, along with the number of decisions and any token counts returned by the provider.
+The explorer reuses one browser session and carries recent step results between pages. It sends the app’s paths, eligible control labels, and recent outcomes to your AI provider (Gemini or Anthropic). CodeDNA generates the form values locally. The report shows possible problems as **AI suspicion**, along with the number of decisions and any token counts returned by the provider.
 
 Each run defaults to 10 distinct page paths and 24 decisions in total. You can raise or lower either limit in `codedna.config.json`.
 
@@ -106,7 +106,33 @@ For local browser failures, look for a `.zip` trace next to the screenshots in `
 - **`--for-real` sends test data to the app.** Use a test copy. Deleting, paying, transferring and signing out are always skipped.
 - **Deployed sites can always be looked at.** Filling in their forms needs the owner's agreement: the site must publish `/.well-known/codedna.txt` containing `codedna: allow-testing`. Plain-http internet addresses are refused.
 - **Test accounts** come from `CODEDNA_QA_EMAIL` / `CODEDNA_QA_PASSWORD` or the Testing page. They are kept in the git-ignored `.codedna` folder and never written to reports.
-- **AI is off by default.** With `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` set (Gemini defaults to `gemini-3.6-flash`; change it with `CODEDNA_GEMINI_MODEL`, and pick Gemini over Anthropic with `CODEDNA_AI_PROVIDER=gemini` when both are set), the optional helper and `--ai` explorer show what they will send and ask first. `--ai` sends page text and control names, never your code. `CODEDNA_AI=off` turns AI off.
+- **AI is off by default.** With `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` set, the optional helper and `--ai` explorer show what they will send and ask first. `--ai` sends page text and control names, never your code. `CODEDNA_AI=off` turns AI off. See [AI: what is sent](#ai-what-is-sent-and-how-to-turn-it-off).
+
+## AI: what is sent and how to turn it off
+
+Everything in CodeDNA works without AI. AI only rewords what the engine already found, and only when you give `codedna` a key on your own computer. Keys are read from the environment only. They are never saved, logged or sent anywhere except to the provider.
+
+**Which provider**
+
+| Set this | Provider | Model (change it with) |
+| --- | --- | --- |
+| `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | Google Gemini, used first when set | `gemini-3.6-flash` (`CODEDNA_GEMINI_MODEL`) |
+| `ANTHROPIC_API_KEY` | Anthropic | `claude-opus-5-5` (`CODEDNA_AI_MODEL`) |
+| `CODEDNA_AI_PROVIDER=ollama` | A model on this computer; nothing leaves it | `llama3.2` (`CODEDNA_OLLAMA_MODEL`) |
+
+`CODEDNA_AI_PROVIDER=gemini|anthropic|ollama` picks one when more than one is set.
+
+**What is sent**
+
+- **AI wording** (file summaries, broken-report causes): small packets of facts the engine traced, such as file paths, step names, field names, checks and, for a broken report, the error and up to 30 lines around the failing step. Never whole files. Answers that name a file, function, route or field the packet doesn't hold are thrown away.
+- **AI helper**: the exact message and code lines shown in its consent dialog, only after you press Send.
+- **`--ai` explorer**: page paths, control labels and recent step results. Never your code.
+
+**Free-tier keys**: requests are batched and kept under `CODEDNA_AI_RPM` a minute (10 for Gemini, 50 for Anthropic). After a "too many requests" answer CodeDNA waits and tries again a few times, then shows its own wording for a minute. `CODEDNA_AI_BATCH` (default 8) sets how many packets go in one request, and `CODEDNA_AI_TIMEOUT_MS` how long one may take. Google may use what is sent with a free-tier Gemini key to improve its products (see the [Gemini API terms](https://ai.google.dev/gemini-api/terms)).
+
+**Cache**: answers are kept in `.codedna/ai-cache.json` in your project (git-ignored), by commit, prompt version and facts, so the same question is never paid for twice on one commit. `CODEDNA_AI_LIMIT` (default 200) caps model calls per project. Delete the file to start over.
+
+**Turning it off**: set `CODEDNA_AI=off`, remove the key, or switch off AI wording and the AI helper on the More page.
 
 ## Limitations
 
