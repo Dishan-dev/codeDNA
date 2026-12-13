@@ -9,7 +9,7 @@ import { JOURNEYS_FILE, buildJourneys, isDestructiveFlow, qaPlanFor, qaTriggerOf
 import { main, type Io } from '../main.js';
 import type { LocalServer } from '../server.js';
 import { checkOwnership, checkReachable, explainNavigationError, explainNetworkError, launchBrowser, pageStatusOf } from './browser.js';
-import { browserCheck, explainFailure } from './case-runner.js';
+import { browserCheck, explainFailure, retryResult } from './case-runner.js';
 import { qaSerial, readQaConfig, seedForRun } from './config.js';
 import { boundaryValueFor, flowTargets, flowsRunner, refusalOf, valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
 import { matchesFlowPage } from './flow-pages.js';
@@ -21,6 +21,18 @@ import { isLocalUrl, walkTargets } from './walk-runner.js';
 
 const fixture = fileURLToPath(new URL('../../../../packages/core/fixtures/shop-app', import.meta.url));
 const workerUrl = new URL('../../../../packages/node/dist/worker.js', import.meta.url);
+
+it('keeps the original evidence and only confirms a failure when the retry reproduces it', () => {
+  const first: QaCheck = {
+    id: 'flow:demo:reach', title: 'Open the page', status: 'failed', trace: 'run-20261213-120000/first.zip',
+    steps: [{ kind: 'open', label: 'Open the page', status: 'failed', reason: 'The page returned HTTP 500.', http: { method: 'GET', url: 'http://localhost:3000/', status: 500 } }],
+  };
+  expect(retryResult(first, first)).toMatchObject({ status: 'failed', retryStatus: 'failed', trace: first.trace });
+  expect(retryResult(first, { ...first, status: 'passed' })).toMatchObject({ status: 'flaky', retryStatus: 'passed', trace: first.trace });
+  expect(retryResult(first, { ...first, steps: [{ kind: 'find', label: 'Find the button', status: 'failed' }] })).toMatchObject({ status: 'warning', retryStatus: 'failed', steps: [{ status: 'warning', reason: 'The page returned HTTP 500.' }] });
+  expect(retryResult(first, { ...first, status: 'skipped' })).toMatchObject({ status: 'warning', retryStatus: 'skipped' });
+  expect(retryResult(first)).toMatchObject({ status: 'warning', trace: first.trace });
+});
 
 function project(testScript?: string) {
   const dir = mkdtempSync(join(tmpdir(), 'codedna-qa-'));

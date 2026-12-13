@@ -55,6 +55,31 @@ interface BrowserCheck {
   ai?: boolean;
 }
 
+function failurePoint(check: QaCheck): string {
+  const step = check.steps?.find((entry) => entry.status === 'failed');
+  return step
+    ? JSON.stringify([step.kind, step.nodeId, step.featureStepId, step.http?.status, step.reason ?? step.detail])
+    : JSON.stringify([check.caseKind, check.detail]);
+}
+
+/** Keep the first attempt as evidence and use the retry only to confirm its outcome. */
+export function retryResult(first: QaCheck, retry?: QaCheck): QaCheck {
+  if (retry?.status === 'failed' && failurePoint(first) === failurePoint(retry)) return { ...first, retryStatus: 'failed' };
+  const status = retry?.status === 'passed' ? 'flaky' : 'warning';
+  const detail = status === 'flaky'
+    ? 'This check failed once and then passed in a fresh browser session.'
+    : retry?.status === 'failed'
+      ? 'The retry failed differently. CodeDNA could not confirm the original failure.'
+      : 'CodeDNA could not repeat this failure in a fresh browser session.';
+  return {
+    ...first,
+    status,
+    detail,
+    ...(retry ? { retryStatus: retry.status } : {}),
+    ...(first.steps ? { steps: first.steps.map((step) => step.status === 'failed' ? { ...step, status } : step) } : {}),
+  };
+}
+
 /** Record one failing attempt and repeat a fixed failure in a fresh browser context. */
 export async function browserCheck(browser: Browser, context: QaContext, check: BrowserCheck): Promise<QaCheck> {
   const started = Date.now();
@@ -105,14 +130,13 @@ export async function browserCheck(browser: Browser, context: QaContext, check: 
         ...(saved ? { trace: `${context.runId}/${file}.zip` } : {}),
       };
     } catch (error) {
-      await stopTracing(!context.signal?.aborted);
+      await stopTracing(false);
       return {
         ...check.base,
         source,
-        status: check.ai ? 'warning' : 'failed',
-        detail: 'CodeDNA could not complete this browser check.',
-        evidence: [(error as Error).message.split('\n')[0]!],
-        ...(saved ? { trace: `${context.runId}/${file}.zip` } : {}),
+        status: context.signal?.aborted ? 'skipped' : 'warning',
+        detail: context.signal?.aborted ? 'The run was stopped.' : 'CodeDNA could not complete this browser check.',
+        ...(context.signal?.aborted ? {} : { evidence: [(error instanceof Error ? error.message : String(error)).split('\n')[0]!] }),
       };
     } finally {
       await session?.close().catch(() => undefined);
@@ -120,23 +144,14 @@ export async function browserCheck(browser: Browser, context: QaContext, check: 
   };
 
   const first = await attempt(0);
-  if (first.status !== 'failed' || context.signal?.aborted || check.canRetry?.() === false) {
-    return { ...first, durationMs: Date.now() - started };
-  }
+  const finish = (result: QaCheck) => ({ ...result, durationMs: Date.now() - started });
+  if (first.status !== 'failed') return finish(first);
+  if (context.signal?.aborted || check.canRetry?.() === false) return finish(retryResult(first));
   await pause(context);
-  if (context.signal?.aborted || check.canRetry?.() === false) return { ...first, durationMs: Date.now() - started };
+  if (context.signal?.aborted || check.canRetry?.() === false) return finish(retryResult(first));
   context.log(`  Retrying “${check.base.title}” in a fresh browser session…`);
   await check.beforeRetry?.();
+  if (context.signal?.aborted || check.canRetry?.() === false) return finish(retryResult(first));
   const retry = await attempt(1);
-  if (retry.status === 'passed' && !context.signal?.aborted) {
-    return {
-      ...first,
-      status: 'flaky',
-      retryStatus: 'passed',
-      detail: 'This check failed once and then passed in a fresh browser session.',
-      ...(first.steps ? { steps: first.steps.map((step) => step.status === 'failed' ? { ...step, status: 'flaky' } : step) } : {}),
-      durationMs: Date.now() - started,
-    };
-  }
-  return { ...first, retryStatus: retry.status, durationMs: Date.now() - started };
+  return finish(retryResult(first, context.signal?.aborted ? undefined : retry));
 }
