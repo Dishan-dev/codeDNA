@@ -3,16 +3,17 @@ export { flowTitle } from '@codedna/shared';
 
 /**
  * What the sidebar shows, worked out from `codedna analyze --json` and `.codedna/qa-report.json`.
- * No `vscode` import here, so it runs in plain tests. The rules match the web app's Home page:
- * the same parts, the same main flows, the same health and the same order.
+ * No `vscode` import here, so it runs in plain tests. The same analysis supplies the parts, flows and results.
  */
 
 /** A flow's health in one word. Colour always comes with the word. */
 export type Health = 'works' | 'broken' | 'flaky' | 'ai' | 'look' | 'reachable' | 'untested';
 export const HEALTH_LABEL: Record<Health, string> = { broken: 'Broken', flaky: 'Flaky', ai: 'AI suspicion', look: 'To look at', works: 'Passed', reachable: 'Reachable', untested: 'Not tested' };
-const ORDER: Record<Health, number> = { broken: 0, flaky: 1, ai: 2, look: 3, works: 4, reachable: 5, untested: 6 };
+const ORDER: Record<Health, number> = { broken: 0, flaky: 1, ai: 2, works: 3, look: 4, reachable: 5, untested: 6 };
+const evidenceOrder: readonly Health[] = ['broken', 'flaky', 'ai', 'look', 'works', 'reachable', 'untested'];
 
 export interface FlowItem {
+  id: string;
   feature: Feature;
   title: string;
   aiTitle?: boolean;
@@ -25,6 +26,7 @@ export interface FlowItem {
 }
 export interface PartItem {
   title: string;
+  hue?: Hue;
   flows: FlowItem[];
 }
 
@@ -121,13 +123,7 @@ export function flowChecks(report: QaReport | undefined): Map<string, QaCheck> {
   return checks;
 }
 
-export function healthOf(feature: Feature, checks: ReadonlyMap<string, QaCheck>): Health {
-  const plan = qaPlanFor(feature, { discoverPage: true, deep: true });
-  if (plan.unavailable) return 'untested';
-  const results = plan.cases.flatMap((item) => {
-    const check = checks.get(`flow:${feature.id}:${item.kind}`);
-    return check ? [check] : [];
-  });
+function healthOf(results: readonly QaCheck[]): Health {
   const ran = results.map((check) => qaStatusOf(check));
   if (!ran.some((status) => status !== 'skipped')) return 'untested';
   const worst = worstStatus(ran);
@@ -135,8 +131,8 @@ export function healthOf(feature: Feature, checks: ReadonlyMap<string, QaCheck>)
   if (worst === 'flaky') return 'flaky';
   if (results.some((check) => isAiSuspicion(check))) return 'ai';
   if (worst === 'warning') return 'look';
-  if (checks.get(`flow:${feature.id}:happy-path`)?.status === 'passed') return 'works';
-  return checks.get(`flow:${feature.id}:reach`)?.status === 'passed' ? 'reachable' : 'untested';
+  if (results.some((check) => check.id.endsWith(':happy-path') && qaStatusOf(check) === 'passed')) return 'works';
+  return results.some((check) => check.id.endsWith(':reach') && qaStatusOf(check) === 'passed') ? 'reachable' : 'untested';
 }
 
 /** Report files can be imported. Only accept CodeDNA's relative replay archive names. */
@@ -161,32 +157,40 @@ export function liveFlowCounts(checks: readonly QaCheck[], features: ReadonlyMap
   return { found: found.size, actions, links };
 }
 
-/** Every main flow, by part of the app, in the analysis' order, broken ones first within a part. */
+/** Every main flow by part, with the most urgent results at the top. */
 export function flowTree(features: readonly Feature[], report?: QaReport, includeOtherControls = false): PartItem[] {
   const checks = flowChecks(report);
-  const parts: PartItem[] = [];
+  const byPart = new Map<string, PartItem>();
   const seen = new Map<string, FlowItem>();
   for (const feature of features) {
     if (!isMain(feature) && !(includeOtherControls && ['link', 'form-action', 'event-handler'].includes(feature.entryKind))) continue;
     const title = feature.section ?? feature.area ?? 'Your app';
-    let part = parts.find((item) => item.title === title);
-    if (!part) parts.push((part = { title, flows: [] }));
-    const key = `${title}|${feature.title}|${feature.pageTitle ?? feature.page ?? ''}`;
-    const twin = seen.get(key);
+    const part = byPart.get(title) ?? { title, flows: [] };
+    byPart.set(title, part);
+    const key = JSON.stringify([title, feature.title, feature.page ?? feature.pageTitle, feature.entryKind]);
+    const results = checks.size ? qaPlanFor(feature, { discoverPage: true, deep: true }).cases.flatMap((entry) => checks.get(`flow:${feature.id}:${entry.kind}`) ?? []) : [];
+    const traces = results.filter((check) => replayFile(check.trace));
+    const trace = (traces.find((check) => qaStatusOf(check) === 'failed') ?? traces[0])?.trace;
+    const item: FlowItem = { id: feature.id, feature, title: flowTitle(feature), health: healthOf(results), slug: featureSlug(feature.key), places: 1, ...(trace ? { trace } : {}) };
+    // The sidebar groups alternate copies of a control. Testing keeps each real target.
+    const twin = includeOtherControls ? undefined : seen.get(key);
     if (twin) {
       twin.places++;
+      if (evidenceOrder.indexOf(item.health) < evidenceOrder.indexOf(twin.health)) {
+        Object.assign(twin, item, { id: twin.id, places: twin.places });
+        if (!trace) delete twin.trace;
+      }
       continue;
     }
-    const traces = qaPlanFor(feature, { discoverPage: true, deep: true }).cases
-      .map((entry) => checks.get(`flow:${feature.id}:${entry.kind}`))
-      .filter((check): check is QaCheck => !!check && !!replayFile(check.trace));
-    const trace = (traces.find((check) => qaStatusOf(check) === 'failed') ?? traces[0])?.trace;
-    const item: FlowItem = { feature, title: flowTitle(feature), health: healthOf(feature, checks), slug: featureSlug(feature.key), places: 1, ...(trace ? { trace } : {}) };
-    seen.set(key, item);
+    if (!includeOtherControls) seen.set(key, item);
     part.flows.push(item);
   }
-  for (const part of parts) part.flows.sort((a, b) => ORDER[a.health] - ORDER[b.health]);
-  return parts.filter((part) => part.flows.length);
+  const parts = [...byPart.values()];
+  for (const part of parts) {
+    part.hue = partHue(parts, part.title);
+    part.flows.sort((a, b) => ORDER[a.health] - ORDER[b.health]);
+  }
+  return parts.sort((a, b) => ORDER[a.flows[0]!.health] - ORDER[b.flows[0]!.health]);
 }
 
 /** "3 work · 1 broken", for the sidebar's header. */
@@ -194,7 +198,8 @@ export function healthSummary(parts: readonly PartItem[]): string {
   const counts: Record<Health, number> = { works: 0, broken: 0, flaky: 0, ai: 0, look: 0, reachable: 0, untested: 0 };
   for (const part of parts) for (const flow of part.flows) counts[flow.health]++;
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
-  const said = [counts.broken && `${counts.broken} broken`, counts.flaky && `${counts.flaky} flaky`, counts.ai && `${counts.ai} with AI suspicions`, counts.look && `${counts.look} to look at`, counts.works && `${counts.works} passed`, counts.reachable && `${counts.reachable} reachable`].filter(Boolean);
+  const said = [counts.broken && `${counts.broken} broken`, counts.flaky && `${counts.flaky} flaky`, counts.ai && `${counts.ai} with AI suspicions`, counts.works && `${counts.works} passed`, counts.look && `${counts.look} to look at`, counts.reachable && `${counts.reachable} reachable`].filter(Boolean);
+  if (said.length && counts.untested) said.push(`${counts.untested} untested`);
   return `${total} ${total === 1 ? 'flow' : 'flows'} found${said.length ? ` · ${said.join(' · ')}` : counts.untested ? ' · not tested yet' : ''}`;
 }
 

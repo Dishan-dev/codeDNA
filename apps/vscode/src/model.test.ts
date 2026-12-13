@@ -38,7 +38,7 @@ describe('the sidebar list', () => {
     expect(flows.find((flow) => flow.feature.id === second!.feature.id)?.health).toBe('broken');
     const part = flowTree(shop.features, report).find((item) => item.flows.some((flow) => flow.feature.id === second!.feature.id))!;
     expect(part.flows[0]?.health).toBe('broken');
-    expect(healthSummary(flowTree(shop.features, report))).toMatch(/1 broken · 1 reachable$/);
+    expect(healthSummary(flowTree(shop.features, report))).toMatch(/1 broken · 1 reachable · \d+ untested$/);
     expect(healthSummary(flowTree(shop.features))).toMatch(/flows? found · not tested yet$/);
   });
 
@@ -46,6 +46,18 @@ describe('the sidebar list', () => {
     const order = shop.features.find((item) => item.title === 'Place order')!;
     const report = { suites: [{ runner: 'flows', checks: [{ id: `flow:${order.id}:happy-path`, status: 'passed' }] }] } as QaReport;
     expect(flowTree([order], report)[0]?.flows[0]?.health).toBe('works');
+  });
+
+  it('surfaces failures on alternate controls while keeping both controls runnable', () => {
+    const order = shop.features.find((feature) => feature.title === 'Place order')!;
+    const features = ['passed', 'warning', 'ai', 'flaky', 'failed'].map((id) => ({ ...order, id, key: id }));
+    const report = { suites: [{ runner: 'flows', checks: features.map(({ id }) => ({
+      id: `flow:${id}:happy-path`,
+      status: id === 'ai' ? 'warning' : id,
+      source: id === 'ai' ? 'ai' : 'confirmed',
+    })) }] } as unknown as QaReport;
+    expect(flowTree(features, report)[0]?.flows).toMatchObject([{ id: 'passed', feature: { id: 'failed' }, health: 'broken', places: 5 }]);
+    expect(flowTree(features, report, true)[0]?.flows.map((flow) => flow.health)).toEqual(['broken', 'flaky', 'ai', 'works', 'look']);
   });
 
   it('names labelled actions using the page and the handler', () => {
