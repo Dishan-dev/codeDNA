@@ -96,7 +96,7 @@ The QA report records a run seed and a fixed browser date. Put these values in `
 
 All fields are optional. In a local terminal run with `--for-real`, CodeDNA lists the configured shell commands in its plan before asking to proceed. It runs reset and then seed before the suite, before each interactive flow, and before a retry that sends data. The commands receive `CODEDNA_QA_RUN_SEED` and `CODEDNA_QA_CLOCK`. Define the commands for your test copy. Look-only checks still block writes and leave these hooks inactive.
 
-For local browser failures, look for a `.zip` trace next to the screenshots in `.codedna/qa/`. Run `npx playwright show-trace path/to/archive.zip`, or choose **CodeDNA: Watch replay** in VS Code. For journeys that use a test account, the recording ends before sign-in. Custom request headers and deployed targets leave recording off, and the generated CI workflow uploads reports and screenshots.
+For local browser failures, CodeDNA saves the first failing attempt as a `.zip` trace next to the screenshots in `.codedna/qa/`. Choose **CodeDNA: Watch replay** in VS Code, or download the browser trace from the local report and open it with `npx playwright show-trace path/to/archive.zip`. For journeys that use a test account, the recording ends before sign-in. Custom request headers and deployed targets leave recording off. The generated CI workflow uploads reports and screenshots.
 
 ## Safety
 

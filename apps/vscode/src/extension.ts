@@ -430,10 +430,9 @@ export function activate(context: vscode.ExtensionContext): void {
         void vscode.window.showWarningMessage('The replay archive is missing from this project.');
         return;
       }
-      const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-      const execution = new vscode.ShellExecution(npx, ['--yes', 'playwright@1.58.2', 'show-trace', file], { cwd: folder.fsPath });
-      const task = new vscode.Task({ type: 'codedna' }, vscode.TaskScope.Workspace, 'Watch replay', 'CodeDNA', execution);
-      await vscode.tasks.executeTask(task).then(undefined, failed('CodeDNA couldn’t open the replay'));
+      await checkNode({ entry: bundledEntry })
+        .then(() => task(folder, 'Watch replay', 'node', [playwrightEntry(bundledEntry), 'show-trace', archive[1]]))
+        .catch(failed('CodeDNA couldn’t open the replay'));
     }),
     vscode.commands.registerCommand('codedna.changeAppUrl', async () => {
       const folder = await root();

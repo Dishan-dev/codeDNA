@@ -1,4 +1,4 @@
-import { actionWords, flowTitle, isAiSuspicion, qaCheckSummary, qaPlanFor, qaStatusOf, startsWithAction, worstStatus, type Feature, type QaCheck, type QaReport, type Step, type StepStage } from '@codedna/shared';
+import { actionWords, flowTitle, isAiSuspicion, qaCheckSummary, qaPlanFor, qaStatusOf, qaTracePath, startsWithAction, worstStatus, type Feature, type QaCheck, type QaReport, type Step, type StepStage } from '@codedna/shared';
 export { flowTitle } from '@codedna/shared';
 
 /**
@@ -137,7 +137,8 @@ function healthOf(results: readonly QaCheck[]): Health {
 
 /** Report files can be imported. Only accept CodeDNA's relative replay archive names. */
 export function replayFile(value: unknown): string | undefined {
-  return typeof value === 'string' && /^run-\d{8}-\d{6}\/[a-z0-9-]+\.zip$/.test(value) ? `.codedna/qa/${value}` : undefined;
+  const trace = qaTracePath(value);
+  return trace ? `.codedna/qa/${trace}` : undefined;
 }
 
 /** Count browser evidence so a page visit alone cannot stand in for an interaction. */

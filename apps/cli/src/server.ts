@@ -1,8 +1,10 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { createReadStream } from 'node:fs';
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import type { JourneyEdits, QaLiveRun, RepoBundle } from '@codedna/shared';
+import { qaTracePath, type JourneyEdits, type QaLiveRun, type RepoBundle } from '@codedna/shared';
 import type { AiHelper } from './ai.js';
 
 export type UiHandler = (request: IncomingMessage, response: ServerResponse) => unknown;
@@ -72,7 +74,31 @@ function readBody(request: IncomingMessage): Promise<string | undefined> {
   });
 }
 
-const sameToken = (given: string | string[] | undefined, token: string) => typeof given === 'string' && given.length === token.length && timingSafeEqual(Buffer.from(given), Buffer.from(token));
+const sameToken = (given: string | string[] | undefined, token: string) => {
+  if (typeof given !== 'string' || Buffer.byteLength(given) !== token.length) return false;
+  return timingSafeEqual(Buffer.from(given), Buffer.from(token));
+};
+
+async function sendTrace(response: ServerResponse, directory: string, trace: string, head: boolean): Promise<void> {
+  try {
+    const root = await realpath(directory);
+    const file = await realpath(join(root, trace));
+    const path = relative(root, file);
+    if (!path || isAbsolute(path) || path === '..' || path.startsWith(`..${sep}`)) throw new Error('Outside run folder.');
+    const info = await stat(file);
+    if (!info.isFile()) throw new Error('Not a file.');
+    response.writeHead(200, {
+      'Content-Type': 'application/zip', 'Content-Length': info.size,
+      'Content-Disposition': `attachment; filename="${basename(trace)}"`,
+      'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+    });
+    if (head) response.end();
+    else await pipeline(createReadStream(file), response);
+  } catch {
+    if (!response.headersSent) send(response, 404, JSON.stringify({ error: 'Browser trace not found.' }));
+    else response.destroy();
+  }
+}
 
 function listen(server: Server, port: number): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -185,6 +211,13 @@ export async function startLocalServer({ bundle, ui, port = 3737, qaReportPath, 
       }
       if (pathname === `/api/local/qa-run/${id}`) return qa ? send(response, 200, JSON.stringify(qa.status())) : send(response, 404, JSON.stringify({ error: 'No runs here.' }));
       if (pathname === `/api/local/bundle/${bundle.id}`) return send(response, 200, json);
+      const tracePrefix = `/api/local/qa-trace/${id}/`;
+      const trace = pathname.startsWith(tracePrefix) ? qaTracePath(pathname.slice(tracePrefix.length)) : undefined;
+      if (trace && qaDir) {
+        if (!fromPage()) return send(response, 403, JSON.stringify({ error: 'Only the local CodeDNA page can download this trace.' }));
+        void sendTrace(response, qaDir, trace, request.method === 'HEAD');
+        return;
+      }
       // A QA screenshot: only run-folder/file.jpg names, so nothing outside .codedna/qa can be read.
       const shot = new RegExp(`^/api/local/qa-shot/${bundle.id.replace(/[^a-z0-9-]/gi, '')}/(run-\\d{8}-\\d{6})/([a-z0-9-]+\\.jpg)$`, 'i').exec(pathname);
       if (shot) {
