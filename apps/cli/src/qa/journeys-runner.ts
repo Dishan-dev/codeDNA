@@ -29,7 +29,7 @@ import {
 } from '@codedna/shared';
 import { closeOnAbort, explainNavigationError, findTrigger, launchBrowser, pageStatusOf, pause, watchPage } from './browser.js';
 import { browserCheck, explainFailure, type BrowserAttempt } from './case-runner.js';
-import { qaSerial } from './config.js';
+import { qaInputSeed } from './config.js';
 import { FIELDS, feedbackOn, matches, pathOf, readFields, valueFor } from './flows-runner.js';
 import type { QaAccount, QaContext, QaRunner } from './types.js';
 
@@ -164,7 +164,7 @@ async function fillAccount(form: { user: Locator; password: Locator }, account: 
   return undefined;
 }
 
-async function runJourney({ page, file, number, beforeSignIn, allowSignInSend }: BrowserAttempt, context: QaContext, journey: Journey, stations: JourneyStation[], folder: string, serial: number): Promise<JourneyRun> {
+async function runJourney({ page, file, number, beforeSignIn, allowSignInSend }: BrowserAttempt, context: QaContext, journey: Journey, stations: JourneyStation[], folder: string): Promise<JourneyRun> {
   const features = new Map(context.bundle.features.map((feature) => [feature.id, feature]));
   const steps: QaStepResult[] = [];
   const watch = watchPage(page);
@@ -349,7 +349,7 @@ async function runJourney({ page, file, number, beforeSignIn, allowSignInSend }:
         const boxes = form.locator(FIELDS);
         const typed: Record<string, string> = {};
         for (const field of fields) {
-          const value = valueFor(field, 'happy-path', qaSerial(context, 10_000 + serial * 100 + station.step, number));
+          const value = valueFor(field, 'happy-path', qaInputSeed(context, `journey:${journey.id}:${station.step}`, number));
           if (value === undefined) continue;
           const box = boxes.nth(field.index);
           try {
@@ -467,7 +467,6 @@ export const journeysRunner: QaRunner = {
     const release = closeOnAbort(browser, context.signal);
     const checks: QaCheck[] = [];
     const deadline = Date.now() + context.timeoutMs;
-    let serial = 0;
     try {
       for (const journey of journeys) {
         const stations = journeyStations(journey, context.bundle.features);
@@ -492,7 +491,6 @@ export const journeysRunner: QaRunner = {
         const destructive = journeyIsDestructive(journey, context.bundle.features);
         const prepare = context.interact && !destructive ? context.prepareFlow : undefined;
         await prepare?.();
-        const journeySerial = ++serial;
         const outcome = await browserCheck(browser, context, {
           base: { ...base, ...extra },
           file: `${slug(journey.title)}-${journey.id.replace(/[^a-z0-9]/gi, '').slice(-6).toLowerCase()}`,
@@ -500,7 +498,7 @@ export const journeysRunner: QaRunner = {
           ...(prepare ? { beforeRetry: prepare } : {}),
           run: async (attempt) => {
             context.onJourney?.(journey.id, []);
-            const result = await runJourney(attempt, context, journey, stations, folder, journeySerial);
+            const result = await runJourney(attempt, context, journey, stations, folder);
             return {
               ...base,
               ...extra,

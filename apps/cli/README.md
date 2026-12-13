@@ -83,7 +83,7 @@ Each run defaults to 10 distinct page paths and 24 decisions in total. You can r
 
 Failed fixed browser checks are retried once in a fresh session. If the retry passes, the report shows **Flaky**. AI explorer findings show as **AI suspicion**. Each failed step has a short reason and a fix hint, with the original error available in Details.
 
-The QA report records a run seed and a fixed browser date. Put these values in `codedna.config.json` in the app folder to replay the same generated values and date.
+The QA report records a run seed and a fixed browser date. Put these values in `codedna.config.json` in the app folder to replay the same generated values and date. Each case uses the same values whether you run it alone or with the rest of the suite. When a configured reset runs before retrying, CodeDNA repeats the first attempt’s input values.
 
 ```json
 {

@@ -38,6 +38,8 @@ export interface QaContext {
   clock?: Date;
   /** Finish preparing local test data before a flow or a retry. */
   prepareFlow?: () => Promise<void>;
+  /** The confirmed local setup includes a reset, so a retry can reuse the first attempt's input. */
+  resetBeforeRetry?: boolean;
   /** Longest a runner may take, in milliseconds. */
   timeoutMs: number;
   log: (text: string) => void;

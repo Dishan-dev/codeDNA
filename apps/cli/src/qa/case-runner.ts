@@ -2,7 +2,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright-core';
 import type { QaCheck, QaStepKind, QaStepResult } from '@codedna/shared';
-import { openSession, pause } from './browser.js';
+import { openQaPage, openSession, pause } from './browser.js';
 import type { QaContext } from './types.js';
 
 const failures: Record<QaStepKind, [reason: string, fixHint: string]> = {
@@ -114,8 +114,7 @@ export async function browserCheck(browser: Browser, context: QaContext, check: 
       if (!number && !Object.keys(context.headers ?? {}).length && context.target !== 'deployed') {
         recording = await session.tracing.start({ screenshots: true, snapshots: true, sources: false }).then(() => true, () => false);
       }
-      const page = await session.newPage();
-      if (context.clock) await page.clock.setFixedTime(context.clock);
+      const page = await openQaPage(session, context.clock);
       const observed = await check.run({ page, number, file, beforeSignIn: async () => {
         if (!(await stopTracing(true))) throw new Error('CodeDNA could not safely stop recording before sign-in.');
       }, allowSignInSend: (allow) => { sending = allow; } });

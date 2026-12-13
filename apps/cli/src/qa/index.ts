@@ -1,4 +1,5 @@
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { QA_REPORT_VERSION, isAiSuspicion, normalizeQaCheck, normalizeQaSuite, qaStatusOf, qaTotals, qaVerdict, validateQaReport, worstStatus, type QaCheck, type QaReport, type QaStatus, type QaSuite, type RepoBundle } from '@codedna/shared';
 import { checkAccessibility } from './accessibility.js';
@@ -111,7 +112,7 @@ export async function runQa({ runners, context: given, version, confirm, questio
   let scanDuration = 0;
   const runContext: QaContext = {
     ...context,
-    ...(prepare ? { prepareFlow: prepare } : {}),
+    ...(prepare ? { prepareFlow: prepare, resetBeforeRetry: !!config.reset } : {}),
     ...(context.deep && context.appUrl ? { scanAccessibility: async (page) => {
       const location = new URL(page.url());
       if (location.origin !== new URL(context.appUrl!).origin || scanned.has(location.pathname) || context.signal?.aborted) return;
@@ -202,7 +203,13 @@ export async function runQa({ runners, context: given, version, confirm, questio
 
 export async function saveReport(report: QaReport, path: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
   // Reports are for this machine: keep the default folder out of the project's git history.
   if (path === reportPath(dirname(dirname(path)))) await writeFile(join(dirname(path), '.gitignore'), '*\n', 'utf8');
 }

@@ -5,7 +5,7 @@ import type { Locator, Page } from 'playwright-core';
 import { worstStatus, type QaCheck, type QaStatus, type QaStepResult } from '@codedna/shared';
 import { closeOnAbort, launchBrowser, mark, pause, watchPage } from './browser.js';
 import { browserCheck } from './case-runner.js';
-import { DEFAULT_EXPLORE_LIMITS, qaSerial, type ExploreLimits } from './config.js';
+import { DEFAULT_EXPLORE_LIMITS, qaInputSeed, type ExploreLimits } from './config.js';
 import { valueFor, type FormField } from './flows-runner.js';
 import type { QaContext, QaRunner } from './types.js';
 import { walkTargets } from './walk-runner.js';
@@ -280,7 +280,7 @@ async function explore(
       const target = page.locator('[' + ATTRIBUTE + '="' + turn + '-' + choice.id + '"]').first();
       let actionError = '';
       try {
-        if (decision.action === 'fill') await fillSample(target, choice, qaSerial(context, turn + 1, 0));
+        if (decision.action === 'fill') await fillSample(target, choice, qaInputSeed(context, `explore:${actionKey}`));
         else await target.click({ timeout: 3_000 });
         await page.waitForLoadState('networkidle', { timeout: 2_000 }).catch(() => undefined);
       } catch {
