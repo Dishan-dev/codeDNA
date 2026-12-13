@@ -8,6 +8,7 @@ import { scanQuality } from '@/lib/quality';
 import { cn } from '@/lib/utils';
 import { AiWording } from './ai-wording';
 import { Glossed } from './glossary';
+import { QaTraceDownload } from './qa-trace-download';
 import { useRepo } from './repo-shell';
 import { ButtonLink, Card, PageHeader, focus } from './ui';
 
@@ -40,9 +41,11 @@ function CopyPrompt({ item, cause }: { item: BrokenReport; cause?: string | unde
 
 /** One broken step: what happened, what led to it, where in the code, and a prompt to fix it. */
 export function BrokenCard({ item, onShow, showFlow }: { item: BrokenReport; onShow?: () => void; showFlow?: boolean }) {
-  const { bundle, base } = useRepo();
+  const { bundle, base, qa, ai } = useRepo();
   const shot = useShotUrl()(item.screenshot);
-  const [cause, setCause] = useState<string>();
+  const reportAt = qa.origin === 'local' ? qa.report?.createdAt : undefined;
+  const [wording, setWording] = useState<{ reportAt: string; checkId: string; text: string }>();
+  const cause = ai.wording.on && reportAt && wording?.reportAt === reportAt && wording.checkId === item.check.id ? wording.text : undefined;
   return (
     <article aria-label={`Broken: ${item.sentence}`} className="rounded-xl border border-danger/40 glass p-4 shadow-card sm:p-5">
       <p className="flex flex-wrap items-center gap-2 text-[12.5px]">
@@ -115,11 +118,16 @@ export function BrokenCard({ item, onShow, showFlow }: { item: BrokenReport; onS
           <p className="mt-2 text-[12px] text-muted">A common pattern CodeDNA recognised in the errors, not a certainty: check it against the line of code above.</p>
         </div>
       ) : null}
-      <div className="mt-3">
-        <AiWording ask={{ kind: 'broken-cause', checkId: item.check.id }} label={item.known ? 'AI’s guess for this app' : 'Likely cause'} onResult={(result) => setCause(result && result.source !== 'template' ? result.text : undefined)} />
-      </div>
+      {reportAt ? (
+        <div className="mt-3">
+          <AiWording ask={{ kind: 'broken-cause', checkId: item.check.id, reportAt }} label="What the test saw" onResult={(result) => {
+            setWording(result && result.source !== 'template' ? { reportAt, checkId: item.check.id, text: result.text } : undefined);
+          }} />
+        </div>
+      ) : null}
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <CopyPrompt item={item} cause={cause} />
+        <QaTraceDownload trace={item.check.trace} />
         {onShow && item.stepId ? (
           <button type="button" onClick={onShow} className={cn('inline-flex h-9 items-center gap-2 rounded-full border border-line bg-surface-2 px-4 text-[13.5px] font-medium text-ink hover:border-accent/60', focus)}>
             <Icon name="code" className="h-4 w-4" /> Show the code
@@ -140,9 +148,13 @@ export function BrokenPage() {
   const empty =
     verdict === 'nothing-ran'
       ? { title: 'Nothing was actually checked', text: 'Every check in the last test was skipped, so it says nothing about whether the app works. The reasons are on the Testing page.' }
-      : verdict
-        ? { title: 'Nothing broke in the last test', text: 'Every flow the tester reached worked.' }
-        : { title: 'Not tested yet', text: 'Run a test, and any step that breaks shows up here with the file and line to look at.' };
+      : verdict === 'warning'
+        ? { title: 'Some checks need a closer look', text: 'Open Testing to see the flaky checks and warnings from this run.' }
+        : verdict === 'failed'
+          ? { title: 'The run reported a failure', text: 'Open Testing to see failures that could not be tied to a traced flow.' }
+          : verdict === 'passed'
+            ? { title: 'The checks that ran passed', text: 'Open Testing to see the results for each check.' }
+            : { title: 'Not tested yet', text: 'Run a test, and any step that breaks shows up here with the file and line to look at.' };
   return (
     <>
       <ButtonLink href={base} variant="quiet" icon="back" className="-ml-2 text-sm text-muted">

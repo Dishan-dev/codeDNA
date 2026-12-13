@@ -25,7 +25,8 @@ describe('known causes of common failures', () => {
     expect(ruleOf({ steps: [{ kind: 'server', label: 'Server answers', status: 'failed', http: { method: 'POST', url: '/x', status: 404 } }] })).toBe('status-not-found');
     expect(ruleOf({ evidence: ['500 POST http://localhost:3000/checkout'] })).toBe('status-server-error');
     expect(ruleOf({ caseKind: 'double-submit', detail: 'It was saved twice.' })).toBe('case-double-submit');
-    expect(knownCause(failed({ caseKind: 'empty' }))?.fix).toContain('on the server');
+    expect(knownCause(failed({ caseKind: 'empty' }))).toBeUndefined();
+    expect(knownCause(failed({ caseKind: 'empty', detail: 'It accepted empty data: the server said OK and no message was shown.' }))?.fix).toContain('on the server');
   });
 
   it('prefers the specific database error over the plain 500 it came with', () => {

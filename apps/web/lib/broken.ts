@@ -145,8 +145,7 @@ export function fixPrompt(item: BrokenReport, framework = 'Next.js', cause?: str
     if (item.code.excerpt) lines.push('', `\`\`\`${language}`, item.code.excerpt, '```');
   }
   if (item.known) lines.push('', `Likely cause (a common pattern CodeDNA recognised): ${item.known.cause}`, `Usual fix: ${item.known.fix}`);
-  // A first guess from CodeDNA's AI wording, built only from the facts above: marked as a guess.
-  if (cause) lines.push('', `A first guess at the cause (AI, from the facts above): ${cause.replace(/\s*\n+\s*/g, ' ')}`);
+  if (cause) lines.push('', `What the test saw (AI wording): ${cause.replace(/\s*\n+\s*/g, ' ')}`);
   lines.push('', 'Explain the cause and suggest a fix.');
   return lines.join('\n');
 }

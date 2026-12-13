@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import { checkAnswer, explainAsk, readFlowTitleWording, readPartWording, type ExplainResult, type FactPacket } from '@codedna/shared';
+import { checkAnswer, explainAsk, readFlowTitleWording, readPartWording, validFailureWording, type ExplainResult, type FactPacket } from '@codedna/shared';
 import { AiDeclinedError, REWORD_PROMPT_VERSION, selectProvider, type AiProvider, type AiSettings, type RewordSchema } from './ai/provider.js';
 import { createRewordQueue, defaultQueueOptions, type RewordQueue } from './ai/queue.js';
 import { geminiProblem } from './gemini.js';
@@ -153,7 +153,11 @@ async function explainOnce(packet: FactPacket, options: ExplainOptions, key: str
   const cache = await store.cache;
   const hit = cache.entries[key];
   if (hit) {
-    return checkAnswer(hit.text, packet).ok && (packet.kind !== 'part-wording' || readPartWording(hit.text)) && (packet.kind !== 'flow-title' || readFlowTitleWording(hit.text))
+    const grounded = checkAnswer(hit.text, packet).ok;
+    const validPart = packet.kind !== 'part-wording' || readPartWording(hit.text);
+    const validTitle = packet.kind !== 'flow-title' || readFlowTitleWording(hit.text);
+    const validFailure = packet.kind !== 'broken-cause' || validFailureWording(hit.text, packet.facts);
+    return grounded && validPart && validTitle && validFailure
       ? { text: hit.text, source: 'cache', model: hit.model, facts: packet.facts }
       : { source: 'template', text: packet.template, reason: 'The saved AI wording could not be checked.' };
   }
@@ -169,6 +173,7 @@ async function explainOnce(packet: FactPacket, options: ExplainOptions, key: str
   const check = text ? checkAnswer(text, packet) : ({ ok: false, unknown: [] } as const);
   if (!check.ok) return { source: 'template', text: packet.template, reason: text ? `The AI answer named ${check.unknown.slice(0, 3).join(', ')}, which CodeDNA didn't find, so it was not shown.` : 'The AI gave no answer.' };
   if (packet.kind === 'part-wording' && !readPartWording(text)) return { source: 'template', text: packet.template, reason: 'The part name and summary were incomplete.' };
+  if (packet.kind === 'broken-cause' && !validFailureWording(text, packet.facts)) return { source: 'template', text: packet.template, reason: 'The AI wording did not stay within the recorded observation.' };
   cache.entries[key] = { text, model: provider.model, at: new Date().toISOString() };
   await store.save();
   return { text, source: 'ai', model: provider.model, facts: packet.facts };

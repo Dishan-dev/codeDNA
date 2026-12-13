@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkAnswer, namesIn } from './explain.js';
+import { checkAnswer, namesIn, validFailureWording } from './explain.js';
 
 const packet = {
   names: ['app/actions/orders.ts', 'placeOrder', 'productId', '/notes/[id]', '/api/orders', 'session'],
@@ -14,6 +14,17 @@ describe('namesIn', () => {
 
   it('leaves plain English and product names alone', () => {
     expect(namesIn('It uses JavaScript on GitHub with Next.js, e.g. to save the order. Then it shows a message (on the page).')).toEqual([]);
+  });
+});
+
+describe('QA wording', () => {
+  it('keeps the recorded HTTP result and rejects a new verdict or proposed fix', () => {
+    const facts = { status: 500 };
+    expect(validFailureWording('The server returned HTTP 500 during the request.', facts)).toBe(true);
+    expect(validFailureWording('The server returned HTTP 200.', facts)).toBe(false);
+    expect(validFailureWording('The test passed.', facts)).toBe(false);
+    expect(validFailureWording('The request failed because the database is down.', facts)).toBe(false);
+    expect(validFailureWording('Fix: change the handler.', facts)).toBe(false);
   });
 });
 
