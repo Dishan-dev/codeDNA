@@ -99,7 +99,8 @@ it('runs deeper cases against a form in the real browser and reports accessibili
   const root = await mkdtemp(join(tmpdir(), 'codedna-deep-'));
   const sent: URLSearchParams[] = [];
   const slow = '<div id="loading" role="progressbar" aria-label="Saving" hidden>Saving…</div>';
-  const form = `<main><h1>Write a note</h1><form>
+  const form = `<style>.phone-only { display: none } @media (max-width: 480px) { .phone-only { display: inline-block } }</style>
+  <main><h1>Write a note</h1><button class="phone-only"></button><form>
     <label>Name <input name="name" required></label>
     <label>Quantity <input name="quantity" type="number" min="0" max="10" step="0.5" required></label>
     <button type="submit">Save note</button>${slow}<p role="alert" id="error"></p>
@@ -146,7 +147,8 @@ it('runs deeper cases against a form in the real browser and reports accessibili
     expect(look.report.suites.find((suite) => suite.runner === 'flows')?.checks.map((check) => check.caseKind)).toEqual(['reach', 'mobile-reach', 'deep-link']);
     expect(sent).toHaveLength(0);
     expect(look.report.suites.find((suite) => suite.runner === 'accessibility')?.checks).toEqual(expect.arrayContaining([
-      expect.objectContaining({ page: '/', status: 'passed' }),
+      expect.objectContaining({ page: '/', status: 'passed', id: 'accessibility:/:scan' }),
+      expect.objectContaining({ page: '/', status: 'warning', id: 'accessibility:/:phone:button-name' }),
       expect.objectContaining({ page: '/thanks', status: 'warning', id: 'accessibility:/thanks:button-name' }),
     ]));
     const full = await run(true);

@@ -3,9 +3,10 @@
 // Parts of this file run inside the page (page.evaluate), so they use the browser's types.
 import { access, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { Locator, Page } from 'playwright-core';
 import { boundaryRules, featureStepFor, isDestructiveFlow, isParameterizedPage, qaPlanFor, ruleText, worstStatus, type Feature, type QaCasePlan, type QaCheck, type QaHttp, type QaPlan, type QaStatus, type QaStepKind, type QaStepResult, type QaSuite, type ValidationRule } from '@codedna/shared';
-import { closeOnAbort, explainNavigationError, findTrigger, launchBrowser, mark, pageStatusOf, pause, watchPage, type WatchMark } from './browser.js';
+import { closeOnAbort, explainNavigationError, findTrigger, launchBrowser, mark, pageStatusOf, pause, watchPage, type SentRequest, type WatchMark } from './browser.js';
 import { browserCheck } from './case-runner.js';
 import { qaInputSeed } from './config.js';
 import { blockWrites, directPage, installFault, isFault, isMobileCase, mobileProblem, phoneOptions, waitForRecovery } from './deep-cases.js';
@@ -152,6 +153,27 @@ export const matches = (path: string, pattern: string) => new RegExp(`^${pattern
 
 const signInPage = /(?:^|\/)(?:log-?in|sign-?in|auth)(?:\/|$)/i;
 
+async function distinctCreations(requests: readonly SentRequest[], origin: string, path: string): Promise<number> {
+  const creations = requests.flatMap((request) => request.creation && request.creation.url() === new URL(path, origin).href ? [request.creation] : []);
+  if (creations.length < 2) return 0;
+  const ids = await Promise.all(creations.slice(0, 4).map(async (response): Promise<{ path?: string; id?: string }> => {
+    const headers = response.headers();
+    const location = headers.location && URL.canParse(headers.location, response.url()) ? new URL(headers.location, response.url()) : undefined;
+    if (location?.origin === origin && location.pathname !== path) return { path: location.pathname };
+    if (!/^application\/json\b/i.test(headers['content-type'] ?? '') || Number(headers['content-length'] ?? '0') > 8_192) return {};
+    const body = await Promise.race([response.body().catch(() => undefined), delay(1_000, undefined, { ref: false })]);
+    if (!body || body.byteLength > 8_192) return {};
+    try {
+      const value = JSON.parse(body.toString()) as { id?: unknown } | null;
+      const id = value?.id;
+      return (typeof id === 'number' && Number.isSafeInteger(id)) || (typeof id === 'string' && id.trim() && id.length <= 120) ? { id: String(id) } : {};
+    } catch {
+      return {};
+    }
+  }));
+  return Math.max(new Set(ids.flatMap((key) => key.path ?? [])).size, new Set(ids.flatMap((key) => key.id ?? [])).size);
+}
+
 interface CaseRun {
   /** The case didn't apply here (e.g. no field with a format to get wrong). */
   skipped?: boolean;
@@ -182,7 +204,8 @@ async function runCase(page: Page, context: QaContext, feature: Feature, plan: Q
     ...(plan.expectations.sendsData || plan.expectations.request ? ([['request', 'Send to the server'], ['server', 'Server answers']] as [QaStepKind, string][]) : []),
     ['result', 'What happens next'],
   ];
-  const seen = watchPage(page);
+  const localDoubleSubmit = kind === 'double-submit' && context.target === 'local';
+  const seen = watchPage(page, localDoubleSubmit);
   const shoot = () => page.screenshot({ path: shotPath, type: 'jpeg', quality: 60 }).catch(() => undefined);
   const finish = async (label: string, status: QaStatus, detail: string): Promise<CaseRun> => {
     add('result', label, status, detail);
@@ -254,6 +277,7 @@ async function runCase(page: Page, context: QaContext, feature: Feature, plan: Q
 
   // 2. Find what starts the flow.
   let control = await findTrigger(page, trigger);
+  if (kind === 'reach' && response?.ok() && !seen.pageErrors.length && !seen.serverErrors.length) await context.scanAccessibility?.(page, mobile ? 'phone' : undefined);
   if (mobile) {
     const problem = await mobileProblem(page, control);
     if (problem) {
@@ -487,7 +511,11 @@ async function runCase(page: Page, context: QaContext, feature: Feature, plan: Q
     else detail = 'The second send wasn’t accepted.';
   } else if (testCase.kind === 'double-submit') {
     const count = matching.length;
-    [result, detail] = count > 1 ? ['warning', `Pressing twice sent ${count} requests. Disable the button while it sends.`] : ['passed', count ? 'Sent once.' : 'Nothing was sent, so double sending couldn’t happen here.'];
+    const created = localDoubleSubmit && wanted?.method === 'POST' && wanted.path && !wanted.path.includes('*') ? await distinctCreations(matching, origin, wanted.path) : 0;
+    if (created > 1) {
+      [result, detail] = ['failed', `Pressing twice created ${created} different records. The server returned HTTP 201 for each.`];
+      evidence.push(detail);
+    } else [result, detail] = count > 1 ? ['warning', `Pressing twice sent ${count} requests. Review whether the app creates more than one record.`] : ['passed', count ? 'Sent once.' : 'Nothing was sent, so double sending couldn’t happen here.'];
   } else if (shouldRefuse) {
     if (feedback) detail = `Refused with a message. ${feedback}`;
     else if (accepted) [result, detail] = ['failed', `It accepted ${testCase.kind === 'empty' ? 'empty' : testCase.kind === 'boundary' ? 'a value past the limit' : 'wrongly formatted'} data: the server said OK and no message was shown.${testCase.kind === 'boundary' && boundaryNote ? ` (${boundaryNote}.)` : ''}`];
@@ -620,12 +648,13 @@ export const flowsRunner: QaRunner = {
           const started = Date.now();
           const runVariant = async (value?: number): Promise<QaCheck> => {
             const inputCase = JSON.stringify([id, value ?? null]);
-            const sessionContext = !testCase.acts ? { ...context, interact: false } : context;
+            const lookOnlySession = !testCase.acts || isFault(testCase.kind) || testCase.kind === 'refresh-midway';
+            const sessionContext = lookOnlySession ? { ...context, interact: false } : context;
             return browserCheck(browser, sessionContext, {
               base,
               file: value === undefined ? file : `${file}-${String(value).replace('.', '-')}`,
               ...(phone && isMobileCase(testCase.kind) ? { browserOptions: phone } : {}),
-              ...(isFault(testCase.kind) ? { browserOptions: { serviceWorkers: 'block' } as const } : {}),
+              ...(testCase.kind === 'back-after-submit' ? { browserOptions: { serviceWorkers: 'block' } as const } : {}),
               canRetry: () => Date.now() < deadline,
               ...(testCase.acts && context.prepareFlow ? { beforeRetry: context.prepareFlow } : {}),
               run: async ({ page, number, file }) => {

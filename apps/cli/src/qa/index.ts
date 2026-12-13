@@ -113,12 +113,13 @@ export async function runQa({ runners, context: given, version, confirm, questio
   const runContext: QaContext = {
     ...context,
     ...(prepare ? { prepareFlow: prepare, resetBeforeRetry: !!config.reset } : {}),
-    ...(context.deep && context.appUrl ? { scanAccessibility: async (page) => {
+    ...(context.deep && context.appUrl ? { scanAccessibility: async (page, viewport) => {
       const location = new URL(page.url());
-      if (location.origin !== new URL(context.appUrl!).origin || scanned.has(location.pathname) || context.signal?.aborted) return;
-      scanned.add(location.pathname);
+      const key = JSON.stringify([location.pathname, viewport]);
+      if (location.origin !== new URL(context.appUrl!).origin || scanned.has(key) || context.signal?.aborted) return;
+      scanned.add(key);
       const started = Date.now();
-      accessibility.push(...await checkAccessibility(page, location.pathname));
+      accessibility.push(...await checkAccessibility(page, location.pathname, viewport));
       scanDuration += Date.now() - started;
     } } : {}),
   };

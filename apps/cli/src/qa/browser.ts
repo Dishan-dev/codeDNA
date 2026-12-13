@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, BrowserContextOptions, LaunchOptions, Locator, Page } from 'playwright-core';
+import type { Browser, BrowserContext, BrowserContextOptions, LaunchOptions, Locator, Page, Request, Response } from 'playwright-core';
 import { QA_OWNER_LINE, QA_OWNER_PATH, ownerFileAllows, qaTargetOf, type QaTrigger } from '@codedna/shared';
 import type { QaContext } from './types.js';
 
@@ -21,7 +21,7 @@ export const pause = (context: QaContext) => (context.target === 'deployed' ? ne
  * sign-in with the learner's test account.
  */
 export async function openSession(browser: Browser, context: QaContext, options?: BrowserContextOptions, allowSend: () => boolean = () => false): Promise<BrowserContext> {
-  const session = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
+  const session = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options, ...(!context.interact ? { serviceWorkers: 'block' } : {}) });
   const origin = context.appUrl ? new URL(context.appUrl).origin : undefined;
   const hasPrivateHeaders = Object.keys(context.headers ?? {}).length > 0;
   await session.route('**/*', async (route) => {
@@ -192,6 +192,8 @@ export interface SentRequest {
   status?: number;
   /** The field names the request carried (never their values). */
   fields?: string[];
+  /** Used only in memory to tell whether two submissions created different records. */
+  creation?: Response;
 }
 
 const MAX_FIELDS = 30;
@@ -229,10 +231,11 @@ export function fieldNamesOf(body: string | null | undefined, contentType = ''):
 }
 
 /** Problems a page shows while it runs, and the requests it sends. */
-export function watchPage(page: Page) {
+export function watchPage(page: Page, observeCreation = false) {
   // A missing favicon is the browser asking, not the app failing.
   const noise = (url: string) => /\/favicon\.ico(?:$|\?)/.test(url);
   const seen = { consoleErrors: [] as string[], pageErrors: [] as string[], serverErrors: [] as string[], failedRequests: [] as string[], sent: [] as SentRequest[] };
+  const requests = new WeakMap<Request, SentRequest>();
   page.on('console', (message) => {
     if (message.type() === 'error' && !noise(message.location().url)) seen.consoleErrors.push(message.text().slice(0, 300));
   });
@@ -240,8 +243,11 @@ export function watchPage(page: Page) {
   page.on('response', (response) => {
     const request = response.request();
     if (response.status() >= 500 && !noise(response.url())) seen.serverErrors.push(`${response.status()} ${request.method()} ${response.url()}`.slice(0, 300));
-    const sent = seen.sent.find((item) => item.url === request.url() && item.method === request.method() && item.status === undefined);
-    if (sent) sent.status = response.status();
+    const sent = requests.get(request);
+    if (sent) {
+      sent.status = response.status();
+      if (observeCreation && sent.method === 'POST' && sent.status === 201) sent.creation = response;
+    }
   });
   page.on('requestfailed', (request) => {
     const reason = request.failure()?.errorText ?? '';
@@ -251,7 +257,9 @@ export function watchPage(page: Page) {
   page.on('request', (request) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return;
     const fields = fieldNamesOf(request.postData(), request.headers()['content-type'] ?? '');
-    seen.sent.push({ method: request.method(), url: request.url(), ...(fields.length ? { fields } : {}) });
+    const sent = { method: request.method(), url: request.url(), ...(fields.length ? { fields } : {}) };
+    requests.set(request, sent);
+    seen.sent.push(sent);
   });
   return seen;
 }

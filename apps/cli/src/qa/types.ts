@@ -26,7 +26,7 @@ export interface QaContext {
   discoverPages?: boolean;
   /** Include the additional mobile, recovery, and accessibility cases. */
   deep?: boolean;
-  scanAccessibility?: (page: Page) => Promise<void>;
+  scanAccessibility?: (page: Page, viewport?: 'phone') => Promise<void>;
   /** Extra headers for the app's own requests only (e.g. a preview's protection bypass). */
   headers?: Record<string, string>;
   /** Only these features' flows; all when absent. */
