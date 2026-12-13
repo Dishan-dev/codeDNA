@@ -137,6 +137,10 @@ export class FlowTests implements vscode.Disposable {
   }
 
   private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken, mode: Mode, live?: LiveOptions): Promise<void> {
+    if (!vscode.workspace.isTrusted) {
+      void vscode.window.showWarningMessage('Trust the workspace before CodeDNA tests your app.');
+      return;
+    }
     if (this.running) {
       void vscode.window.showInformationMessage('CodeDNA is already testing. Wait for it to finish, or stop it.');
       return;

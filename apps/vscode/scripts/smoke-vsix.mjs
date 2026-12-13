@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, cp, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 
 const extension = fileURLToPath(new URL('..', import.meta.url));
 const root = join(extension, '..', '..');
@@ -15,7 +16,7 @@ const parent = await realpath(tmpdir());
 const directory = await mkdtemp(join(parent, 'codedna-vsix-'));
 const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', FORCE_COLOR: '0' };
 const children = [];
-const timeout = AbortSignal.timeout(150_000);
+const timeout = globalThis.AbortSignal.timeout(150_000);
 const launchedAt = performance.now();
 let phase = 'extract the VSIX';
 let appLog = '';
@@ -24,7 +25,7 @@ let log = '';
 async function get(url) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await fetch(url, { headers: { connection: 'close' }, signal: timeout });
+      return await globalThis.fetch(url, { headers: { connection: 'close' }, signal: timeout });
     } catch (error) {
       if (attempt === 3 || timeout.aborted || !['ECONNRESET', 'ECONNREFUSED'].includes(error.cause?.code)) throw error;
       await delay(250);
@@ -37,7 +38,17 @@ try {
   if (process.platform === 'win32') execFileSync('tar.exe', ['-xf', archive, '-C', directory]);
   else execFileSync('unzip', ['-q', archive, '-d', directory]);
 
-  const entry = join(directory, 'extension/dist/cli/dist/cli.js');
+  phase = 'check the installed extension and its bundled CLI';
+  const installed = join(directory, 'extension');
+  const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
+  assert.equal(manifest.contributes.configuration.properties['codedna.command'].default, '');
+  const primary = manifest.contributes.menus['view/title'].filter((entry) => entry.group?.startsWith('navigation'));
+  assert.deepEqual(primary.map((entry) => entry.command), ['codedna.testMyApp']);
+  await access(join(installed, manifest.main));
+  const entry = join(installed, 'dist/cli/dist/cli.js');
+  const installer = join(installed, 'dist/cli/node_modules/playwright-core/cli.js');
+  await access(join(installed, 'dist/cli/node_modules/events/package.json'));
+  assert.match(execFileSync(process.execPath, [installer, '--version'], { cwd: installed, env, timeout: 15_000, encoding: 'utf8' }), /Version \d+\.\d+/);
   phase = 'load the packaged test data generator';
   const inputs = pathToFileURL(join(directory, 'extension/dist/cli/dist/qa/generated-inputs.js')).href;
   const { generatedInputs } = await import(inputs);
@@ -92,11 +103,14 @@ try {
   assert.ok(asset && (await get(new URL(asset, page))).ok);
   const base = new URL(page).origin + '/api/local';
   const id = new URL(page).pathname.split('/').at(-1);
+  const bundle = await (await get(base + '/bundle/' + id)).json();
+  assert.ok(bundle.learningPath?.startHere.length, 'The packaged CLI must supply the graph learning path.');
+  assert.equal((await get(page + '/learn')).status, 200);
   phase = 'start the deeper look-only browser run';
   const session = await (await get(base + '/qa-session/' + id)).json();
   assert.equal(session.deep, true);
   const endpoint = base + '/qa-run/' + id;
-  const started = await fetch(endpoint, {
+  const started = await globalThis.fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-codedna-token': session.token, connection: 'close' },
     body: JSON.stringify({ url: appUrl, mode: 'look', discoverPages: true, deep: true, featureIds: [feature.id] }),

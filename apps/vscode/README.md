@@ -6,9 +6,10 @@ See what people can do in your Next.js app, follow each flow through the code, a
 
 ## What it does
 
-- **Test my app.** Open the app in a trusted workspace and select **Test my app** in the CodeDNA sidebar. CodeDNA finds the app folder, shows its flows, and starts its dev script if it needs to. The first run looks for controls and follows links. Results stream into Testing as the browser runs.
+- **Test my app.** Open a test copy in a trusted workspace and select **Test my app** in the CodeDNA sidebar. CodeDNA remembers your confirmation for that app in the workspace. It finds the app folder, starts the dev script if needed, and looks for controls and follows links. Results stream into Testing as the browser runs.
 - **Flows sidebar.** Learn what a person can do in each part of the app. The sidebar shows test statuses after a run. **Reachable** means the browser found the control. **Passed** means the expected outcome passed.
-- **Follow a flow through the code.** Expand a flow for plain-language steps and their source locations in the tooltips. Click a step to open its line of code.
+- **Follow a flow through the code.** Click a flow to open its starting line. Expand it for plain-language steps and hover over a step to open the source locations in its tooltip.
+- **Polish Flow Name with AI.** This optional right-click action sends the flow’s short control label, page and handler name to the provider you configured for CodeDNA. CodeDNA uses its own wording if the provider is unavailable or returns a name it can’t verify.
 - **The full app in a tab.** “Open CodeDNA” shows the CodeDNA page for this folder (the transit maps, the stories, Testing and Learn) in a VS Code tab. “Show in CodeDNA” on a flow opens that flow’s map.
 - **Flows in the Testing panel.** Every flow is a test, grouped by part of the app, with its cases under it. Press ▶ on one flow, a part, or all of them (also ▶ in the sidebar). Results come in one by one as the browser works, with a ✓ or ✕ in the editor's gutter where each flow starts.
 - **Flaky checks and browser replays.** A check that fails and then passes on retry shows as **Flaky** in the Flows sidebar and as a warning in Problems. The Testing output includes the reason and evidence. Right-click a flow with a saved trace and choose **Watch replay**, or run **CodeDNA: Watch replay** from the Command Palette.
@@ -34,7 +35,7 @@ For the full night-transit look, open **Preferences: Color Theme** from the Comm
 - Live Flow Checks need a CodeDNA CLI build that supports the visible browser option and a desktop session that can open the browser.
 - An app CodeDNA can read: Next.js App Router works best.
 
-Your code is read on this computer only; nothing is uploaded.
+Analysis and browser tests run on the workspace host. The optional AI wording action uses the provider configured for the local CLI.
 
 ## Settings
 

@@ -21,7 +21,7 @@ import { execFileSync, execSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { fileURLToPath, URL } from 'node:url';
+import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 
 const cliDir = fileURLToPath(new URL('..', import.meta.url));
 const root = join(cliDir, '..', '..');
@@ -182,7 +182,9 @@ function bundleRuntime() {
   const copy = (name, from) => {
     if (name.startsWith('@codedna/')) return;
     const lookup = createRequire(join(from, 'package.json'));
-    const manifestPath = lookup.resolve.paths(name)?.map((folder) => join(folder, name, 'package.json')).find(existsSync);
+    // A dependency such as graphology's `events` can share a name with a Node built-in.
+    // Ask for lookup paths for its manifest so Node resolves it as a package.
+    const manifestPath = lookup.resolve.paths(`${name}/package.json`)?.map((folder) => join(folder, name, 'package.json')).find(existsSync);
     if (!manifestPath) fail(`The runtime dependency ${name} is missing. Install the workspace dependencies and try again.`);
     const source = dirname(realpathSync(manifestPath));
     const pkg = readJson(join(source, 'package.json'));
@@ -235,11 +237,17 @@ for (const needed of ['package/dist/cli.js', 'package/web/.next/BUILD_ID', 'pack
 // No secrets and no paths from this machine in any packed file. Secret values are compared, never printed.
 const secrets = [];
 const envFile = join(webDir, '.env.local');
-if (existsSync(envFile))
+if (existsSync(envFile)) {
+  const geminiModule = join(stage, 'node_modules', '@codedna', 'node', 'dist', 'gemini.js');
+  const { GEMINI_DEFAULT_MODEL } = await import(pathToFileURL(geminiModule).href);
   for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
-    const value = /^\s*[A-Z0-9_]+\s*=\s*(.+?)\s*$/.exec(line)?.[1]?.replace(/^["']|["']$/g, '');
+    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.+?)\s*$/.exec(line);
+    const value = match?.[2]?.replace(/^["']|["']$/g, '');
+    // The shipped default is an identifier documented in the package itself.
+    if (match?.[1] === 'CODEDNA_GEMINI_MODEL' && value === GEMINI_DEFAULT_MODEL) continue;
     if (value && value.length >= 8) secrets.push(value);
   }
+}
 for (const name of ['GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'CODEDNA_GITHUB_APP_PRIVATE_KEY', 'NPM_TOKEN']) if ((process.env[name] ?? '').length >= 8) secrets.push(process.env[name]);
 const machinePaths = [root, root.replaceAll('\\', '/'), root.replaceAll('\\', '\\\\'), process.env.USERPROFILE, process.env.HOME].filter((path) => path && path.length > 3);
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]));
@@ -257,6 +265,7 @@ if (vscode) {
   for (const name of ['next', 'react', 'playwright-core', 'typescript']) {
     if (!existsSync(join(stage, 'node_modules', name, 'package.json'))) fail(`The VS Code runtime is missing ${name}.`);
   }
+  if (!listing.includes('package/node_modules/playwright-core/cli.js')) fail('The VS Code runtime is missing the Chromium installer.');
   log(`Bundled the VS Code CLI and learning app into ${relative(root, stage)}.`);
   process.exit(0);
 }

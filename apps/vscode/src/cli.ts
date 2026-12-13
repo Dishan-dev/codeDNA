@@ -1,5 +1,6 @@
 import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { access, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { RepoAnalysis } from '@codedna/shared';
 import { serverUrlFrom, shellQuote, type CliCommand } from './model.js';
@@ -43,9 +44,17 @@ export function supportsNode(version: string): boolean {
   return (major === 20 && minor >= 19) || (major === 22 && minor >= 13) || major >= 24;
 }
 
+/** The development host can use a sibling checkout. Installed copies stay self-contained. */
+export function defaultCliEntry(installed: string, checkout: string, development: boolean): string {
+  return development && existsSync(checkout) ? checkout : installed;
+}
+
 let checkedNode: Promise<void> | undefined;
-export function checkNode(command: CliCommand): Promise<void> {
-  if (typeof command === 'string') return Promise.resolve();
+export async function checkNode(command: CliCommand): Promise<void> {
+  if (typeof command === 'string') return;
+  await access(command.entry).catch(() => {
+    throw new TestStartError('output', 'CodeDNA’s bundled CLI is missing. Reinstall the extension or set CodeDNA: Command.');
+  });
   return checkedNode ??= new Promise<void>((resolve, reject) => {
     execFile('node', ['--version'], { windowsHide: true, timeout: 4000 }, (error, output) => {
       if (!error && supportsNode(output)) resolve();

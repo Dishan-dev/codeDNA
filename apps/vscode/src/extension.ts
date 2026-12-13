@@ -1,9 +1,8 @@
 import * as vscode from 'vscode';
-import { existsSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, sep } from 'node:path';
 import { qaTargetOf, validateQaReport, type QaReport, type RepoAnalysis } from '@codedna/shared';
-import { analyze, checkNode, playwrightEntry } from './cli.js';
+import { analyze, checkNode, defaultCliEntry, playwrightEntry } from './cli.js';
 import { answers, LocalRuns, localAppTitle } from './api.js';
 import { findDevScript, pickAppFolder } from './dev-script.js';
 import { startDevServer } from './dev-server.js';
@@ -221,8 +220,8 @@ export function activate(context: vscode.ExtensionContext): void {
   const panel = new AppPanel(log, context.extensionUri);
   const installed = vscode.Uri.joinPath(context.extensionUri, 'dist', 'cli', 'dist', 'cli.js').fsPath;
   const checkout = vscode.Uri.joinPath(context.extensionUri, '..', 'cli', 'dist', 'cli.js').fsPath;
-  const bundledEntry = existsSync(installed) || !existsSync(checkout) ? installed : checkout;
-  const command = (folder: vscode.Uri) => cliCommand(config(folder).get<string>('command'), bundledEntry);
+  const bundledEntry = defaultCliEntry(installed, checkout, context.extensionMode !== vscode.ExtensionMode.Production);
+  const command = (folder: vscode.Uri) => cliCommand(vscode.workspace.isTrusted ? config(folder).get<string>('command') : undefined, bundledEntry);
   function task(folder: vscode.Uri, title: string, executable: string, args: string[]) {
     const execution = new vscode.ProcessExecution(executable, args, { cwd: folder.fsPath });
     const job = new vscode.Task({ type: 'codedna' }, vscode.workspace.getWorkspaceFolder(folder) ?? vscode.TaskScope.Workspace, title, 'CodeDNA', execution);
@@ -472,6 +471,10 @@ export function activate(context: vscode.ExtensionContext): void {
       if (folder) await panel.url(command(folder), folder.fsPath).then((url) => vscode.env.openExternal(vscode.Uri.parse(url)), failed('CodeDNA didn’t open'));
     }),
     vscode.commands.registerCommand('codedna.test', async () => {
+      if (!vscode.workspace.isTrusted) {
+        void vscode.window.showWarningMessage('Trust the workspace before running its tests.');
+        return;
+      }
       const folder = await root();
       if (!folder) return;
       const runner = command(folder);
