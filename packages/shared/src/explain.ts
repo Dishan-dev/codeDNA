@@ -53,7 +53,13 @@ export function readExplainAsk(value: unknown): ExplainAsk | string {
   return 'Unknown kind of explanation.';
 }
 
-/** Names a piece of text mentions that look like code: paths, routes, `code`, camelCase and snake_case words. */
+/** Product and tech words that look like code names but are plain English in an answer. */
+const PLAIN_WORDS = new Set(['JavaScript', 'TypeScript', 'GitHub', 'GitLab', 'NextAuth', 'NextJS', 'PostgreSQL', 'MySQL', 'MongoDB', 'GraphQL', 'OpenAPI', 'YouTube', 'LinkedIn', 'PayPal', 'WordPress', 'iPhone', 'iPad', 'macOS', 'iOS', 'eBay', 'OAuth', 'Next.js', 'Node.js', 'Vue.js', 'e.g', 'i.e', 'JSON', 'HTML', 'CSS', 'HTTP', 'HTTPS', 'URL', 'API', 'SQL', 'ID', 'UI', 'OK']);
+
+/**
+ * Names a piece of text mentions that look like code: `code`, paths, routes, file names,
+ * camelCase, snake_case, CONSTANT_CASE, multi-word PascalCase, dotted names and calls.
+ */
 export function namesIn(text: string): string[] {
   const found = new Set<string>();
   for (const match of text.matchAll(/`([^`]{1,80})`/g)) found.add(match[1]!.trim());
@@ -61,16 +67,45 @@ export function namesIn(text: string): string[] {
   for (const match of text.matchAll(/(?:^|[\s(“"'])(\/[\w[\]/-]*[\w\]])/g)) found.add(match[1]!);
   for (const match of text.matchAll(/\b[\w-]+\.(?:tsx?|jsx?|mjs|cjs|json)\b/g)) found.add(match[0]);
   for (const match of text.matchAll(/\b[a-z]+(?:[A-Z][a-z0-9]*)+\b|\b[a-z]+(?:_[a-z0-9]+)+\b/g)) found.add(match[0]);
-  return [...found];
+  for (const match of text.matchAll(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)) found.add(match[0]);
+  for (const match of text.matchAll(/\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+\b/g)) found.add(match[0]);
+  for (const match of text.matchAll(/\b([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)(?=[^\w.]|\.(?:\s|$)|$)/g)) if (!/\.(?:tsx?|jsx?|mjs|cjs|json)$/.test(match[1]!)) found.add(match[1]!);
+  for (const match of text.matchAll(/\b([A-Za-z_$][\w$]*)\(\)?/g)) if (text[match.index! + match[1]!.length] === '(') found.add(match[1]!);
+  return [...found].filter((name) => !PLAIN_WORDS.has(name));
+}
+
+/** A route with [params] as a pattern, so `/notes/42` is known when `/notes/[id]` is. */
+function routePattern(route: string): RegExp | undefined {
+  if (!route.startsWith('/') || !route.includes('[')) return undefined;
+  const source = route
+    .split('/')
+    .map((segment) => (/^\[\[?\.\.\./.test(segment) ? '.+' : /^\[.+\]$/.test(segment) ? '[^/]+' : segment.replace(/[.*+?^${}()|\\]/g, '\\$&')))
+    .join('/');
+  return new RegExp(`^${source}$`);
+}
+
+/** Every string inside the facts, however deep. */
+function factStrings(value: unknown, into: string[] = []): string[] {
+  if (typeof value === 'string') into.push(value);
+  else if (Array.isArray(value)) value.forEach((item) => factStrings(item, into));
+  else if (value && typeof value === 'object') Object.entries(value).forEach(([key, item]) => (into.push(key), factStrings(item, into)));
+  return into;
 }
 
 /**
- * The output check: every code-like name in the answer must be in the packet. A path also passes
- * when the packet has it, a route when the packet has it with or without [params].
+ * The grounding check: every code-like name in the answer (file, function, route, field) must
+ * be in the packet, either in its names or written in its facts. A path also passes by its last
+ * part, a route when the packet has it with [params], a dotted name or call when all its parts
+ * are known. Anything else means the answer made a name up, and the template is used instead.
  */
-export function checkAnswer(text: string, packet: Pick<FactPacket, 'names'>): { ok: true } | { ok: false; unknown: string[] } {
-  const known = new Set(packet.names.flatMap((name) => [name, name.toLowerCase(), name.split('/').pop() ?? name]));
-  const unknown = namesIn(text).filter((name) => !known.has(name) && !known.has(name.toLowerCase()));
+export function checkAnswer(text: string, packet: Pick<FactPacket, 'names'> & { facts?: Record<string, unknown> }): { ok: true } | { ok: false; unknown: string[] } {
+  const fromFacts = packet.facts ? factStrings(packet.facts).flatMap((value) => [value, ...namesIn(value)]) : [];
+  const all = [...packet.names, ...fromFacts];
+  const known = new Set(all.flatMap((name) => [name, name.toLowerCase(), name.split('/').pop() ?? name]));
+  const patterns = all.flatMap((name) => routePattern(name) ?? []);
+  const isKnown = (name: string): boolean =>
+    known.has(name) || known.has(name.toLowerCase()) || patterns.some((pattern) => pattern.test(name)) || (/^[\w$]+(?:\.[\w$]+)+$/.test(name) && name.split('.').every((part) => known.has(part) || known.has(part.toLowerCase())));
+  const unknown = namesIn(text).filter((name) => !isKnown(name));
   return unknown.length ? { ok: false, unknown } : { ok: true };
 }
 
