@@ -219,7 +219,7 @@ function Prediction({ lesson, feature, question, onNext, nextLabel }: { lesson: 
           </div>
         ) : (
           <button type="button" className={buttonClass('primary')} disabled={!selected} onClick={() => {
-            dispatch({ type: 'challenge.answered', lessonId: lesson.id, featureKey: lesson.featureKey, challengeId: question.id, concepts: question.concepts, correct });
+            dispatch({ type: 'challenge.answered', lessonId: lesson.id, featureKey: lesson.featureKey, challengeId: question.id, concepts: question.concepts, correct, review: { contentHash: lesson.contentHash, answeredAt: Date.now() } });
             setRevealed(true);
           }}>Check my guess</button>
         )}

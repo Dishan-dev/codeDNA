@@ -5,6 +5,8 @@ export { CONCEPT_TINT, CONFIDENCE, STAGES } from './meta.js';
 export type { IconName } from './meta.js';
 export { applyEvent, continueTarget, dayString, emptyProgress, masteryOf, pathStates, reconcile, touchStreak, XP } from './progress.js';
 export type { PathItem, PathState } from './progress.js';
+export { dueReviews } from './reviews.js';
+export type { DueReview } from './reviews.js';
 export { branchAt, conditionText, defaultChoices, outcomesOf, visibleSteps } from './story.js';
 export type { Choices } from './story.js';
 export { StoryPlayer, useReducedMotion } from './story-player.js';
