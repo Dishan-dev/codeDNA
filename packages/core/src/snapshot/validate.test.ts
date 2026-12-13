@@ -30,9 +30,12 @@ describe('languageOf / isAnalyzablePath', () => {
     expect(languageOf('.env.local')).toBeNull();
     expect(languageOf('logo.png')).toBeNull();
   });
-  it('skips dependencies, build output and bundles', () => {
+  it('skips dependencies, build output, bundles and generated CodeDNA specs', () => {
     for (const path of ['node_modules/x/index.js', 'apps/web/.next/server.js', 'dist/index.js', 'public/vendor.min.js', 'build/a.ts'])
       expect(isAnalyzablePath(path), path).toBe(false);
+    expect(isAnalyzablePath('tests/codedna/save-note.spec.ts')).toBe(false);
+    expect(isAnalyzablePath('apps/web/tests/codedna/open-report.spec.ts')).toBe(false);
+    expect(isAnalyzablePath('tests/other.spec.ts')).toBe(true);
     expect(isAnalyzablePath('src/app/page.tsx')).toBe(true);
   });
 });

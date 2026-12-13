@@ -1,4 +1,5 @@
 import { LESSON_STAGES, type ConceptId, type ConceptMastery, type LearnerEvent, type LearningPlan, type LessonProgress, type LessonStage, type Progress } from '@codedna/shared';
+import { gradeReview, newReview } from './reviews.js';
 
 /** XP rewards. Small, steady numbers: progress should feel earned, not inflated. */
 export const XP = { stage: 10, correct: 20, lessonComplete: 50, testWritten: 10, testPassed: 30 } as const;
@@ -51,8 +52,7 @@ export function applyEvent(progress: Progress, event: LearnerEvent, today: strin
       // Re-doing an earlier stage (or the final recap again) earns nothing new.
       if (done < at || (entry.stage === 'recap' && event.stage === 'recap')) return next;
       const stage: LessonStage = LESSON_STAGES[Math.min(done + 1, LESSON_STAGES.length - 1)]!;
-      // Watch and Understand are required; finishing Understand completes the lesson.
-      const completes = !entry.completed && done >= LESSON_STAGES.indexOf('understand');
+      const completes = !entry.completed && done >= LESSON_STAGES.indexOf(event.completionStage ?? 'understand');
       next = { ...next, xp: next.xp + XP.stage + (completes ? XP.lessonComplete : 0) };
       const updated: LessonProgress = { ...entry, featureKey: event.featureKey, contentHash: event.contentHash, stage, completed: entry.completed || completes };
       delete updated.updated;
@@ -60,7 +60,12 @@ export function applyEvent(progress: Progress, event: LearnerEvent, today: strin
     }
 
     case 'challenge.answered': {
-      const entry = lessonEntry(next, event.lessonId, event.featureKey);
+      let entry = lessonEntry(next, event.lessonId, event.featureKey, event.review?.contentHash);
+      const savedReview = entry.reviews?.[event.challengeId];
+      if (event.review && savedReview?.contentHash !== event.review.contentHash && Number.isFinite(event.review.answeredAt)) {
+        entry = { ...entry, reviews: { ...entry.reviews, [event.challengeId]: newReview(event.review.contentHash, event.review.answeredAt) } };
+        next = { ...next, lessons: { ...next.lessons, [event.lessonId]: entry } };
+      }
       // Only the first answer to a challenge counts, so retrying can't farm XP.
       if (event.challengeId in entry.answered) return next;
       const concepts = { ...next.concepts };
@@ -80,6 +85,15 @@ export function applyEvent(progress: Progress, event: LearnerEvent, today: strin
         conceptEvidence: evidence,
         lessons: { ...next.lessons, [event.lessonId]: { ...entry, score: entry.score + (event.correct ? 1 : 0), answered: { ...entry.answered, [event.challengeId]: event.correct } } },
       };
+    }
+
+    case 'review.graded': {
+      const entry = next.lessons[event.lessonId];
+      const review = entry?.reviews?.[event.challengeId];
+      if (!entry || !review || review.contentHash !== event.contentHash) return progress;
+      const updated = gradeReview(review, event.rating, event.reviewedAt);
+      if (updated === review) return progress;
+      return { ...next, lessons: { ...next.lessons, [event.lessonId]: { ...entry, reviews: { ...entry.reviews, [event.challengeId]: updated } } } };
     }
 
     case 'test.written':
@@ -118,7 +132,7 @@ export interface PathItem {
 }
 
 /** Done lessons, then the next one to do; the rest wait their turn. */
-export function pathStates(plan: LearningPlan, progress: Progress): PathItem[] {
+export function pathStates(plan: Pick<LearningPlan, 'path'>, progress: Progress): PathItem[] {
   let nextFound = false;
   return plan.path.map((lessonId) => {
     const entry = progress.lessons[lessonId];

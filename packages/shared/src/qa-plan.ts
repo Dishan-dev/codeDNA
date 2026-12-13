@@ -63,6 +63,13 @@ export interface QaPlan {
   cases: QaCasePlan[];
 }
 
+const DEEP_CASES: ReadonlySet<QaCaseKind> = new Set<QaCaseKind>([
+  'mobile-reach', 'mobile-happy-path', 'server-error', 'server-timeout', 'offline', 'refresh-midway',
+  'back-after-submit', 'deep-link', 'whitespace-only', 'negative-zero-decimal',
+]);
+
+export const isDeepQaCase = (kind: QaCaseKind): boolean => DEEP_CASES.has(kind);
+
 /** What the person uses to start a feature, read from its first step ("You press “Save”"). */
 export function qaTriggerOf(feature: Pick<Feature, 'steps' | 'entryKind'>): QaTrigger | undefined {
   const first = feature.steps[0]?.title ?? '';
@@ -151,19 +158,53 @@ const VALIDATES = /safeParse|\bparse\b|\.success\b|validat|required|isValid|\.le
 /** Checks about who is signed in, not about the form's data. */
 const SIGN_IN = /token|session|user|auth|logged|signed/i;
 
+export const isParameterizedPage = (page: string): boolean => /\[[^/]+\]/.test(page);
+
 /** The plan for one feature: start page, trigger, cases and what each should do. */
-export function qaPlanFor(feature: Feature): QaPlan {
+type QaPlanOptions = { page?: string; discoverPage?: boolean; deep?: boolean };
+
+export function qaPlanFor(feature: Feature, options: QaPlanOptions = {}): QaPlan {
+  const plan = planFor(feature, options);
+  return options.deep ? { ...plan, cases: [...plan.cases, ...deeperCases(plan)] } : plan;
+}
+
+function deeperCases(plan: QaPlan): QaCasePlan[] {
+  if (plan.unavailable) return [];
+  const cases: QaCasePlan[] = [{ kind: 'mobile-reach', title: 'Reachable on a phone', expected: 'The control is visible and usable on an iPhone 13, with no horizontal scrolling.', acts: false }];
+  const happy = plan.cases.find((item) => item.kind === 'happy-path');
+  if (happy) cases.push({ ...happy, kind: 'mobile-happy-path', title: 'Works on a phone' });
+  if (plan.expectations.request?.path && plan.expectations.request.method && ['form', 'click'].includes(plan.shape)) {
+    cases.push(
+      { kind: 'server-error', title: 'Server error', expected: 'The app shows an error and stops loading when its request returns HTTP 500.', acts: true },
+      { kind: 'server-timeout', title: 'Server times out', expected: 'The app shows an error and stops loading when its request times out.', acts: true },
+      { kind: 'offline', title: 'Connection goes offline', expected: 'The app shows an error and stops loading when it loses its connection.', acts: true },
+    );
+  }
+  if (plan.shape === 'form') {
+    cases.push(
+      { kind: 'refresh-midway', title: 'Refresh while filling in the form', expected: 'The page reloads and the form can still be used.', acts: true },
+      { kind: 'back-after-submit', title: 'Go back after submitting', expected: 'Going back returns to the form without submitting again.', acts: true },
+      { kind: 'whitespace-only', title: 'Whitespace in a required field', expected: 'Blank-looking input is refused with a visible message.', acts: true },
+      { kind: 'negative-zero-decimal', title: 'Negative, zero, and decimal numbers', expected: 'Each number is handled without a crash and respects the field’s limits.', acts: true },
+    );
+  }
+  if (plan.expectations.destinations.length) cases.push({ kind: 'deep-link', title: 'Open the destination directly', expected: 'The destination opens on its own or asks you to sign in.', acts: false });
+  return cases;
+}
+
+function planFor(feature: Feature, options: QaPlanOptions): QaPlan {
   const trigger = qaTriggerOf(feature);
   const expectations = expectationsOf(feature);
-  const base = { featureId: feature.id, expectations, ...(trigger ? { trigger } : {}), ...(feature.page ? { page: feature.page } : {}) };
+  const page = options.page ?? feature.page;
+  const base = { featureId: feature.id, expectations, ...(trigger ? { trigger } : {}), ...(page ? { page } : {}) };
   const none = (unavailable: string): QaPlan => ({ ...base, unavailable, shape: 'none', cases: [] });
   if (feature.entryKind === 'route-handler' || feature.entryKind === 'server-action') return none('It runs on the server with no button of its own; it is tested through the flows that call it.');
-  if (!feature.page) return none('CodeDNA doesn’t know which page it is on.');
-  if (/[[(]/.test(feature.page)) return none(`Its page (${feature.page}) needs a value, like an id, that a test can’t pick by itself yet.`);
+  if (!page) return none('CodeDNA doesn’t know which page it is on.');
+  if (page.includes('(') || (page.includes('[') && !(options.discoverPage && isParameterizedPage(page)))) return none(`Its page (${page}) needs a value, like an id, that a test can’t pick by itself yet.`);
   if (!trigger) return none('CodeDNA couldn’t tell which button or link starts it.');
-  if (trigger.verb === 'type') return { ...base, shape: 'type', cases: [{ kind: 'reach', title: 'The field is there', expected: `The “${trigger.label}” field is on ${feature.page}.`, acts: false }] };
+  if (trigger.verb === 'type') return { ...base, shape: 'type', cases: [{ kind: 'reach', title: 'The field is there', expected: `The “${trigger.label}” field is on ${page}.`, acts: false }] };
 
-  const reach: QaCasePlan = { kind: 'reach', title: 'It can be reached', expected: `“${trigger.label}” is on ${feature.page}.`, acts: false };
+  const reach: QaCasePlan = { kind: 'reach', title: 'It can be reached', expected: `“${trigger.label}” is on ${page}.`, acts: false };
   if (feature.entryKind === 'link') {
     const to = expectations.destinations[0];
     // Following a link only opens a page, so even a look-only run tries it.

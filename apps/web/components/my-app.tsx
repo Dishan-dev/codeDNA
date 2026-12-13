@@ -2,14 +2,16 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Icon, continueTarget, pathStates, type IconName } from '@codedna/learn-ui';
-import type { Feature, LearningArea, Lesson } from '@codedna/shared';
+import { readPartWording, type Feature, type LearningArea, type Lesson } from '@codedna/shared';
 import { cn } from '@/lib/utils';
+import { AiWording, AiWordingMarker } from './ai-wording';
 import { BugLessonsSection } from './bug-lessons';
-import { partHue, partIcon, partsOf } from '@/lib/flows';
+import { learnPartsOf, lessonOrder, partHue, partIcon } from '@/lib/flows';
 import { DnaPath, type StrandEntry } from './dna-path';
 import { useReducedMotion } from './flow-strip';
 import { LessonInspector } from './lesson-inspector';
 import { useRepo } from './repo-shell';
+import { ReviewCards } from './review-cards';
 import { SmallThings, plural } from './small-things';
 import { ButtonLink, Card, Eyebrow, Pill, ProgressRing, focus } from './ui';
 
@@ -38,6 +40,7 @@ function NothingToLearn() {
   const otherList = other.slice(0, 3).map((item) => fileCount(item.files, item.language));
   return (
     <div className="space-y-6">
+      <StartHere />
       <Card className="relative overflow-hidden p-0 sm:p-0">
         <div className="absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-accent-soft/70 to-transparent" aria-hidden="true" />
         <div className="relative p-6 sm:p-8">
@@ -156,6 +159,44 @@ function NothingToLearn() {
 
 const PART_KEY = (id: string) => `codedna:part:${id}`;
 
+function ReadingFiles({ files }: { files: readonly string[] }) {
+  const { base } = useRepo();
+  return (
+    <ol className="ml-4 mt-2 list-decimal space-y-1 text-sm text-muted">
+      {files.map((file) => (
+        <li key={file}>
+          <Link href={`${base}/file/${file.split('/').map(encodeURIComponent).join('/')}`} className={cn('break-all rounded text-accent underline-offset-4 hover:underline', focus)}>
+            {file}
+          </Link>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function StartHere() {
+  const { bundle } = useRepo();
+  const files = bundle.learningPath?.startHere;
+  if (!files?.length) return null;
+  return (
+    <Card as="section" className="p-4 sm:p-4">
+      <h2 className="text-[15px] font-semibold text-ink">Start here</h2>
+      <p className="mt-1 text-[13px] text-muted">These files connect to important parts of your app.</p>
+      <ReadingFiles files={files} />
+    </Card>
+  );
+}
+
+function PartFiles({ files }: { files: readonly string[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="relative mt-4 rounded-xl border border-line bg-surface p-3">
+      <summary className={cn('cursor-pointer rounded text-sm font-medium text-ink', focus)}>Files in reading order</summary>
+      {open ? <ReadingFiles files={files} /> : null}
+    </details>
+  );
+}
+
 /** A small ring for a part's progress, with its icon inside. */
 function PartRing({ value, total, icon, active }: { value: number; total: number; icon: IconName; active: boolean }) {
   const r = 15;
@@ -182,7 +223,8 @@ const desktop = () => typeof window !== 'undefined' && !!window.matchMedia?.('(m
  */
 export function MyApp() {
   const { bundle, progress, base } = useRepo();
-  const { plan } = bundle;
+  const parts = learnPartsOf(bundle);
+  const plan = { ...bundle.plan, path: lessonOrder(bundle, parts) };
   const reduced = useReducedMotion();
   const items = pathStates(plan, progress);
   const itemById = new Map(items.map((item) => [item.lessonId, item]));
@@ -190,29 +232,38 @@ export function MyApp() {
   const target = continueTarget(plan, progress);
   const targetLesson = target ? plan.lessons[target.lessonId] : undefined;
   const featureById = new Map<string, Feature>(bundle.features.map((feature) => [feature.id, feature]));
-  const parts = partsOf(bundle).filter((part) => part.featureIds.some((id) => featureById.get(id)?.entryKind !== 'link'));
-  const startPart = Math.max(0, target ? parts.findIndex((part) => part.lessonIds.includes(target.lessonId)) : 0);
-  const [selectedPart, setSelectedPart] = useState(startPart);
+  const visibleParts = parts.filter((part) => part.files?.length || part.featureIds.some((id) => featureById.get(id)?.entryKind !== 'link'));
+  const startPart = Math.max(0, target ? visibleParts.findIndex((part) => part.lessonIds.includes(target.lessonId)) : 0);
+  const [selectedPart, setSelectedPart] = useState<string>();
   const [selectedLesson, setSelectedLesson] = useState<string | undefined>();
   const [play, setPlay] = useState<{ id: string; tour: boolean } | null>(null);
   const [sheet, setSheet] = useState(false);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(PART_KEY(bundle.id));
-      const found = saved ? parts.findIndex((part) => part.title === saved) : -1;
-      if (found >= 0) setSelectedPart(found);
+      setSelectedPart(window.localStorage.getItem(PART_KEY(bundle.id)) ?? undefined);
     } catch {
       // Private windows may block storage; the part with the next lesson is a fine start.
     }
     // Only when the repo changes.
   }, [bundle.id]);
-  if (!plan.path.length || !parts.length) return <NothingToLearn />;
+  if (!plan.path.length || !visibleParts.length) return <NothingToLearn />;
 
-  const index = Math.min(selectedPart, parts.length - 1);
-  const part = parts[index]!;
-  const nextPart = parts[index + 1];
+  const savedPart = visibleParts.findIndex((part) => (part.id ?? part.title) === selectedPart);
+  const index = savedPart < 0 ? startPart : savedPart;
+  const part = visibleParts[index]!;
+  const nextPart = visibleParts[index + 1];
   const multi = part.areas.length > 1 || part.areas[0]!.title !== part.title;
+  const summary = multi ? `${plural(part.areas.length, 'area')}: ${part.areas.map((area) => area.title).join(', ')}.` : part.areas[0]!.summary;
+  const partIntro = (text?: string) => {
+    const wording = text ? readPartWording(text) : undefined;
+    return (
+      <>
+        <h2 className="mt-1 text-[28px] font-semibold leading-tight tracking-tight text-ink">{wording?.title ?? part.title}</h2>
+        <p className="mt-2 max-w-2xl text-[14.5px] leading-relaxed text-muted">{wording?.summary ?? summary}{wording ? <AiWordingMarker /> : null}</p>
+      </>
+    );
+  };
   const entries: StrandEntry[] = [];
   const order: { lesson: Lesson; area: LearningArea }[] = [];
   for (const area of part.areas.filter((item) => item.lessonIds.length)) {
@@ -234,11 +285,13 @@ export function MyApp() {
   const currentItem = current ? itemById.get(current.lesson.id) : undefined;
 
   const pickPart = (next: number) => {
-    setSelectedPart(next);
+    const picked = visibleParts[next]!;
+    const key = picked.id ?? picked.title;
+    setSelectedPart(key);
     setSelectedLesson(undefined);
     setPlay(null);
     try {
-      window.localStorage.setItem(PART_KEY(bundle.id), parts[next]!.title);
+      window.localStorage.setItem(PART_KEY(bundle.id), key);
     } catch {
       // Remembering the part is only a convenience.
     }
@@ -269,9 +322,9 @@ export function MyApp() {
   const onKey = (event: KeyboardEvent) => {
     const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
     let next: number | undefined;
-    if (event.key in keys) next = (index + keys[event.key]! + parts.length) % parts.length;
+    if (event.key in keys) next = (index + keys[event.key]! + visibleParts.length) % visibleParts.length;
     else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = parts.length - 1;
+    else if (event.key === 'End') next = visibleParts.length - 1;
     if (next === undefined) return;
     event.preventDefault();
     pickPart(next);
@@ -318,17 +371,20 @@ export function MyApp() {
             ) : null}
           </div>
 
+          <div className="mt-4 empty:hidden"><StartHere /></div>
+          <div className="mt-4 empty:hidden"><ReviewCards /></div>
+
           <p className="mb-3 mt-8 text-[12px] font-semibold uppercase tracking-wider text-muted">Parts of the app</p>
           <div role="tablist" aria-label="Parts of the app" aria-orientation="vertical" onKeyDown={onKey} className="relative flex gap-2 overflow-x-auto pb-1 xl:flex-col xl:gap-1.5 xl:overflow-visible xl:pb-0">
             {/* The parts are joined like stops on a line. */}
             <span className="absolute bottom-7 left-[29px] top-7 hidden w-0.5 rounded-full bg-line xl:block" aria-hidden="true" />
-            {parts.map((item, itemIndex) => {
+            {visibleParts.map((item, itemIndex) => {
               const active = itemIndex === index;
               const lessons = item.lessonIds.length;
               const itemDone = item.lessonIds.filter((id) => itemById.get(id)?.state === 'done').length;
               return (
                 <button
-                  key={item.title}
+                  key={item.id ?? item.title}
                   ref={(element) => {
                     tabs.current[itemIndex] = element;
                   }}
@@ -345,12 +401,13 @@ export function MyApp() {
                   <PartRing value={itemDone} total={lessons} icon={partIcon(item.title)} active={active} />
                   <span className="min-w-0">
                     <span className={cn('block truncate text-[15px] font-semibold', active ? 'text-ink' : 'text-ink/85')}>{item.title}</span>
-                    <span className="block whitespace-nowrap text-[12.5px] text-muted">{lessons ? `${itemDone}/${lessons} lessons` : 'small details only'}</span>
+                    <span className="block whitespace-nowrap text-[12.5px] text-muted">{lessons ? `${itemDone}/${lessons} lessons` : item.files?.length ? plural(item.files.length, 'file') : 'small details only'}</span>
                   </span>
                 </button>
               );
             })}
           </div>
+
 
           {plan.summary.dataStored.length ? (
             <p className="mt-5 hidden flex-wrap items-center gap-1.5 text-[12.5px] text-muted xl:flex">
@@ -376,15 +433,13 @@ export function MyApp() {
           role="tabpanel"
           id="part-panel"
           aria-labelledby={`part-tab-${index}`}
-          key={part.title}
+          key={part.id ?? part.title}
           className="codedna-slide-in relative min-w-0 overflow-hidden rounded-xl border border-line bg-surface/70 bg-[radial-gradient(rgb(var(--color-line))_1px,transparent_1px)] p-5 [background-size:20px_20px] sm:p-8"
         >
           <div className="pointer-events-none absolute -top-24 left-1/2 h-64 w-[80%] -translate-x-1/2 rounded-full bg-[rgb(var(--part)/0.16)] blur-3xl" aria-hidden="true" />
           <div className="relative flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-[12.5px] font-semibold uppercase tracking-wider text-[rgb(var(--part))]">{`Part ${index + 1} of ${parts.length}`}</p>
-              <h2 className="mt-1 text-[28px] font-semibold leading-tight tracking-tight text-ink">{part.title}</h2>
-              <p className="mt-2 max-w-2xl text-[14.5px] leading-relaxed text-muted">{multi ? `${plural(part.areas.length, 'area')}: ${part.areas.map((area) => area.title).join(', ')}.` : part.areas[0]!.summary}</p>
+              {part.id ? <AiWording ask={{ kind: 'part-wording', partId: part.id }} render={partIntro} /> : partIntro()}
             </div>
             <div className="flex items-center gap-3">
               {part.lessonIds.length ? <span className="text-[13px] tabular-nums text-muted">{`${partDone}/${part.lessonIds.length} done`}</span> : null}
@@ -397,15 +452,17 @@ export function MyApp() {
             </div>
           </div>
 
+          {part.files?.length ? <PartFiles files={part.files} /> : null}
+
           {order.length ? (
             <div className="relative mt-4">
               <DnaPath entries={entries} selectedId={current?.lesson.id} playingId={play?.id} onSelect={select} label={`Lessons in ${part.title}`} reduced={reduced} />
             </div>
           ) : (
-            <p className="relative mt-6 rounded-xl border border-dashed border-line glass p-4 text-[14px] text-muted">No lessons here: this part only has small details, like typing or opening a link.</p>
+            <p className="relative mt-6 rounded-xl border border-dashed border-line glass p-4 text-[14px] text-muted">{part.files ? 'This part has no lessons yet.' : 'No lessons here: this part only has small details, like typing or opening a link.'}</p>
           )}
 
-          {quiet.length || (!order.length && part.areas.length === 1) ? (
+          {quiet.length || (!part.files && !order.length && part.areas.length === 1) ? (
             <div className="relative mt-4 space-y-2">
               <p className="text-[12px] font-semibold uppercase tracking-wider text-muted">{order.length ? `Also in ${part.title}` : 'What’s here'}</p>
               {(quiet.length ? quiet : part.areas).map((area) => (

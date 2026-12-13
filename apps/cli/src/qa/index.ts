@@ -1,7 +1,10 @@
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { QA_REPORT_VERSION, qaTotals, qaVerdict, validateQaReport, worstStatus, type QaCheck, type QaReport, type QaSuite, type RepoBundle } from '@codedna/shared';
+import { QA_REPORT_VERSION, isAiSuspicion, normalizeQaCheck, normalizeQaSuite, qaStatusOf, qaTotals, qaVerdict, validateQaReport, worstStatus, type QaCheck, type QaReport, type QaStatus, type QaSuite, type RepoBundle } from '@codedna/shared';
+import { checkAccessibility } from './accessibility.js';
 import { checkReachable } from './browser.js';
+import { prepareTestData, readQaConfig, seedForRun } from './config.js';
 import { exploreRunner } from './explore-runner.js';
 import { flowsRunner } from './flows-runner.js';
 import { journeysRunner } from './journeys-runner.js';
@@ -24,7 +27,7 @@ export const newRunId = (date = new Date()) => `run-${date.toISOString().replace
  */
 export async function pruneRuns(root: string, keep = 5, report?: QaReport): Promise<void> {
   const folder = join(root, '.codedna', 'qa');
-  const used = new Set(report?.suites.flatMap((suite) => suite.checks.flatMap((check) => [check.screenshot, ...(check.steps ?? []).map((step) => step.screenshot)].map((shot) => shot?.split('/')[0]))) ?? []);
+  const used = new Set(report?.suites.flatMap((suite) => suite.checks.flatMap((check) => [check.trace, check.screenshot, ...(check.steps ?? []).map((step) => step.screenshot)].map((artifact) => artifact?.split('/')[0]))) ?? []);
   const runs = (await readdir(folder).catch(() => [] as string[])).filter((name) => /^run-\d{8}-\d{6}$/.test(name)).sort();
   for (const name of runs.slice(0, Math.max(0, runs.length - keep))) if (!used.has(name)) await rm(join(folder, name), { recursive: true, force: true });
 }
@@ -40,8 +43,8 @@ export function mergeFlowReport(previous: QaReport | undefined, next: QaReport, 
   const old = previous.suites.find((suite) => suite.runner === 'flows');
   const kept: QaCheck[] = (old?.checks ?? []).filter((check) => !check.featureId || !featureIds.includes(check.featureId));
   const checks = [...kept, ...fresh.checks];
-  const flows: QaSuite = { ...fresh, checks, status: worstStatus(checks.map((check) => check.status)) };
-  return { ...next, suites: [flows, ...previous.suites.filter((suite) => suite.runner !== 'flows')] };
+  const flows: QaSuite = { ...fresh, checks, status: worstStatus(checks.map((check) => qaStatusOf(check, fresh.runner))) };
+  return mergeSuites(previous, next, flows);
 }
 
 /**
@@ -54,8 +57,14 @@ export function mergeJourneyReport(previous: QaReport | undefined, next: QaRepor
   const old = previous.suites.find((suite) => suite.runner === 'journeys');
   const kept: QaCheck[] = journeyIds?.length ? (old?.checks ?? []).filter((check) => !check.journeyId || !journeyIds.includes(check.journeyId)) : [];
   const checks = [...kept, ...fresh.checks];
-  const journeys: QaSuite = { ...fresh, checks, status: worstStatus(checks.map((check) => check.status)) };
-  return { ...next, suites: [journeys, ...previous.suites.filter((suite) => suite.runner !== 'journeys')] };
+  const journeys: QaSuite = { ...fresh, checks, status: worstStatus(checks.map((check) => qaStatusOf(check, fresh.runner))) };
+  return mergeSuites(previous, next, journeys);
+}
+
+function mergeSuites(previous: QaReport, next: QaReport, updated: QaSuite): QaReport {
+  const suites = [updated, ...next.suites.filter((suite) => suite.runner !== updated.runner)];
+  const replaced = new Set(suites.map((suite) => suite.runner));
+  return { ...next, ...(next.deep || previous.deep ? { deep: true } : {}), suites: [...suites, ...previous.suites.filter((suite) => !replaced.has(suite.runner))] };
 }
 
 /** Where a project's last report is kept: inside the project, next to its code, never uploaded. */
@@ -78,6 +87,8 @@ export interface QaRunOptions {
   confirm: (question: string) => Promise<boolean>;
   /** The one-sentence question, e.g. what a full run sends where. */
   question?: string;
+  /** The terminal plan can ask for permission to run local shell hooks. */
+  allowHooks?: boolean;
   /** Checks the app answers before any browser starts (tests pass their own). */
   reach?: (url: string, headers?: Record<string, string>) => Promise<true | string>;
 }
@@ -88,7 +99,30 @@ const BROWSER_RUNNERS = new Set(['walk', 'journeys', 'flows', 'explore']);
 export type QaOutcome = { kind: 'done'; report: QaReport } | { kind: 'declined' } | { kind: 'nothing'; reasons: string[] };
 
 /** Plan, ask, run: nothing runs until the learner has seen the plan and said yes. */
-export async function runQa({ runners, context, version, confirm, question = 'Go ahead?', reach = checkReachable }: QaRunOptions): Promise<QaOutcome> {
+export async function runQa({ runners, context: given, version, confirm, question = 'Go ahead?', reach = checkReachable, allowHooks = false }: QaRunOptions): Promise<QaOutcome> {
+  const config = await readQaConfig(given.root);
+  const runSeed = config.runSeed ?? given.runSeed ?? seedForRun(given.runId);
+  const clock = config.clock ?? given.clock ?? new Date();
+  const context = { ...given, runSeed, clock, ...(config.explore ? { explore: config.explore } : {}) };
+  const prepare = allowHooks && context.interact && context.target === 'local' && (config.reset || config.seed)
+    ? () => prepareTestData(config, context)
+    : undefined;
+  const accessibility: QaCheck[] = [];
+  const scanned = new Set<string>();
+  let scanDuration = 0;
+  const runContext: QaContext = {
+    ...context,
+    ...(prepare ? { prepareFlow: prepare, resetBeforeRetry: !!config.reset } : {}),
+    ...(context.deep && context.appUrl ? { scanAccessibility: async (page, viewport) => {
+      const location = new URL(page.url());
+      const key = JSON.stringify([location.pathname, viewport]);
+      if (location.origin !== new URL(context.appUrl!).origin || scanned.has(key) || context.signal?.aborted) return;
+      scanned.add(key);
+      const started = Date.now();
+      accessibility.push(...await checkAccessibility(page, location.pathname, viewport));
+      scanDuration += Date.now() - started;
+    } } : {}),
+  };
   const ready: QaRunner[] = [];
   const skipped: QaSuite[] = [];
   const reasons: string[] = [];
@@ -103,6 +137,8 @@ export async function runQa({ runners, context, version, confirm, question = 'Go
 
   context.log('CodeDNA will:');
   let runsCode = false;
+  if (runContext.scanAccessibility && ready.some((runner) => ['walk', 'flows', 'journeys'].includes(runner.id))) context.log('  • Check visited pages for serious and critical accessibility violations.');
+  if (prepare) context.log('  • Run the seed and reset commands configured in codedna.config.json when preparing test data.');
   for (const runner of ready)
     for (const action of await runner.plan(context)) {
       runsCode ||= !!action.runsProjectCode;
@@ -114,6 +150,10 @@ export async function runQa({ runners, context, version, confirm, question = 'Go
   else if (!(await confirm(question))) return { kind: 'declined' };
 
   const suites: QaSuite[] = [];
+  if (prepare && !context.signal?.aborted) {
+    context.log('Preparing local test data…');
+    await prepare();
+  }
   // One quick look before any browser starts: if nothing answers, every browser check would fail
   // the same confusing way, so say why once, plainly.
   const unreachable = context.appUrl && ready.some((runner) => BROWSER_RUNNERS.has(runner.id)) ? await reach(context.appUrl, context.headers) : true;
@@ -131,10 +171,20 @@ export async function runQa({ runners, context, version, confirm, question = 'Go
       continue;
     }
     try {
-      suites.push(await runner.run(context));
+      const onCheck = runContext.onCheck;
+      suites.push(await runner.run(onCheck ? { ...runContext, onCheck: (check) => onCheck(normalizeQaCheck(check, runner.id)) } : runContext));
     } catch (error) {
       suites.push({ runner: runner.id, title: runner.title, status: 'failed', note: (error as Error).message, checks: [{ id: `${runner.id}:error`, title: `${runner.title} couldn’t run`, status: 'failed', detail: (error as Error).message }], startedAt: new Date().toISOString(), durationMs: 0 });
     }
+  }
+  if (runContext.scanAccessibility && ready.some((runner) => ['walk', 'flows', 'journeys'].includes(runner.id))) {
+    const warnings = accessibility.filter((check) => check.status === 'warning').length;
+    context.log(`  Accessibility: ${warnings} serious or critical ${warnings === 1 ? 'finding' : 'findings'} across ${scanned.size} ${scanned.size === 1 ? 'page' : 'pages'}.`);
+    suites.push({
+      runner: 'accessibility', title: 'Accessibility', checks: accessibility,
+      status: worstStatus(accessibility.map((check) => check.status)), startedAt: suites[0]?.startedAt ?? new Date().toISOString(), durationMs: scanDuration,
+      ...(accessibility.length ? {} : { note: 'No app pages were available to scan.' }),
+    });
   }
   const report: QaReport = {
     version: QA_REPORT_VERSION,
@@ -142,16 +192,25 @@ export async function runQa({ runners, context, version, confirm, question = 'Go
     repoName: context.bundle.name,
     ...(context.appUrl ? { appUrl: context.appUrl, mode: context.interact ? ('full' as const) : ('look' as const) } : {}),
     runId: context.runId,
+    ...(context.deep ? { deep: true } : {}),
+    runSeed,
+    clock: clock.toISOString(),
     createdAt: new Date().toISOString(),
     tool: { name: 'codedna', version },
-    suites: [...suites, ...skipped],
+    suites: [...suites, ...skipped].map(normalizeQaSuite),
   };
   return { kind: 'done', report };
 }
 
 export async function saveReport(report: QaReport, path: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+    await rename(temporary, path);
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
   // Reports are for this machine: keep the default folder out of the project's git history.
   if (path === reportPath(dirname(dirname(path)))) await writeFile(join(dirname(path), '.gitignore'), '*\n', 'utf8');
 }
@@ -160,13 +219,13 @@ export async function saveReport(report: QaReport, path: string): Promise<void> 
 export function formatReport(report: QaReport, bundle: RepoBundle): string {
   const totals = qaTotals(report);
   const titles = new Map(bundle.features.map((feature) => [feature.id, feature.title]));
-  const lines = [`QA results for ${report.repoName}: ${totals.passed} passed · ${totals.failed} failed · ${totals.warning} to look at · ${totals.skipped} skipped`];
+  const lines = [`QA results for ${report.repoName}: ${totals.passed} passed · ${totals.failed} failed · ${totals.flaky} flaky · ${totals.warning} to look at · ${totals.skipped} skipped`];
   // Every check skipped is not a pass: say so first, before any "all passed" line could suggest it.
   if (qaVerdict(totals) === 'nothing-ran') lines.push('Nothing was actually checked: every check was skipped. The reasons are below.');
   for (const suite of report.suites) {
     lines.push('');
     lines.push(`${suite.title}${suite.note ? ` (${suite.note})` : ''}`);
-    const shown = suite.checks.filter((check) => check.status === 'failed' || check.status === 'warning');
+    const shown = suite.checks.filter((check) => ['failed', 'flaky', 'warning'].includes(qaStatusOf(check, suite.runner)));
     const passed = suite.checks.filter((check) => check.status === 'passed');
     const skipped = suite.checks.filter((check) => check.status === 'skipped');
     if (!suite.checks.length) lines.push(`  ${suite.status === 'skipped' ? 'Skipped.' : 'Nothing to check.'}`);
@@ -181,8 +240,12 @@ export function formatReport(report: QaReport, bundle: RepoBundle): string {
     }
     for (const check of shown.slice(0, 20)) {
       const feature = check.featureId ? titles.get(check.featureId) : undefined;
-      lines.push(`  ${check.status === 'failed' ? '✗' : '!'} ${check.title}${feature && !check.title.includes(feature) ? ` — ${feature}` : ''}`);
-      if (check.detail) lines.push(`      ${check.detail}`);
+      const status = qaStatusOf(check, suite.runner);
+      const label = isAiSuspicion(check, suite.runner) ? 'AI suspicion' : status === 'flaky' ? 'Flaky' : undefined;
+      lines.push(`  ${status === 'failed' ? '✗' : '!'} ${label ? `${label} · ` : ''}${check.title}${feature && !check.title.includes(feature) ? ` — ${feature}` : ''}`);
+      const step = check.steps?.find((item) => item.reason);
+      if (status === 'failed' && step?.reason) lines.push(`      ${step.reason} ${step.fixHint ?? ''}`.trimEnd());
+      else if (check.detail) lines.push(`      ${check.detail}`);
     }
     if (shown.length > 20) lines.push(`  …and ${shown.length - 20} more in the report.`);
   }
@@ -205,22 +268,25 @@ export function formatMarkdown(report: QaReport, bundle: RepoBundle, runUrl?: st
   const lines = [
     `## ${icon} CodeDNA QA — ${report.repoName}`,
     '',
-    `**${totals.failed} broke** · ${totals.warning} to look at · ${totals.passed} passed · ${totals.skipped} skipped${where}.`,
+    `**${totals.failed} broke** · ${totals.flaky} flaky · ${totals.warning} to look at · ${totals.passed} passed · ${totals.skipped} skipped${where}.`,
     ...(verdict === 'nothing-ran' ? ['', '**Nothing was actually checked**: every check was skipped, so this run proves nothing. See *Not run* below.'] : []),
   ];
-  const table = (status: 'failed' | 'warning' | 'skipped', heading: string) => {
-    const rows = checks.filter(({ check }) => check.status === status);
+  const table = (status: Exclude<QaStatus, 'passed'>, heading: string) => {
+    const rows = checks.filter(({ check, suite }) => qaStatusOf(check, suite.runner) === status);
     if (!rows.length) return;
     lines.push('', `### ${heading}`, '', '| What | Step | What happened |', '| --- | --- | --- |');
     for (const { suite, check } of rows.slice(0, 30)) {
       const step = status === 'skipped' ? undefined : check.steps?.find((item) => item.status === status);
       const feature = check.featureId ? titles.get(check.featureId) : undefined;
       const what = feature && !check.title.includes(feature) ? `${check.title} — ${feature}` : check.title;
-      lines.push(`| ${cell(what)}${check.page ? ` <br><sub>${cell(check.page)}</sub>` : ''} | ${step ? cell(step.label) : cell(suite.title)} | ${cell(step?.detail ?? check.detail ?? '')} |`);
+      const label = isAiSuspicion(check, suite.runner) ? 'AI suspicion' : step?.label ?? suite.title;
+      const detail = step?.reason ? `${step.reason} ${step.fixHint ?? ''}` : step?.detail ?? check.detail ?? '';
+      lines.push(`| ${cell(what)}${check.page ? ` <br><sub>${cell(check.page)}</sub>` : ''} | ${cell(label)} | ${cell(detail)} |`);
     }
     if (rows.length > 30) lines.push('', `…and ${rows.length - 30} more in the report.`);
   };
   table('failed', 'Broke');
+  table('flaky', 'Flaky');
   table('warning', 'To look at');
   table('skipped', 'Not run');
   const passed = checks.filter(({ check }) => check.status === 'passed');

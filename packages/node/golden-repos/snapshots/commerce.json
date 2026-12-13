@@ -1,0 +1,307 @@
+{
+  "repo": "vercel/commerce@f7521d57d29f",
+  "framework": {
+    "id": "next-app-router",
+    "label": "Next.js (App Router)",
+    "support": "full",
+    "evidence": [
+      "package.json depends on next",
+      "the code imports from next",
+      "5 pages in an app folder"
+    ]
+  },
+  "supported": true,
+  "partial": false,
+  "stats": {
+    "files": 67,
+    "skippedFiles": 0,
+    "imports": 210,
+    "routes": 9,
+    "features": 24
+  },
+  "routes": [
+    "layout /",
+    "layout /[page]",
+    "layout /search",
+    "page /",
+    "page /[page]",
+    "page /product/[handle]",
+    "page /search",
+    "page /search/[collection]",
+    "route-handler /api/revalidate"
+  ],
+  "features": [
+    "feature:app/error.tsx:11:7 → Try Again [2 steps]",
+    "feature:components/cart/add-to-cart.tsx:79:5 → Submit the form (cart) [1 steps]",
+    "feature:components/cart/delete-item-button.tsx:20:5 → Submit the form (delete-item-button.tsx) [2 steps]",
+    "feature:components/cart/edit-item-quantity-button.tsx:49:5 → Submit the form (edit-item-quantity-button.tsx) [2 steps]",
+    "feature:components/cart/modal.tsx:52:7 → Open cart [3 steps]",
+    "feature:components/cart/modal.tsx:80:17 → Close cart [3 steps]",
+    "feature:components/cart/modal.tsx:147:33 → Close cart [3 steps]",
+    "feature:components/cart/modal.tsx:218:19 → Redirect to checkout [34 steps]",
+    "feature:components/layout/footer.tsx:22:11 → Go to / [2 steps]",
+    "feature:components/layout/navbar/index.tsx:24:11 → Go to / [2 steps]",
+    "feature:components/layout/navbar/mobile-menu.tsx:35:7 → Open mobile menu [3 steps]",
+    "feature:components/layout/navbar/mobile-menu.tsx:66:17 → Close mobile menu [3 steps]",
+    "feature:components/layout/navbar/mobile-menu.tsx:86:25 → Close mobile menu [3 steps]",
+    "feature:components/layout/search/filter/dropdown.tsx:41:7 → Click the element [2 steps]",
+    "feature:components/layout/search/filter/dropdown.tsx:51:9 → Click the element [2 steps]",
+    "feature:components/product/gallery.tsx:49:15 → Previous product image [3 steps]",
+    "feature:components/product/gallery.tsx:57:15 → Next product image [3 steps]",
+    "feature:components/product/gallery.tsx:76:17 → Select product image [3 steps]",
+    "feature:components/product/variant-selector.tsx:81:15 → Submit the form (product) [3 steps]",
+    "feature:app/api/revalidate/route.ts:4:1 → Refresh cached pages [11 steps]",
+    "feature:components/cart/actions.ts:15:1 → Add item [31 steps]",
+    "feature:components/cart/actions.ts:31:1 → Remove item [60 steps]",
+    "feature:components/cart/actions.ts:54:1 → Update item quantity [60 steps]",
+    "feature:components/cart/actions.ts:103:1 → Create cart and set cookie [27 steps]"
+  ],
+  "areas": [
+    "Home page: 2 lessons, 12 features",
+    "Product: 5 lessons, 9 features",
+    "Behind the scenes: 1 lessons, 1 features",
+    "Search: 0 lessons, 2 features"
+  ],
+  "path": [
+    "lesson-384b0e8b",
+    "lesson-6b67dff2",
+    "lesson-725d4ace",
+    "lesson-a66c729a",
+    "lesson-f329fef7",
+    "lesson-6dbefd1a",
+    "lesson-e0e7b29e",
+    "lesson-b1ae94f7"
+  ],
+  "learningPath": {
+    "startHere": [
+      "lib/shopify/index.ts",
+      "lib/shopify/fragments/product.ts",
+      "lib/type-guards.ts",
+      "lib/shopify/fragments/seo.ts",
+      "components/cart/actions.ts"
+    ],
+    "fileOrder": [
+      "lib/shopify/types.ts",
+      "lib/shopify/fragments/seo.ts",
+      "components/icons/logo.tsx",
+      "lib/constants.ts",
+      "components/price.tsx",
+      "lib/utils.ts",
+      "components/label.tsx",
+      "lib/shopify/fragments/image.ts",
+      "lib/shopify/fragments/product.ts",
+      "lib/shopify/fragments/cart.ts",
+      "components/grid/tile.tsx",
+      "components/layout/search/filter/index.tsx",
+      "components/layout/search/filter/item.tsx",
+      "components/layout/search/filter/dropdown.tsx",
+      "components/opengraph-image.tsx",
+      "components/grid/index.tsx",
+      "components/logo-square.tsx",
+      "components/layout/footer-menu.tsx",
+      "components/layout/navbar/search.tsx",
+      "components/prose.tsx",
+      "components/cart/cart-context.tsx",
+      "lib/shopify/mutations/cart.ts",
+      "lib/shopify/queries/cart.ts",
+      "lib/shopify/queries/collection.ts",
+      "lib/shopify/queries/menu.ts",
+      "lib/shopify/queries/page.ts",
+      "lib/shopify/queries/product.ts",
+      "lib/shopify/index.ts",
+      "lib/type-guards.ts",
+      "components/cart/actions.ts",
+      "app/api/revalidate/route.ts",
+      "components/layout/footer.tsx",
+      "components/layout/product-grid-items.tsx",
+      "components/carousel.tsx",
+      "components/grid/three-items.tsx",
+      "components/cart/add-to-cart.tsx",
+      "components/product/variant-selector.tsx",
+      "app/search/children-wrapper.tsx",
+      "components/layout/search/collections.tsx",
+      "components/welcome-toast.tsx",
+      "components/layout/navbar/mobile-menu.tsx",
+      "components/product/gallery.tsx",
+      "components/product/product-description.tsx",
+      "components/cart/delete-item-button.tsx",
+      "components/cart/edit-item-quantity-button.tsx",
+      "components/cart/open-cart.tsx",
+      "components/loading-dots.tsx",
+      "components/cart/modal.tsx",
+      "components/layout/navbar/index.tsx",
+      "app/[page]/layout.tsx",
+      "app/[page]/opengraph-image.tsx",
+      "app/[page]/page.tsx",
+      "app/error.tsx",
+      "app/layout.tsx",
+      "app/opengraph-image.tsx",
+      "app/page.tsx",
+      "app/product/[handle]/page.tsx",
+      "app/robots.ts",
+      "app/search/[collection]/opengraph-image.tsx",
+      "app/search/[collection]/page.tsx",
+      "app/search/layout.tsx",
+      "app/search/loading.tsx",
+      "app/search/page.tsx",
+      "app/sitemap.ts",
+      "next.config.ts",
+      "postcss.config.mjs",
+      "tsconfig.json"
+    ],
+    "parts": [
+      {
+        "id": "part-32db5f69",
+        "title": "Home",
+        "files": [
+          "lib/shopify/types.ts",
+          "components/price.tsx",
+          "components/label.tsx",
+          "components/layout/navbar/search.tsx",
+          "components/prose.tsx",
+          "components/cart/cart-context.tsx",
+          "components/cart/add-to-cart.tsx",
+          "components/product/variant-selector.tsx",
+          "components/layout/navbar/mobile-menu.tsx",
+          "components/product/product-description.tsx",
+          "components/cart/delete-item-button.tsx",
+          "components/cart/edit-item-quantity-button.tsx",
+          "components/cart/open-cart.tsx",
+          "components/loading-dots.tsx",
+          "components/cart/modal.tsx",
+          "components/layout/navbar/index.tsx",
+          "app/[page]/page.tsx"
+        ],
+        "featureIds": [
+          "feature:components/cart/add-to-cart.tsx:79:5",
+          "feature:components/product/variant-selector.tsx:81:15",
+          "feature:components/layout/navbar/index.tsx:24:11",
+          "feature:components/cart/modal.tsx:147:33",
+          "feature:components/cart/modal.tsx:52:7",
+          "feature:components/cart/modal.tsx:80:17",
+          "feature:components/layout/navbar/mobile-menu.tsx:35:7",
+          "feature:components/layout/navbar/mobile-menu.tsx:66:17",
+          "feature:components/layout/navbar/mobile-menu.tsx:86:25",
+          "feature:components/cart/delete-item-button.tsx:20:5",
+          "feature:components/cart/edit-item-quantity-button.tsx:49:5",
+          "feature:components/cart/modal.tsx:218:19"
+        ]
+      },
+      {
+        "id": "part-245a2ac5",
+        "title": "Shopify · Product",
+        "files": [
+          "lib/shopify/fragments/seo.ts",
+          "lib/shopify/fragments/image.ts",
+          "lib/shopify/fragments/product.ts",
+          "lib/shopify/fragments/cart.ts",
+          "lib/shopify/mutations/cart.ts",
+          "lib/shopify/queries/cart.ts",
+          "lib/shopify/queries/collection.ts",
+          "lib/shopify/queries/page.ts",
+          "lib/shopify/queries/product.ts"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-e128e055",
+        "title": "App code · Logo",
+        "files": [
+          "components/icons/logo.tsx",
+          "components/opengraph-image.tsx",
+          "components/logo-square.tsx",
+          "app/[page]/opengraph-image.tsx",
+          "app/opengraph-image.tsx",
+          "app/search/[collection]/opengraph-image.tsx"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-8f551d4a",
+        "title": "Layout",
+        "files": [
+          "lib/constants.ts",
+          "components/layout/search/filter/index.tsx",
+          "components/layout/search/filter/item.tsx",
+          "components/layout/search/filter/dropdown.tsx",
+          "app/search/children-wrapper.tsx",
+          "components/layout/search/collections.tsx",
+          "app/search/layout.tsx"
+        ],
+        "featureIds": [
+          "feature:components/layout/search/filter/dropdown.tsx:41:7",
+          "feature:components/layout/search/filter/dropdown.tsx:51:9"
+        ]
+      },
+      {
+        "id": "part-4791d664",
+        "title": "App code · Utils",
+        "files": [
+          "lib/utils.ts",
+          "components/welcome-toast.tsx",
+          "app/layout.tsx",
+          "app/robots.ts",
+          "app/sitemap.ts"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-9cbb4b96",
+        "title": "Grid",
+        "files": [
+          "components/grid/tile.tsx",
+          "components/layout/footer-menu.tsx",
+          "components/layout/footer.tsx",
+          "components/carousel.tsx",
+          "components/grid/three-items.tsx",
+          "components/product/gallery.tsx",
+          "app/[page]/layout.tsx",
+          "app/page.tsx",
+          "app/product/[handle]/page.tsx"
+        ],
+        "featureIds": [
+          "feature:components/layout/footer.tsx:22:11",
+          "feature:components/product/gallery.tsx:49:15",
+          "feature:components/product/gallery.tsx:57:15",
+          "feature:components/product/gallery.tsx:76:17"
+        ]
+      },
+      {
+        "id": "part-4bb2c08a",
+        "title": "App code · Product grid items",
+        "files": [
+          "components/grid/index.tsx",
+          "components/layout/product-grid-items.tsx",
+          "app/error.tsx",
+          "app/search/[collection]/page.tsx",
+          "app/search/loading.tsx",
+          "app/search/page.tsx",
+          "next.config.ts",
+          "postcss.config.mjs",
+          "tsconfig.json"
+        ],
+        "featureIds": [
+          "feature:app/error.tsx:11:7"
+        ]
+      },
+      {
+        "id": "part-93a892ce",
+        "title": "Shopify · Type guards",
+        "files": [
+          "lib/shopify/queries/menu.ts",
+          "lib/shopify/index.ts",
+          "lib/type-guards.ts",
+          "components/cart/actions.ts",
+          "app/api/revalidate/route.ts"
+        ],
+        "featureIds": [
+          "feature:components/cart/actions.ts:103:1",
+          "feature:components/cart/actions.ts:15:1",
+          "feature:components/cart/actions.ts:31:1",
+          "feature:components/cart/actions.ts:54:1",
+          "feature:app/api/revalidate/route.ts:4:1"
+        ]
+      }
+    ]
+  }
+}

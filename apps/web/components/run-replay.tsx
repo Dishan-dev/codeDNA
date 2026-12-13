@@ -2,11 +2,13 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Icon } from '@codedna/learn-ui';
-import type { QaStatus } from '@codedna/shared';
+import { isAiSuspicion, qaStatusOf, type QaStatus } from '@codedna/shared';
 import { lineColors } from '@/lib/network';
 import { buildReplay, reachedBy } from '@/lib/qa-replay';
 import { cn } from '@/lib/utils';
 import { FlowExplorer, type Shown } from './flow-explorer';
+import { QaStepDetail } from './qa-step-detail';
+import { QaTraceDownload } from './qa-trace-download';
 import { useRepo } from './repo-shell';
 import { LineBadge } from './transit-map';
 import { ButtonLink, PageMessage, buttonClass, focus } from './ui';
@@ -14,7 +16,8 @@ import { ButtonLink, PageMessage, buttonClass, focus } from './ui';
 const STATUS: Record<QaStatus, { label: string; mark: string; tone: string; dot: string }> = {
   passed: { label: 'Worked', mark: '✓', tone: 'text-success', dot: 'border-success bg-success text-on-accent' },
   failed: { label: 'Broke', mark: '✕', tone: 'text-danger', dot: 'border-danger bg-danger text-on-accent' },
-  warning: { label: 'Worked, with something to look at', mark: '!', tone: 'text-warning', dot: 'border-warning bg-warning text-on-accent' },
+  flaky: { label: 'Flaky', mark: '!', tone: 'text-warning', dot: 'border-warning bg-warning text-on-accent' },
+  warning: { label: 'Needs a closer look', mark: '!', tone: 'text-warning', dot: 'border-warning bg-warning text-on-accent' },
   skipped: { label: 'Didn’t run: the run stopped before this', mark: '–', tone: 'text-muted', dot: 'border-line border-dashed bg-code text-muted' },
 };
 /** How long each step of the run stays on screen while playing. */
@@ -30,11 +33,12 @@ export function RunReplay({ checkId }: { checkId: string }) {
   const { bundle, base, qa } = useRepo();
   const replay = useMemo(() => buildReplay(bundle.features, qa.report, checkId), [bundle.features, qa.report, checkId]);
   const line = useMemo(() => (replay ? lineColors(bundle).get(replay.feature.id) : undefined), [bundle, replay]);
-  const [frame, setFrame] = useState(0);
+  const [position, setFrame] = useState(0);
   const [playing, setPlaying] = useState(false);
   /** A stop picked on the map to look at, until the run moves on. */
   const [inspect, setInspect] = useState<Shown>();
   const count = replay?.frames.length ?? 0;
+  const frame = Math.min(position, Math.max(0, count - 1));
   const ended = frame >= count - 1;
   const broke = replay?.failedAt !== undefined && frame === replay.failedAt;
 
@@ -61,6 +65,7 @@ export function RunReplay({ checkId }: { checkId: string }) {
     );
 
   const { check, trip, frames } = replay;
+  const resultStatus = STATUS[qaStatusOf(check)];
   const current = frames[frame]!;
   // The map shows the step this frame matched, else the last one the run reached.
   const mapped = [...frames.slice(0, frame + 1)].reverse().find((item) => item.item !== undefined && item.run.status !== 'skipped');
@@ -94,11 +99,11 @@ export function RunReplay({ checkId }: { checkId: string }) {
       </ButtonLink>
       <header className="mb-5 mt-3 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <p className={cn('flex items-center gap-2 text-[12.5px] font-bold', STATUS[check.status].tone)}>
-            <span className={cn('grid h-5 w-5 place-items-center rounded-full border-2 text-[11px] font-extrabold', STATUS[check.status].dot)} aria-hidden="true">
-              {STATUS[check.status].mark}
+          <p className={cn('flex items-center gap-2 text-[12.5px] font-bold', resultStatus.tone)}>
+            <span className={cn('grid h-5 w-5 place-items-center rounded-full border-2 text-[11px] font-extrabold', resultStatus.dot)} aria-hidden="true">
+              {resultStatus.mark}
             </span>
-            {`Test run · ${STATUS[check.status].label}`}
+            {`Test run · ${isAiSuspicion(check) ? 'AI suspicion' : resultStatus.label}`}
             {qa.report ? <span className="font-medium text-muted">{`· ${new Date(qa.report.createdAt).toLocaleString()}`}</span> : null}
           </p>
           <h1 className="mt-1.5 flex items-center gap-3 text-3xl font-extrabold tracking-tight text-ink sm:text-[36px]">
@@ -115,9 +120,12 @@ export function RunReplay({ checkId }: { checkId: string }) {
             </p>
           ) : null}
         </div>
-        <ButtonLink href={`${base}/flow/${bundle.slugs[replay.feature.id]}`} variant="secondary" icon="branch">
-          Explore the flow
-        </ButtonLink>
+        <div className="flex flex-wrap items-center gap-3">
+          <QaTraceDownload trace={check.trace} />
+          <ButtonLink href={`${base}/flow/${bundle.slugs[replay.feature.id]}`} variant="secondary" icon="branch">
+            Explore the flow
+          </ButtonLink>
+        </div>
       </header>
 
       <section aria-label={`Test run: ${check.title}`} tabIndex={0} onKeyDown={onKey} className={cn('rounded-xl border border-line glass', focus)}>
@@ -140,7 +148,7 @@ export function RunReplay({ checkId }: { checkId: string }) {
             {http ? (
               <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px]">
                 <span className="rounded border border-line bg-code px-2 py-0.5 font-mono text-ink">{`${http.method} ${http.url}`}</span>
-                <span className={cn('font-bold', http.status === undefined || http.status >= 400 ? 'text-danger' : 'text-success')}>{http.status !== undefined ? `answered ${http.status}` : `no answer${http.error ? `: ${http.error}` : ''}`}</span>
+                <span className={cn('font-bold', http.status === undefined || http.status >= 400 ? 'text-danger' : 'text-success')}>{http.status !== undefined ? `answered ${http.status}` : 'no answer'}</span>
                 {http.durationMs !== undefined ? <span className="text-muted">{`in ${http.durationMs} ms`}</span> : null}
                 {http.sent ? (
                   <span className="inline-flex flex-wrap items-center gap-1 text-muted">
@@ -154,14 +162,16 @@ export function RunReplay({ checkId }: { checkId: string }) {
                 ) : null}
               </div>
             ) : null}
-            {current.run.detail ? <p className={cn('mt-3 max-w-3xl rounded-lg px-3 py-2 text-[14px]', broke ? 'border border-danger/50 bg-danger-soft text-danger' : 'bg-surface-2 text-ink/85')}>{current.run.detail}</p> : null}
+            <QaStepDetail step={current.run} className={cn('mt-3 max-w-3xl rounded-lg px-3 py-2 text-[14px]', broke ? current.run.status === 'flaky' ? 'border border-warning/50 bg-warning-soft text-warning' : 'border border-danger/50 bg-danger-soft text-danger' : 'bg-surface-2 text-ink/85')} />
             {broke ? (
-              <p className="mt-3 flex flex-wrap items-center gap-3 text-[13.5px] font-bold text-danger">
+              <p className={cn('mt-3 flex flex-wrap items-center gap-3 text-[13.5px] font-bold', status.tone)}>
                 <Icon name="unknown" className="h-4 w-4" />
-                This is where the run broke.
-                <Link href={`${base}/broken`} className={cn('text-accent underline-offset-4 hover:underline', focus)}>
-                  What to fix →
-                </Link>
+                {current.run.status === 'flaky' ? 'The first attempt stopped here. The retry passed.' : 'This is where the run broke.'}
+                {current.run.status === 'failed' ? (
+                  <Link href={`${base}/broken`} className={cn('text-accent underline-offset-4 hover:underline', focus)}>
+                    What to fix →
+                  </Link>
+                ) : null}
               </p>
             ) : null}
           </div>

@@ -87,6 +87,7 @@ export interface AnalysisResult {
 
 export * from './analysis.js';
 export * from './explain.js';
+export * from './flow-wording.js';
 export * from './plain.js';
 export * from './glossary.js';
 export * from './learning.js';
@@ -96,5 +97,6 @@ export * from './qa-target.js';
 export * from './qa-ci.js';
 export * from './qa-journey.js';
 export * from './qa-export.js';
+export * from './qa-spec.js';
 export * from './qa-lessons.js';
 export * from './ai.js';

@@ -146,6 +146,9 @@ export function knownCause(check: Pick<QaCheck, 'evidence' | 'detail' | 'steps' 
   for (const rule of RULES) if (rule.pattern?.test(text)) return { rule: rule.rule, cause: rule.cause, fix: rule.fix };
   for (const rule of RULES) if (rule.status && statuses.some(rule.status)) return { rule: rule.rule, cause: rule.cause, fix: rule.fix };
   const byCase = check.caseKind ? CASE_CAUSES[check.caseKind] : undefined;
-  return byCase ? { rule: `case-${check.caseKind}`, ...byCase } : undefined;
+  if (!byCase || (broken && broken.kind !== 'result')) return undefined;
+  const observed = broken?.detail ?? check.detail ?? '';
+  const supportsCase = /^It accepted |^The app accepted the invalid value|^It worked without signing in|^The same details were accepted a second time|^Pressing twice sent [2-9]\d* requests|\bsaved twice\b/i.test(observed);
+  return supportsCase ? { rule: `case-${check.caseKind}`, ...byCase } : undefined;
 }
 

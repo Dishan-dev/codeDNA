@@ -56,7 +56,7 @@ export function buildReplay(features: readonly Feature[], report: Pick<QaReport,
     const item = run.featureStepId ? holderOf(trip.items, run.featureStepId) : -1;
     return item >= 0 ? { run, stepId: run.featureStepId!, item } : { run };
   });
-  const failedAt = frames.findIndex((frame) => frame.run.status === 'failed');
+  const failedAt = frames.findIndex((frame) => frame.run.status === 'failed' || frame.run.status === 'flaky');
   return { check, suite, feature, trip, choices, frames, ...(failedAt >= 0 ? { failedAt } : {}) };
 }
 

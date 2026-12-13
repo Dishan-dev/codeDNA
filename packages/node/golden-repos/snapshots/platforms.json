@@ -1,0 +1,139 @@
+{
+  "repo": "vercel/platforms@ec12e65709c8",
+  "framework": {
+    "id": "next-app-router",
+    "label": "Next.js (App Router)",
+    "support": "full",
+    "evidence": [
+      "package.json depends on next",
+      "the code imports from next",
+      "3 pages in an app folder"
+    ]
+  },
+  "supported": true,
+  "partial": false,
+  "stats": {
+    "files": 22,
+    "skippedFiles": 0,
+    "imports": 73,
+    "routes": 4,
+    "features": 4
+  },
+  "routes": [
+    "layout /",
+    "page /",
+    "page /admin",
+    "page /s/[subdomain]"
+  ],
+  "features": [
+    "feature:app/page.tsx:9:9 → Open “Admin” [2 steps]",
+    "feature:app/subdomain-form.tsx:90:17 → Select Emoji [2 steps]",
+    "feature:app/subdomain-form.tsx:136:5 → Create subdomain [18 steps]",
+    "feature:app/actions.ts:61:1 → Delete subdomain [3 steps]"
+  ],
+  "areas": [
+    "Home page: 2 lessons, 4 features"
+  ],
+  "path": [
+    "lesson-32a573c2",
+    "lesson-9cac8e04"
+  ],
+  "learningPath": {
+    "startHere": [
+      "lib/utils.ts",
+      "lib/subdomains.ts",
+      "lib/redis.ts",
+      "app/actions.ts",
+      "app/subdomain-form.tsx"
+    ],
+    "fileOrder": [
+      "lib/utils.ts",
+      "lib/redis.ts",
+      "lib/subdomains.ts",
+      "app/actions.ts",
+      "components/ui/button.tsx",
+      "components/ui/card.tsx",
+      "app/admin/dashboard.tsx",
+      "components/ui/emoji-picker.tsx",
+      "components/ui/input.tsx",
+      "components/ui/label.tsx",
+      "components/ui/popover.tsx",
+      "app/subdomain-form.tsx",
+      "app/admin/page.tsx",
+      "app/layout.tsx",
+      "app/not-found.tsx",
+      "app/page.tsx",
+      "app/s/[subdomain]/page.tsx",
+      "components/ui/dialog.tsx",
+      "next.config.ts",
+      "postcss.config.mjs",
+      "proxy.ts",
+      "tsconfig.json"
+    ],
+    "parts": [
+      {
+        "id": "part-acaf3741",
+        "title": "App code · Utils",
+        "files": [
+          "lib/utils.ts",
+          "components/ui/card.tsx",
+          "app/not-found.tsx",
+          "components/ui/dialog.tsx",
+          "proxy.ts"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-0996edca",
+        "title": "Shared code",
+        "files": [
+          "lib/redis.ts",
+          "lib/subdomains.ts",
+          "app/actions.ts",
+          "app/s/[subdomain]/page.tsx"
+        ],
+        "featureIds": [
+          "feature:app/actions.ts:61:1"
+        ]
+      },
+      {
+        "id": "part-6438bee1",
+        "title": "Admin",
+        "files": [
+          "components/ui/button.tsx",
+          "app/admin/dashboard.tsx",
+          "app/admin/page.tsx"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-9fb73a77",
+        "title": "Components",
+        "files": [
+          "components/ui/emoji-picker.tsx",
+          "components/ui/input.tsx",
+          "components/ui/label.tsx",
+          "components/ui/popover.tsx",
+          "app/subdomain-form.tsx",
+          "app/page.tsx"
+        ],
+        "featureIds": [
+          "feature:app/subdomain-form.tsx:90:17",
+          "feature:app/page.tsx:9:9",
+          "feature:app/subdomain-form.tsx:136:5"
+        ]
+      },
+      {
+        "id": "part-7bd32dae",
+        "title": "App code · Next.config",
+        "files": [
+          "app/layout.tsx",
+          "next.config.ts",
+          "postcss.config.mjs",
+          "tsconfig.json"
+        ],
+        "featureIds": []
+      }
+    ]
+  }
+}

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Feature } from './analysis.js';
 import type { QaCaseKind } from './qa.js';
 import { playwrightTestFor } from './qa-export.js';
+import { playwrightSpecFor } from './qa-spec.js';
 import { qaPlanFor } from './qa-plan.js';
 
 /** Syntax errors TypeScript finds in a generated file (types aren't checked: @playwright/test isn't installed here). */
@@ -173,5 +174,24 @@ describe('generated Playwright tests', () => {
     );
     // Evaluate the generated string literal and compare it with the original.
     expect(new Function(`return ${literal};`)()).toBe(nasty);
+  });
+
+  it('writes one standalone file for all cases with phone settings and explicit setup cases', () => {
+    const flow = { ...clean, title: clean.title + nasty };
+    const cases = qaPlanFor(flow, { deep: true });
+    const source = playwrightSpecFor({
+      feature: flow,
+      plan: cases,
+      cases: cases.cases.map((testCase) => ({ testCase, ...(testCase.kind === 'signed-out' ? { fixme: 'Add a test account.' } : {}) })),
+      appUrl: 'http://localhost:5173',
+    });
+    expect(syntaxErrors(source)).toEqual([]);
+    expect(source.match(/from '@playwright\/test'/g)).toHaveLength(1);
+    expect(source).toContain("= devices['iPhone 13']!;");
+    expect(source).toContain('test.use({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch });');
+    expect(source).toContain("test.fixme(true, 'Add a test account.');");
+    expect(source).toContain("baseURL ?? 'http://localhost:5173'");
+    expect(source).toContain('await openPage(page, start, false);');
+    expect(source).not.toContain('from \'@codedna/');
   });
 });

@@ -1,12 +1,14 @@
 import * as vscode from 'vscode';
+import { LocalRuns } from './api.js';
 import { serve, stopTree, type LocalServer } from './cli.js';
+import { cliKey, type CliCommand } from './model.js';
 
 /**
  * The full CodeDNA app in a VS Code tab. It is the same page `codedna` opens in the browser,
  * served on this computer, shown in a frame. One server per app folder, kept while VS Code runs.
  */
 export class AppPanel implements vscode.Disposable {
-  private server: { folder: string; running: Promise<LocalServer> } | undefined;
+  private server: { folder: string; command: string; revision: string | undefined; running: Promise<LocalServer> } | undefined;
   private panel: vscode.WebviewPanel | undefined;
 
   constructor(
@@ -15,11 +17,11 @@ export class AppPanel implements vscode.Disposable {
   ) {}
 
   /** Opens the app (or one of its pages, e.g. `/flow/f-1234abcd`) for this folder. */
-  async open(command: string, folder: string, page = ''): Promise<void> {
+  async open(command: CliCommand, folder: string, page = ''): Promise<void> {
     const server = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: 'CodeDNA', cancellable: false },
       async (progress) => {
-        progress.report({ message: 'Getting your app ready… (the first time, npx downloads CodeDNA)' });
+        progress.report({ message: 'Getting your app ready…' });
         return this.serverFor(command, folder);
       },
     );
@@ -34,15 +36,23 @@ export class AppPanel implements vscode.Disposable {
   }
 
   /** The address of the running page, to open it in the browser instead. */
-  async url(command: string, folder: string): Promise<string> {
+  async url(command: CliCommand, folder: string): Promise<string> {
     return (await this.serverFor(command, folder)).url;
   }
 
   /** The running page for this folder, started (and kept) if needed. */
-  serverFor(command: string, folder: string): Promise<LocalServer> {
-    if (this.server?.folder === folder) return this.server.running;
+  async serverFor(command: CliCommand, folder: string, live?: { revision: string | undefined }): Promise<LocalServer> {
+    const existing = this.server;
+    const key = cliKey(command);
+    if (existing?.folder === folder && existing.command === key && (!live || (live.revision && existing.revision === live.revision))) return existing.running;
+    if (existing && live) {
+      const server = await existing.running;
+      if (this.server !== existing) return this.serverFor(command, folder, live);
+      if ((await new LocalRuns(server.url).status()).state === 'running') throw new Error('A CodeDNA test is already running. Wait for it to finish or cancel it.');
+      if (this.server !== existing) return this.serverFor(command, folder, live);
+    }
     this.stop();
-    this.log.appendLine(`Starting CodeDNA for ${folder}: ${command} "${folder}" --no-open --no-test`);
+    this.log.appendLine(`Starting CodeDNA for ${folder}.`);
     const running = serve(command, folder, (output) => {
       this.log.appendLine(`CodeDNA stopped.\n${output}`);
       if (this.server?.running === running) this.server = undefined;
@@ -54,12 +64,16 @@ export class AppPanel implements vscode.Disposable {
         if (this.server?.running === running) this.server = undefined;
       },
     );
-    this.server = { folder, running };
+    this.server = { folder, command: key, revision: live?.revision, running };
     return running;
   }
 
   get running(): boolean {
     return !!this.server;
+  }
+
+  async runningUrl(): Promise<string | undefined> {
+    return this.server?.running.then(({ url }) => url, () => undefined);
   }
 
   stop(): void {

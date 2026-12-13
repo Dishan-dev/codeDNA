@@ -2,10 +2,12 @@
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { ActionBar, CONCEPT_TINT, ConceptChip, ConceptSteps, Icon, STAGES as STEP_STAGES, buttonClass, defaultChoices, placesOf, placeText, visibleSteps, type IconName } from '@codedna/learn-ui';
-import { LESSON_STAGES, type Feature, type Lesson, type LessonStage } from '@codedna/shared';
+import { ActionBar, ChoiceList, CONCEPT_TINT, ConceptChip, ConceptSteps, Icon, RichText, STAGES as STEP_STAGES, buttonClass, defaultChoices, placesOf, placeText, visibleSteps, type IconName } from '@codedna/learn-ui';
+import { LESSON_STAGES, type Feature, type FlowPrediction, type Lesson, type LessonStage } from '@codedna/shared';
+import { lessonOrder } from '@/lib/flows';
 import { cn } from '@/lib/utils';
 import { AiAskButton, ExplainBack } from './ai-helper';
+import { AiWording, AiWordingMarker, StepWording } from './ai-wording';
 import { useRepo } from './repo-shell';
 import { useSeenConcepts } from './story-page';
 import { ButtonLink, Card, PageMessage } from './ui';
@@ -22,11 +24,7 @@ const STAGES: Record<LessonStage, { label: string; note: string; icon: IconName 
   test: { label: 'Test', note: 'How it breaks', icon: 'check' },
   recap: { label: 'Recap', note: 'Wrap up', icon: 'done' },
 };
-/**
- * The stages this lesson shows: Watch, Understand, Recap. Practice challenges were removed (the
- * product answers "what does it do / does it work?"), and "Test it" appears only with scenarios.
- */
-const stagesOf = (lesson: Lesson) => LESSON_STAGES.filter((stage) => stage !== 'try' && (stage !== 'test' || lesson.testScenarios.length > 0));
+const stagesOf = (lesson: Lesson) => LESSON_STAGES.filter((stage) => (stage !== 'try' || lesson.predictions?.length) && (stage !== 'test' || lesson.testScenarios.length > 0));
 
 function Stepper({ stages, current, reached, onSelect }: { stages: LessonStage[]; current: LessonStage; reached: number; onSelect: (stage: LessonStage) => void }) {
   return (
@@ -101,6 +99,7 @@ function WatchStage({ feature, firstTime, onDone }: { feature: Feature; firstTim
         onProgress={(position, total) => setAt({ position, total })}
         autoPlay={firstTime}
         inlineConcepts={false}
+        renderCaption={(step) => <StepWording featureId={feature.id} step={step} />}
         stepExtra={(step) => <AiAskButton key={step.id} label="Explain this more simply" makeAsk={() => ({ kind: 'explain-step', featureId: feature.id, stepId: step.id })} />}
       />
       <ActionBar
@@ -137,6 +136,7 @@ function UnderstandStage({ lesson, onDone }: { lesson: Lesson; onDone: () => voi
   const [index, setIndex] = useState(0);
   const ids = lesson.concepts.filter((id) => bundle.plan.concepts[id]);
   const id = ids[index];
+  const nextLabel = lesson.predictions?.length ? 'Next: Try' : 'Next: Recap';
   if (!id) {
     return (
       <>
@@ -145,7 +145,7 @@ function UnderstandStage({ lesson, onDone }: { lesson: Lesson; onDone: () => voi
         </Card>
         <ActionBar>
           <button type="button" onClick={onDone} className={buttonClass('primary')}>
-            Next: Recap
+            {nextLabel}
           </button>
         </ActionBar>
       </>
@@ -190,7 +190,7 @@ function UnderstandStage({ lesson, onDone }: { lesson: Lesson; onDone: () => voi
         concept={bundle.plan.concepts[id]!}
         uses={bundle.plan.conceptUses.filter((use) => use.conceptId === id && use.featureId === lesson.featureId).concat(bundle.plan.conceptUses.filter((use) => use.conceptId === id && use.featureId !== lesson.featureId))}
         onChecked={() => dispatch({ type: 'concept.viewed', conceptId: id })}
-        doneLabel={last ? 'Next: Recap' : 'Next idea'}
+        doneLabel={last ? nextLabel : 'Next idea'}
         onDone={() => {
           dispatch({ type: 'concept.viewed', conceptId: id });
           window.scrollTo({ top: 0 });
@@ -199,6 +199,67 @@ function UnderstandStage({ lesson, onDone }: { lesson: Lesson; onDone: () => voi
         }}
       />
     </div>
+  );
+}
+
+function Prediction({ lesson, feature, question, onNext, nextLabel }: { lesson: Lesson; feature: Feature; question: FlowPrediction; onNext: () => void; nextLabel: string }) {
+  const { bundle, dispatch } = useRepo();
+  const [selected, setSelected] = useState<string>();
+  const [missed, setMissed] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const correct = selected === question.answerId;
+  return (
+    <div className="space-y-4">
+      <Card className="space-y-4">
+        <h2 className="text-xl font-semibold text-ink"><RichText text={question.prompt} /></h2>
+        <ChoiceList options={question.options} selected={selected} onSelect={setSelected} revealed={revealed} answerId={question.answerId} label="Your prediction" mono />
+        {missed && !revealed ? (
+          <div className="space-y-2 text-[15px] text-ink" role="status">
+            <p className="font-semibold">Try another guess or reveal the answer.</p>
+            <p className="text-muted"><AiWording ask={{ kind: 'prediction-hint', lessonId: lesson.id, predictionId: question.id }} render={(text) => (
+              <>{text ?? question.hint}{text ? <AiWordingMarker /> : null}</>
+            )} /></p>
+          </div>
+        ) : null}
+        {revealed ? (
+          <div className="space-y-2 text-[15px] text-ink" role="status">
+            <p className="font-semibold">{correct ? 'You got it' : 'Here’s what the code does'}</p>
+            <p><RichText text={question.explanation} /></p>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={buttonClass('primary')} disabled={!selected} onClick={() => {
+              dispatch({ type: 'challenge.answered', lessonId: lesson.id, featureKey: lesson.featureKey, challengeId: question.id, concepts: question.concepts, correct, review: { contentHash: lesson.contentHash, answeredAt: Date.now() } });
+              if (correct) setRevealed(true);
+              else setMissed(true);
+            }}>Check my guess</button>
+            {missed ? <button type="button" className={buttonClass('secondary')} onClick={() => setRevealed(true)}>Reveal answer</button> : null}
+          </div>
+        )}
+        {revealed && !playing ? <button type="button" className={buttonClass('primary')} onClick={() => setPlaying(true)}>Play this flow</button> : null}
+      </Card>
+      {playing ? <StoryPlayer feature={feature} concepts={bundle.plan.concepts} initialChoices={question.replay} autoPlay renderCaption={(step) => <StepWording featureId={feature.id} step={step} />} /> : null}
+      {revealed ? <ActionBar><button type="button" className={buttonClass('secondary')} onClick={onNext}>{nextLabel}</button></ActionBar> : null}
+    </div>
+  );
+}
+
+function TryStage({ lesson, feature, onDone }: { lesson: Lesson; feature: Feature; onDone: () => void }) {
+  const [index, setIndex] = useState(0);
+  const questions = lesson.predictions ?? [];
+  const question = questions[index];
+  if (!question) return null;
+  const last = index + 1 === questions.length;
+  return (
+    <>
+      <StageIntro icon="star">{questions.length > 1 ? `Prediction ${index + 1} of ${questions.length}. ` : ''}Make a guess, then see what the code does.</StageIntro>
+      <Prediction key={question.id} lesson={lesson} feature={feature} question={question} nextLabel={last ? 'Next: Recap' : 'Next prediction'} onNext={() => {
+        window.scrollTo({ top: 0 });
+        if (last) onDone();
+        else setIndex(index + 1);
+      }} />
+    </>
   );
 }
 
@@ -228,8 +289,9 @@ function JourneySummary({ feature }: { feature: Feature }) {
 
 function RecapStage({ lesson, feature, justFinished, onFinish }: { lesson: Lesson; feature: Feature; justFinished: boolean; onFinish: (href: string) => void }) {
   const { bundle, base } = useRepo();
-  const position = bundle.plan.path.indexOf(lesson.id);
-  const nextId = bundle.plan.path[position + 1];
+  const order = lessonOrder(bundle);
+  const position = order.indexOf(lesson.id);
+  const nextId = order[position + 1];
   const next = nextId ? bundle.plan.lessons[nextId] : undefined;
   return (
     <>
@@ -295,7 +357,11 @@ export function LessonFlow({ lessonId }: { lessonId: string }) {
   // A saved stage this lesson doesn't show (like "Test it" before it has scenarios) resumes at the next one.
   const resumeAt = stages.find((stage) => LESSON_STAGES.indexOf(stage) >= reached) ?? 'recap';
   const stage = viewing ?? resumeAt;
-  const complete = (done: LessonStage) => dispatch({ type: 'lesson.step.completed', lessonId: lesson.id, featureKey: lesson.featureKey, contentHash: lesson.contentHash, stage: done });
+  const hasPractice = !!lesson.predictions?.length;
+  const complete = (done: LessonStage) => dispatch({
+    type: 'lesson.step.completed', lessonId: lesson.id, featureKey: lesson.featureKey, contentHash: lesson.contentHash, stage: done,
+    ...(hasPractice ? { completionStage: 'try' } : {}),
+  });
   const go = (next: LessonStage) => {
     setViewing(next);
     window.scrollTo({ top: 0 });
@@ -360,12 +426,17 @@ export function LessonFlow({ lessonId }: { lessonId: string }) {
           <UnderstandStage
             lesson={lesson}
             onDone={() => {
-              if (!saved?.completed) setJustFinished(true);
+              if (!hasPractice && !saved?.completed) setJustFinished(true);
               complete('understand');
-              go('recap');
+              go(hasPractice ? 'try' : 'recap');
             }}
           />
         ) : null}
+        {stage === 'try' ? <TryStage key={lesson.id} lesson={lesson} feature={feature} onDone={() => {
+          if (!saved?.completed) setJustFinished(true);
+          complete('try');
+          go('recap');
+        }} /> : null}
         {stage === 'recap' ? (
           <RecapStage
             lesson={lesson}

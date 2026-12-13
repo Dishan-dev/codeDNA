@@ -1,69 +1,105 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import { checkAnswer, explainPrompt, type ExplainResult, type FactPacket } from '@codedna/shared';
+import { checkAnswer, explainAsk, readFlowTitleWording, readPartWording, validFailureWording, type ExplainResult, type FactPacket } from '@codedna/shared';
+import { AiDeclinedError, REWORD_PROMPT_VERSION, selectProvider, type AiProvider, type AiSettings, type RewordSchema } from './ai/provider.js';
+import { createRewordQueue, defaultQueueOptions, type RewordQueue } from './ai/queue.js';
+import { geminiProblem } from './gemini.js';
 
 /**
- * explain(): turn one packet of engine facts into plain words with a small model. Provider-neutral
- * (Anthropic's API, or a local model through Ollama), cached per packet so each repo is paid for
- * once until its code changes, capped per repo, and checked: an answer naming a file, route or
- * field the packet doesn't hold is thrown away for the template text. Never sees whole files.
+ * explain(): turn one packet of engine facts into plain words through an AiProvider (Gemini,
+ * Anthropic, or a local model through Ollama), cached per packet so each repo is paid for once
+ * until its code changes, capped per repo, and checked: an answer naming a file, route or field
+ * the packet doesn't hold is thrown away for the template text. Never sees whole files.
  */
 
-export type ExplainProvider =
-  | { kind: 'anthropic'; model: string; client?: Pick<Anthropic, 'beta'> }
-  | { kind: 'ollama'; model: string; host: string; fetch?: typeof fetch };
-
 export interface ExplainOptions {
-  provider: ExplainProvider;
+  provider: AiProvider;
+  /** The shared queue for this provider (rate limit, batching, backoff); one is made when left out. */
+  queue?: RewordQueue;
   /** Where answers are kept, e.g. `<project>/.codedna/ai-cache.json`. */
   cachePath?: string;
   /** Most model calls for this repo; templates after that. */
   limit: number;
+  /** The project's git commit (or content revision), so answers are kept per version of the code. */
+  commit?: string;
 }
 
 interface CacheFile {
-  version: 1;
+  version: 2;
   calls: number;
   entries: Record<string, { text: string; model: string; at: string }>;
 }
 
 const MAX_ENTRIES = 2_000;
-const env = (name: string, values: Record<string, string | undefined>) => values[name]?.trim() || undefined;
+const TEXT_SCHEMA: RewordSchema = { fields: { text: { description: 'The plain-words answer.', maxLength: 900 } } };
 
-/** Which provider and model to use, from the environment. Undefined when AI can't run here. */
-export function explainProviderFrom(values: Record<string, string | undefined>, defaultModel: string): { provider: ExplainProvider; label: string } | { problem: string } {
-  if (/^(?:off|0|false|no)$/i.test(values.CODEDNA_AI ?? '')) return { problem: 'AI wording is turned off (CODEDNA_AI=off).' };
-  if ((env('CODEDNA_AI_PROVIDER', values) ?? '').toLowerCase() === 'ollama') {
-    const model = env('CODEDNA_OLLAMA_MODEL', values) ?? 'llama3.2';
-    const host = (env('OLLAMA_HOST', values) ?? 'http://localhost:11434').replace(/\/+$/, '');
-    if (!/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host)) return { problem: 'OLLAMA_HOST must be on this computer (localhost), so nothing leaves it.' };
-    return { provider: { kind: 'ollama', model, host }, label: `Ollama on this computer (${model})` };
+/** Which provider and model to use, from the environment and settings; a plain reason when AI can't run here. */
+export function explainProviderFrom(values: Record<string, string | undefined>, settings: AiSettings = {}, inject: { fetch?: typeof fetch; anthropic?: Pick<Anthropic, 'beta'> } = {}): { provider: AiProvider; label: string } | { problem: string } {
+  const chosen = selectProvider(values, settings, inject);
+  return 'problem' in chosen ? chosen : { provider: chosen.provider, label: chosen.provider.label };
+}
+
+/**
+ * The cache key: the commit, the prompt version and a hash of the packet (its kind, facts and the
+ * model). A new commit, a changed prompt or changed facts each mean a new answer.
+ */
+export function packetKey(packet: FactPacket, model: string, commit = ''): string {
+  const packetHash = createHash('sha256').update(JSON.stringify([packet.kind, model, packet.facts])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([commit, REWORD_PROMPT_VERSION, packetHash])).digest('hex').slice(0, 32);
+}
+
+/** The git commit a folder is at, or undefined outside git. Never throws. */
+export function commitOf(root: string): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFile('git', ['rev-parse', 'HEAD'], { cwd: root, timeout: 5_000, windowsHide: true }, (error, stdout) => resolve(!error && /^[0-9a-f]{40,64}\s*$/.test(stdout) ? stdout.trim() : undefined));
+  });
+}
+
+/**
+ * Each cache file is read once and kept in memory; writes go out one after another, so answers
+ * that arrive together (one batch) never overwrite each other.
+ */
+const stores = new Map<string, { cache: Promise<CacheFile>; writing: Promise<void> }>();
+const memory = new Map<string, CacheFile>();
+
+function storeFor(path: string | undefined) {
+  if (!path) {
+    // No file: keep answers for this process only.
+    let cache = memory.get('');
+    if (!cache) memory.set('', (cache = { version: 2, calls: 0, entries: {} }));
+    return { cache: Promise.resolve(cache), save: async () => undefined };
   }
-  if (!values.ANTHROPIC_API_KEY && !values.ANTHROPIC_AUTH_TOKEN) return { problem: 'Set ANTHROPIC_API_KEY, or CODEDNA_AI_PROVIDER=ollama for a model on this computer, before running “codedna”.' };
-  const model = env('CODEDNA_AI_MODEL', values) ?? defaultModel;
-  return { provider: { kind: 'anthropic', model }, label: `Anthropic (${model})` };
+  let store = stores.get(path);
+  if (!store) stores.set(path, (store = { cache: readCache(path), writing: Promise.resolve() }));
+  const current = store;
+  return {
+    cache: current.cache,
+    save: () => (current.writing = current.writing.then(async () => writeCache(path, await current.cache)).catch(() => undefined)),
+  };
 }
 
-/** The cache key: the packet's facts, its kind and the model. Changed code means changed facts. */
-export function packetKey(packet: FactPacket, model: string): string {
-  return createHash('sha256').update(JSON.stringify([packet.kind, model, packet.facts])).digest('hex').slice(0, 32);
+/** Forget cache files read so far (tests, or a project folder that changed under us). */
+export function resetExplainCache(): void {
+  stores.clear();
+  memory.clear();
+  inflight.clear();
 }
 
-async function readCache(path: string | undefined): Promise<CacheFile> {
-  const empty: CacheFile = { version: 1, calls: 0, entries: {} };
-  if (!path) return empty;
+async function readCache(path: string): Promise<CacheFile> {
+  const empty: CacheFile = { version: 2, calls: 0, entries: {} };
   try {
     const value = JSON.parse(await readFile(path, 'utf8')) as CacheFile;
-    return value && value.version === 1 && typeof value.calls === 'number' && value.entries && typeof value.entries === 'object' ? value : empty;
+    // Version 1 files used other keys; starting fresh is cheaper than keeping answers no key reaches.
+    return value && value.version === 2 && typeof value.calls === 'number' && value.entries && typeof value.entries === 'object' ? value : empty;
   } catch {
     return empty;
   }
 }
 
-async function writeCache(path: string | undefined, cache: CacheFile): Promise<void> {
-  if (!path) return;
+async function writeCache(path: string, cache: CacheFile): Promise<void> {
   const keys = Object.keys(cache.entries);
   // Oldest out first when the cache grows past its size.
   if (keys.length > MAX_ENTRIES) for (const key of keys.sort((a, b) => cache.entries[a]!.at.localeCompare(cache.entries[b]!.at)).slice(0, keys.length - MAX_ENTRIES)) delete cache.entries[key];
@@ -75,34 +111,12 @@ async function writeCache(path: string | undefined, cache: CacheFile): Promise<v
   await rename(temp, path);
 }
 
-/** Models that take server-side fallbacks on a refusal; the small ones don't. */
-const takesFallbacks = (model: string) => /^claude-(?:opus|sonnet|fable)-/.test(model);
-
-async function callModel(provider: ExplainProvider, packet: FactPacket): Promise<string> {
-  const prompt = explainPrompt(packet);
-  if (provider.kind === 'ollama') {
-    const response = await (provider.fetch ?? fetch)(`${provider.host}/api/chat`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: provider.model, stream: false, options: { temperature: 0.2 }, messages: [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }] }),
-      signal: AbortSignal.timeout(60_000),
-    });
-    if (!response.ok) throw new Error(`Ollama answered ${response.status}.`);
-    const body = (await response.json()) as { message?: { content?: unknown } };
-    return typeof body.message?.content === 'string' ? body.message.content : '';
-  }
-  const client = provider.client ?? new Anthropic();
-  const message = await client.beta.messages.create({
-    model: provider.model,
-    max_tokens: 2_000,
-    // Short rewording: low effort keeps it quick and cheap.
-    output_config: { effort: 'low' },
-    ...(takesFallbacks(provider.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
-    system: prompt.system,
-    messages: [{ role: 'user', content: prompt.user }],
-  });
-  if (message.stop_reason === 'refusal') throw new Error('The model declined.');
-  return message.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
+/** A queue for one provider, made once and shared by every explain() call that uses it. */
+const queues = new WeakMap<AiProvider, RewordQueue>();
+export function queueFor(provider: AiProvider, env: Record<string, string | undefined> = process.env): RewordQueue {
+  let queue = queues.get(provider);
+  if (!queue) queues.set(provider, (queue = createRewordQueue(provider, defaultQueueOptions(provider.kind, env), explainProblem)));
+  return queue;
 }
 
 /** Tidy a model's answer: plain text, no markdown, a sensible length. */
@@ -119,34 +133,58 @@ function tidy(text: string): string {
  * Explain one packet. Cached answers cost nothing; a new one is only asked for when the cache
  * misses and the repo is under its limit, and only shown when it passes the output check.
  */
-export async function explain(packet: FactPacket, options: ExplainOptions): Promise<ExplainResult> {
+/** Packets being asked for right now: a second ask for the same packet waits for the first. */
+const inflight = new Map<string, Promise<ExplainResult>>();
+
+export function explain(packet: FactPacket, options: ExplainOptions): Promise<ExplainResult> {
+  const key = packetKey(packet, options.provider.model, options.commit);
+  const flight = `${options.cachePath ?? ''}|${key}`;
+  let answer = inflight.get(flight);
+  if (!answer) {
+    answer = explainOnce(packet, options, key).finally(() => inflight.delete(flight));
+    inflight.set(flight, answer);
+  }
+  return answer;
+}
+
+async function explainOnce(packet: FactPacket, options: ExplainOptions, key: string): Promise<ExplainResult> {
   const { provider } = options;
-  const key = packetKey(packet, provider.model);
-  const cache = await readCache(options.cachePath);
+  const store = storeFor(options.cachePath);
+  const cache = await store.cache;
   const hit = cache.entries[key];
-  if (hit) return { text: hit.text, source: 'cache', model: hit.model, facts: packet.facts };
+  if (hit) {
+    const grounded = checkAnswer(hit.text, packet).ok;
+    const validPart = packet.kind !== 'part-wording' || readPartWording(hit.text);
+    const validTitle = packet.kind !== 'flow-title' || readFlowTitleWording(hit.text);
+    const validFailure = packet.kind !== 'broken-cause' || validFailureWording(hit.text, packet.facts);
+    return grounded && validPart && validTitle && validFailure
+      ? { text: hit.text, source: 'cache', model: hit.model, facts: packet.facts }
+      : { source: 'template', text: packet.template, reason: 'The saved AI wording could not be checked.' };
+  }
   if (cache.calls >= options.limit) return { source: 'template', text: packet.template, reason: `This project reached its limit of ${options.limit} AI answers, so CodeDNA's own wording is shown.` };
 
   cache.calls += 1;
-  let text: string;
-  try {
-    text = tidy(await callModel(provider, packet));
-  } catch (error) {
-    await writeCache(options.cachePath, cache).catch(() => undefined);
-    return { source: 'template', text: packet.template, reason: explainProblem(error) };
-  }
+  void store.save();
+  const result = await (options.queue ?? queueFor(provider)).reword({ id: key, facts: packet.facts, ask: explainAsk(packet) }, TEXT_SCHEMA);
+  if ('problem' in result) return { source: 'template', text: packet.template, reason: result.problem };
+  const raw = tidy(result.fields.text ?? '');
+  const text = packet.kind === 'flow-title' ? readFlowTitleWording(raw) : raw;
+  if (text === undefined) return { source: 'template', text: packet.template, reason: 'The AI did not write a short action name.' };
   const check = text ? checkAnswer(text, packet) : ({ ok: false, unknown: [] } as const);
-  if (!check.ok) {
-    await writeCache(options.cachePath, cache).catch(() => undefined);
-    return { source: 'template', text: packet.template, reason: text ? `The AI answer named ${check.unknown.slice(0, 3).join(', ')}, which CodeDNA didn't find, so it was not shown.` : 'The AI gave no answer.' };
-  }
+  if (!check.ok) return { source: 'template', text: packet.template, reason: text ? `The AI answer named ${check.unknown.slice(0, 3).join(', ')}, which CodeDNA didn't find, so it was not shown.` : 'The AI gave no answer.' };
+  if (packet.kind === 'part-wording' && !readPartWording(text)) return { source: 'template', text: packet.template, reason: 'The part name and summary were incomplete.' };
+  if (packet.kind === 'broken-cause' && !validFailureWording(text, packet.facts)) return { source: 'template', text: packet.template, reason: 'The AI wording did not stay within the recorded observation.' };
   cache.entries[key] = { text, model: provider.model, at: new Date().toISOString() };
-  await writeCache(options.cachePath, cache).catch(() => undefined);
+  await store.save();
   return { text, source: 'ai', model: provider.model, facts: packet.facts };
 }
 
 /** A plain reason for a failed call, without echoing anything secret. */
 export function explainProblem(error: unknown): string {
+  const gemini = geminiProblem(error);
+  if (gemini) return gemini;
+  if (error instanceof AiDeclinedError) return 'The AI declined to answer this one.';
+  if (error instanceof SyntaxError) return 'The AI gave an answer CodeDNA couldn’t read.';
   if (error instanceof Anthropic.AuthenticationError) return 'Your Anthropic API key was refused. Check ANTHROPIC_API_KEY.';
   if (error instanceof Anthropic.PermissionDeniedError) return 'Your Anthropic key can’t use this model.';
   if (error instanceof Anthropic.NotFoundError) return 'That model wasn’t found. Check CODEDNA_AI_MODEL.';
@@ -154,6 +192,5 @@ export function explainProblem(error: unknown): string {
   if (error instanceof Anthropic.APIConnectionError) return 'Couldn’t reach the AI service.';
   if (error instanceof Anthropic.APIError) return `The AI service had a problem (${error.status ?? 'no answer'}).`;
   if (error instanceof Error && /Ollama|ECONNREFUSED|fetch failed/i.test(error.message)) return 'Ollama on this computer didn’t answer. Is it running (“ollama serve”)?';
-  if (error instanceof Error && /declined/.test(error.message)) return 'The AI declined to answer this one.';
   return 'The AI couldn’t answer this time.';
 }

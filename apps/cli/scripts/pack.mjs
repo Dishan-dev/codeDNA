@@ -15,18 +15,21 @@
  * Then it packs that folder with `pnpm pack` into apps/cli/.release/ and checks the tarball for
  * things that must never ship (env files, source maps, caches, this machine's paths, tokens).
  *
- * Usage: node apps/cli/scripts/pack.mjs [--skip-build]
+ * Usage: node apps/cli/scripts/pack.mjs [--skip-build] [--for-vscode]
  */
 import { execFileSync, execSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
-import { fileURLToPath, URL } from 'node:url';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 
 const cliDir = fileURLToPath(new URL('..', import.meta.url));
 const root = join(cliDir, '..', '..');
 const webDir = join(root, 'apps', 'web');
 const releaseDir = join(cliDir, '.release');
-const stage = join(releaseDir, 'package');
+const vscode = process.argv.includes('--for-vscode');
+const stage = vscode ? join(root, 'apps', 'vscode', 'dist', 'cli') : join(releaseDir, 'package');
+const webBuild = join(webDir, vscode ? '.next-vscode' : '.next');
 const ENGINE = ['shared', 'core', 'node', 'github'];
 const skipBuild = process.argv.includes('--skip-build');
 const isWindows = process.platform === 'win32';
@@ -41,22 +44,43 @@ const quote = (arg) => (/^[\w./:=@-]+$/.test(arg) ? arg : `"${arg.replaceAll('"'
 const run = (command, args, options = {}) =>
   isWindows ? execSync([command, ...args].map(quote).join(' '), { stdio: 'inherit', ...options }) : execFileSync(command, args, { stdio: 'inherit', ...options });
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+function clean(path) {
+  if (!existsSync(path)) return;
+  const target = relative(realpathSync(root), realpathSync(path));
+  if (!target || target === '..' || target.startsWith(`..${sep}`) || isAbsolute(target)) fail('A build folder points outside the workspace.');
+  rmSync(path, { recursive: true, force: true });
+}
 
 // 1. Clean builds: stale files in dist/ or an old web build must never ship.
 if (!skipBuild) {
-  for (const name of ENGINE) rmSync(join(root, 'packages', name, 'dist'), { recursive: true, force: true });
-  rmSync(join(cliDir, 'dist'), { recursive: true, force: true });
-  rmSync(join(webDir, '.next'), { recursive: true, force: true });
+  // Extension packaging uses its own Next.js build and can share the compiled development CLI.
+  if (!vscode) {
+    for (const name of ENGINE) clean(join(root, 'packages', name, 'dist'));
+    clean(join(cliDir, 'dist'));
+  }
+  clean(webBuild);
   log('Building the CLI and the engine packages…');
   run('pnpm', ['turbo', 'run', 'build', '--force', '--filter=codedna...', '--filter=@codedna/github', '--filter=@codedna/learn-ui'], { cwd: root });
   log('Building the learning app (production, developer mode off)…');
   // Not through turbo: its cache doesn't know about CODEDNA_DEVELOPER_MODE.
   const env = { ...process.env, CODEDNA_DEVELOPER_MODE: 'off', NODE_ENV: 'production' };
-  delete env.CODEDNA_DIST_DIR;
+  if (vscode) env.CODEDNA_DIST_DIR = '.next-vscode';
+  else delete env.CODEDNA_DIST_DIR;
   delete env.VERCEL;
-  run('pnpm', ['run', 'build'], { cwd: webDir, env });
+  const nextEnv = join(webDir, 'next-env.d.ts');
+  const original = vscode && existsSync(nextEnv) ? readFileSync(nextEnv, 'utf8') : undefined;
+  try {
+    run('pnpm', ['run', 'build'], { cwd: webDir, env });
+  } finally {
+    // Next writes a reference to the build's route types. Preserve the workspace's normal reference.
+    if (original && existsSync(nextEnv)) {
+      const expected = original.replace(/<reference path="\.\/[\w.-]+\/types\/routes\.d\.ts"/, '<reference path="./.next-vscode/types/routes.d.ts"');
+      const actual = readFileSync(nextEnv, 'utf8');
+      if (actual !== original && actual.replaceAll('\r\n', '\n') === expected.replaceAll('\r\n', '\n')) writeFileSync(nextEnv, original);
+    }
+  }
 }
-if (!existsSync(join(webDir, '.next', 'BUILD_ID'))) fail('apps/web/.next is missing: run without --skip-build.');
+if (!existsSync(join(webBuild, 'BUILD_ID'))) fail(`${relative(root, webBuild)} is missing. Run without --skip-build.`);
 for (const name of ENGINE) if (!existsSync(join(root, 'packages', name, 'dist', 'index.js'))) fail(`packages/${name}/dist is missing: run without --skip-build.`);
 
 // 2. The manifest: every third-party package the CLI, the engine and the web server load at runtime.
@@ -96,7 +120,7 @@ const manifest = {
 };
 
 // 3. Stage the package.
-rmSync(releaseDir, { recursive: true, force: true });
+clean(stage);
 mkdirSync(stage, { recursive: true });
 const onlyJs = (source) => statSync(source).isDirectory() || (source.endsWith('.js') && !source.endsWith('.test.js'));
 cpSync(join(cliDir, 'dist'), join(stage, 'dist'), { recursive: true, filter: onlyJs });
@@ -110,10 +134,10 @@ for (const name of ENGINE) {
 }
 // The web app: its production build without the build cache, traces or type stubs.
 const SKIP_NEXT = new Set(['cache', 'trace', 'types', 'diagnostics']);
-cpSync(join(webDir, '.next'), join(stage, 'web', '.next'), {
+cpSync(webBuild, join(stage, 'web', '.next'), {
   recursive: true,
   filter: (source) => {
-    const rel = relative(join(webDir, '.next'), source);
+    const rel = relative(webBuild, source);
     if (!rel) return true;
     const first = rel.split(sep)[0];
     return !SKIP_NEXT.has(first) && !source.endsWith('.nft.json') && !source.endsWith('.map');
@@ -124,6 +148,7 @@ cpSync(join(webDir, '.next'), join(stage, 'web', '.next'), {
 const serverFiles = join(stage, 'web', '.next', 'required-server-files.json');
 const required = readJson(serverFiles);
 required.appDir = '.';
+if (required.config) required.config.distDir = '.next';
 if (required.config?.outputFileTracingRoot) required.config.outputFileTracingRoot = '.';
 if (required.config?.turbopack?.root) required.config.turbopack.root = '.';
 writeFileSync(serverFiles, JSON.stringify(required));
@@ -151,22 +176,60 @@ cpSync(join(cliDir, 'README.md'), join(stage, 'README.md'));
 if (existsSync(join(root, 'LICENSE'))) cpSync(join(root, 'LICENSE'), join(stage, 'LICENSE'));
 writeFileSync(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
+/** The extension ships a complete Node resolution tree. Resolve each dependency as installed by pnpm. */
+function bundleRuntime() {
+  const seen = new Map();
+  const copy = (name, from) => {
+    if (name.startsWith('@codedna/')) return;
+    const lookup = createRequire(join(from, 'package.json'));
+    // A dependency such as graphology's `events` can share a name with a Node built-in.
+    // Ask for lookup paths for its manifest so Node resolves it as a package.
+    const manifestPath = lookup.resolve.paths(`${name}/package.json`)?.map((folder) => join(folder, name, 'package.json')).find(existsSync);
+    if (!manifestPath) fail(`The runtime dependency ${name} is missing. Install the workspace dependencies and try again.`);
+    const source = dirname(realpathSync(manifestPath));
+    const pkg = readJson(join(source, 'package.json'));
+    const previous = seen.get(name);
+    if (previous) {
+      if (previous !== pkg.version) fail(`The runtime uses two versions of ${name}. Use one version before packaging the extension.`);
+      return;
+    }
+    seen.set(name, pkg.version);
+    cpSync(source, join(stage, 'node_modules', name), {
+      recursive: true,
+      filter: (path) => {
+        const parts = relative(source, path).split(sep);
+        return !parts.some((part) => /^(?:node_modules|\.git|examples|fixtures|tests?|__tests__|\.env(?:\..*)?)$/.test(part)) && !/\.map$|\.tsbuildinfo$/.test(path);
+      },
+    });
+    for (const dependency of Object.keys(pkg.dependencies ?? {})) copy(dependency, source);
+  };
+  for (const name of Object.keys(cli.dependencies)) copy(name, cliDir);
+  for (const name of ['next', 'react', 'react-dom']) copy(name, webDir);
+  for (const name of ENGINE) {
+    const from = join(root, 'packages', name);
+    for (const dependency of Object.keys(readJson(join(from, 'package.json')).dependencies ?? {})) copy(dependency, from);
+  }
+}
+
 // 4. Pack.
-log('Packing…');
+if (vscode) bundleRuntime();
+else log('Packing…');
 // pnpm packs bundleDependencies only with the hoisted layout; the staged folder is plain files, so
 // this changes nothing but the check.
-run('pnpm', ['pack', '--config.node-linker=hoisted', '--pack-destination', releaseDir], { cwd: stage });
-const tarball = readdirSync(releaseDir).find((file) => file.endsWith('.tgz'));
-if (!tarball) fail('pnpm pack made no tarball.');
+const tarball = `${manifest.name}-${manifest.version}.tgz`;
 const tarPath = join(releaseDir, tarball);
+if (!vscode) {
+  run('pnpm', ['pack', '--config.node-linker=hoisted', '--pack-destination', releaseDir], { cwd: stage });
+  if (!existsSync(tarPath)) fail(`pnpm pack did not create ${tarball}.`);
+}
 
 // 5. Check what's inside.
-const listing = execFileSync('tar', ['-tzf', tarball], { cwd: releaseDir, encoding: 'utf8' })
+const listing = vscode ? listFiles(stage).map((path) => `package/${relative(stage, path).split(sep).join('/')}`) : execFileSync('tar', ['-tzf', tarball], { cwd: releaseDir, encoding: 'utf8' })
   .split('\n')
   .map((line) => line.trim())
   .filter(Boolean);
 const FORBIDDEN = [/(^|\/)\.env/, /\.map$/, /\.tsbuildinfo$/, /(^|\/)\.next\/cache\//, /\.nft\.json$/, /(^|\/)src\/.*\.tsx?$/, /\.test\.js$/, /(^|\/)\.codedna\//, /(^|\/)fixtures\//];
-const bad = listing.filter((path) => FORBIDDEN.some((pattern) => pattern.test(path)));
+const bad = listing.filter((path) => (!vscode || !/^package\/node_modules\/(?!@codedna\/)/.test(path)) && FORBIDDEN.some((pattern) => pattern.test(path)));
 if (bad.length) fail(`the tarball has files that must not ship:\n  ${bad.slice(0, 20).join('\n  ')}`);
 for (const name of bundled) if (!listing.some((path) => path.startsWith(`package/node_modules/${name}/dist/index.js`))) fail(`${name} isn't inside the tarball (bundleDependencies didn't pack).`);
 for (const needed of ['package/dist/cli.js', 'package/web/.next/BUILD_ID', 'package/web/next.config.mjs', 'package/web/.next/required-server-files.json', 'package/web/public/starters/index.json', 'package/node_modules/@codedna/node/dist/worker.js']) if (!listing.includes(needed)) fail(`${needed} is missing from the tarball.`);
@@ -174,12 +237,18 @@ for (const needed of ['package/dist/cli.js', 'package/web/.next/BUILD_ID', 'pack
 // No secrets and no paths from this machine in any packed file. Secret values are compared, never printed.
 const secrets = [];
 const envFile = join(webDir, '.env.local');
-if (existsSync(envFile))
+if (existsSync(envFile)) {
+  const geminiModule = join(stage, 'node_modules', '@codedna', 'node', 'dist', 'gemini.js');
+  const { GEMINI_DEFAULT_MODEL } = await import(pathToFileURL(geminiModule).href);
   for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
-    const value = /^\s*[A-Z0-9_]+\s*=\s*(.+?)\s*$/.exec(line)?.[1]?.replace(/^["']|["']$/g, '');
+    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.+?)\s*$/.exec(line);
+    const value = match?.[2]?.replace(/^["']|["']$/g, '');
+    // The shipped default is an identifier documented in the package itself.
+    if (match?.[1] === 'CODEDNA_GEMINI_MODEL' && value === GEMINI_DEFAULT_MODEL) continue;
     if (value && value.length >= 8) secrets.push(value);
   }
-for (const name of ['GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'CODEDNA_GITHUB_APP_PRIVATE_KEY', 'NPM_TOKEN']) if ((process.env[name] ?? '').length >= 8) secrets.push(process.env[name]);
+}
+for (const name of ['GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'CODEDNA_GITHUB_APP_PRIVATE_KEY', 'NPM_TOKEN']) if ((process.env[name] ?? '').length >= 8) secrets.push(process.env[name]);
 const machinePaths = [root, root.replaceAll('\\', '/'), root.replaceAll('\\', '\\\\'), process.env.USERPROFILE, process.env.HOME].filter((path) => path && path.length > 3);
 const walk = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]));
 let secretHits = 0;
@@ -191,6 +260,15 @@ for (const file of walk(stage)) {
 }
 if (secretHits) fail(`${secretHits} packed file(s) contain a secret value from .env.local or the environment.`);
 if (pathHits.length) fail(`packed files mention this machine's paths:\n  ${pathHits.slice(0, 20).join('\n  ')}`);
+
+if (vscode) {
+  for (const name of ['next', 'react', 'playwright-core', 'typescript']) {
+    if (!existsSync(join(stage, 'node_modules', name, 'package.json'))) fail(`The VS Code runtime is missing ${name}.`);
+  }
+  if (!listing.includes('package/node_modules/playwright-core/cli.js')) fail('The VS Code runtime is missing the Chromium installer.');
+  log(`Bundled the VS Code CLI and learning app into ${relative(root, stage)}.`);
+  process.exit(0);
+}
 
 const size = statSync(tarPath).size;
 log(`\nPacked ${relative(root, tarPath)}: ${(size / 1024 / 1024).toFixed(1)} MB, ${listing.length} files.`);

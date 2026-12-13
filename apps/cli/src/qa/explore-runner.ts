@@ -1,250 +1,371 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
-// Parts of this file run inside the page (page.evaluate), so they use the browser's types.
-import { access, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Page } from 'playwright-core';
-import { worstStatus, type QaCheck, type QaStatus, type QaStepResult, type QaSuite } from '@codedna/shared';
-import { explainNavigationError, launchBrowser, mark, openSession, pause, watchPage } from './browser.js';
-import { pathOf } from './flows-runner.js';
+import type { Locator, Page } from 'playwright-core';
+import { worstStatus, type QaCheck, type QaStatus, type QaStepResult } from '@codedna/shared';
+import { closeOnAbort, launchBrowser, mark, pause, watchPage } from './browser.js';
+import { browserCheck } from './case-runner.js';
+import { DEFAULT_EXPLORE_LIMITS, qaInputSeed, type ExploreLimits } from './config.js';
+import { valueFor, type FormField } from './flows-runner.js';
 import type { QaContext, QaRunner } from './types.js';
 import { walkTargets } from './walk-runner.js';
 
-/** One thing on the page the explorer may use. Names only, never the app's code. */
 export interface ExploreElement {
   id: number;
   tag: string;
   role: string;
   type?: string;
   name: string;
-  /** Same-site links only carry their path. */
   href?: string;
 }
 
-/** What the explorer sees after each step: the page's own visible text and controls. */
+/** Only the page path, eligible controls and categories of browser errors go to the model. */
 export interface ExploreSnapshot {
   path: string;
-  title: string;
-  /** Visible text, shortened. */
-  text: string;
   elements: ExploreElement[];
-  /** Problems the page showed after the last step. */
   problems: string[];
 }
 
 export interface ExploreDecision {
   action: 'click' | 'fill' | 'done';
   element: number;
-  value: string;
-  /** Why, in a sentence: shown in the report next to the step. */
   reason: string;
 }
 
-/** Picks the next step. The CLI's version asks Claude; tests stand in for it. */
+export interface ExploreUsage {
+  input: number;
+  output: number;
+}
+
 export interface ExploreDecider {
-  decide: (snapshot: ExploreSnapshot, history: string[]) => Promise<ExploreDecision | { problem: string }>;
+  decide: (snapshot: ExploreSnapshot, history: readonly string[], signal?: AbortSignal) => Promise<(ExploreDecision | { problem: string }) & { usage?: ExploreUsage }>;
 }
 
-/** Never pressed by the explorer, whatever it decides: these can't be undone or end the session. */
-const DESTRUCTIVE = /\b(?:delete|remove|erase|destroy|pay|purchase|buy|checkout|transfer|withdraw|log ?out|sign ?out|deactivate|suspend|cancel (?:account|subscription)|unsubscribe|reset)\b/i;
-const MAX_PAGES = 10;
-const MAX_STEPS = 8;
+/** Includes the original destructive guard, plus controls for sensitive account actions. */
+const DESTRUCTIVE = /\b(?:delete|remove|erase|destroy|pay(?:ment)?|purchase|buy|checkout|place[\s_-]+order|transfer|withdraw|log[\s_-]*(?:in|out)|sign[\s_-]*(?:in|out|up)|deactivate|suspend|cancel[\s_-]+(?:account|subscription)|unsubscribe|reset|approve|reject)\b/i;
+const SENSITIVE = /\b(?:admin(?:istration|istrator)?|impersonat\w*|permissions?|roles?|passwords?|credentials?|tokens?|secrets?|api[\s_-]+keys?|credit[\s_-]+card|billing|upload|download)\b/i;
+const FORM_FIELDS = ['text', 'email', 'number', 'tel', 'url', 'search', 'date', 'textarea', 'select'];
 const ATTRIBUTE = 'data-codedna-explore';
+const HISTORY_SIZE = 16;
 
-/** The page as the explorer sees it: visible controls get a number it can point at. */
-export async function snapshotOf(page: Page, problems: string[]): Promise<ExploreSnapshot> {
-  const seen = await page
-    .evaluate((attribute) => {
-      const visible = (element: Element) => {
-        const box = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
-        return box.width > 0 && box.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
-      };
-      const selector = 'a[href], button, input:not([type=hidden]), textarea, select, [role=button], [role=link], [role=checkbox], [role=tab]';
-      const elements = [...document.querySelectorAll(selector)].filter(visible).slice(0, 80);
-      return {
-        title: document.title.slice(0, 120),
-        text: (document.body?.innerText ?? '').replace(/\n{2,}/g, '\n').slice(0, 2_500),
-        elements: elements.map((element, id) => {
-          element.setAttribute(attribute, String(id));
-          const input = element as HTMLInputElement;
-          const label = (input.labels?.[0]?.innerText ?? element.getAttribute('aria-label') ?? element.getAttribute('placeholder') ?? (element as HTMLElement).innerText ?? input.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 80);
-          const link = element instanceof HTMLAnchorElement ? element.href : undefined;
-          return {
-            id,
-            tag: element.tagName.toLowerCase(),
-            role: element.getAttribute('role') ?? (element instanceof HTMLAnchorElement ? 'link' : element instanceof HTMLButtonElement ? 'button' : element.tagName.toLowerCase()),
-            ...(element instanceof HTMLInputElement ? { type: element.type } : {}),
-            name: label,
-            ...(link ? { href: link } : {}),
-          };
-        }),
-      };
-    }, ATTRIBUTE)
-    .catch(() => ({ title: '', text: '', elements: [] as (ExploreElement & { href?: string })[] }));
-  const origin = new URL(page.url()).origin;
-  // Links to other sites are left out: the explorer stays on the app.
-  const elements = seen.elements.flatMap((element) => {
-    if (!element.href) return [element];
-    try {
-      const url = new URL(element.href);
-      return url.origin === origin ? [{ ...element, href: url.pathname }] : [];
-    } catch {
-      return [];
-    }
-  });
-  return { path: pathOf(page.url()), title: seen.title, text: seen.text, elements, problems: problems.slice(0, 6) };
+function blocked(value: string): boolean {
+  const words = value.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ');
+  return DESTRUCTIVE.test(words) || SENSITIVE.test(words);
 }
 
-/** Whether a decision is safe to carry out on this snapshot; a reason when it isn't. */
+function insideApp(value: string, origin: string): URL | undefined {
+  try {
+    const url = new URL(value, origin);
+    if (url.origin !== origin || url.username || url.password || blocked(decodeURIComponent(url.pathname))) return undefined;
+    if ([...url.searchParams].some(([key, value]) => blocked(key) || blocked(value))) return undefined;
+    return url;
+  } catch {
+    return undefined;
+  }
+}
+
+function appPath(value: string, origin: string): string | undefined {
+  const url = insideApp(value, origin);
+  if (!url || /^\/api(?:\/|$)/i.test(decodeURIComponent(url.pathname))) return undefined;
+  return url.pathname.replace(/\/+$/, '') || '/';
+}
+
+function startPages(context: QaContext): string[] {
+  if (!context.appUrl) return [];
+  const origin = new URL(context.appUrl).origin;
+  const pages = [...new Set(walkTargets(context.bundle.features).flatMap((path) => appPath(path, origin) ?? []))];
+  return pages.includes('/') ? ['/', ...pages.filter((path) => path !== '/')] : pages;
+}
+
+const canFill = (element: ExploreElement) => FORM_FIELDS.includes(element.type ?? element.tag);
+const canClick = (element: ExploreElement) => element.tag === 'a' || element.tag === 'button'
+  || ['button', 'checkbox', 'tab'].includes(element.role)
+  || (element.tag === 'input' && ['button', 'submit', 'checkbox', 'radio'].includes(element.type ?? ''));
+
 export function vetDecision(decision: ExploreDecision, snapshot: ExploreSnapshot): ExploreElement | string {
   const element = snapshot.elements.find((item) => item.id === decision.element);
-  if (!element) return 'It pointed at something that isn’t on the page.';
-  if (DESTRUCTIVE.test(element.name)) return `“${element.name}” could change data in a way that can’t be undone, so it’s never pressed.`;
-  if (decision.action === 'fill' && !['input', 'textarea', 'select'].includes(element.tag)) return 'It tried to type into something that isn’t a field.';
-  if (decision.action === 'fill' && decision.value.length > 6_000) return 'The value was too long to type.';
+  if (!element) return 'The selected control is unavailable.';
+  if (blocked(element.name) || element.href && blocked(element.href)) return 'This action is outside ordinary flow testing.';
+  if (decision.action === 'fill' && !canFill(element)) return 'The selected control is not an editable field.';
+  if (decision.action === 'click' && !canClick(element)) return 'The selected control cannot be clicked.';
   return element;
 }
 
-async function explorePage(page: Page, context: QaContext, decider: ExploreDecider, path: string): Promise<{ steps: QaStepResult[]; detail: string }> {
-  const seen = watchPage(page);
-  const steps: QaStepResult[] = [];
-  const problemsSince = (before: ReturnType<typeof mark>) => [...seen.pageErrors.slice(before.page), ...seen.serverErrors.slice(before.server), ...seen.failedRequests.slice(before.failed), ...seen.consoleErrors.slice(before.console)];
-  const statusSince = (before: ReturnType<typeof mark>): QaStatus => (seen.pageErrors.length > before.page || seen.serverErrors.length > before.server ? 'failed' : seen.consoleErrors.length > before.console || seen.failedRequests.length > before.failed ? 'warning' : 'passed');
-  let before = mark(seen);
-  const response = await page.goto(new URL(path, context.appUrl).toString(), { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch((error: Error) => error);
-  if (response instanceof Error) {
-    steps.push({ kind: 'open', label: `Open ${path}`, status: 'failed', detail: explainNavigationError(response.message, new URL(path, context.appUrl).toString()) });
-    return { steps, detail: 'The page didn’t open.' };
+/** IDs are scoped to one snapshot and cannot resolve to controls on the next page. */
+async function snapshotOf(page: Page, path: string, problems: string[], turn: number, origin: string): Promise<ExploreSnapshot> {
+  const candidates = await page.evaluate(({ attribute, turn }) => {
+    const selector = 'a[href], button, input:not([type=hidden]), textarea, select, [role=button], [role=checkbox], [role=tab]';
+    return [...document.querySelectorAll<HTMLElement>(selector)].flatMap((element, index) => {
+      const style = getComputedStyle(element);
+      if (!element.getClientRects().length || style.visibility !== 'visible' || element.closest('[aria-hidden=true], [inert], [aria-disabled=true]') || element.matches(':disabled,[readonly]')) return [];
+      const field = element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement ? element : undefined;
+      const link = element instanceof HTMLAnchorElement ? element : undefined;
+      const submit = element instanceof HTMLButtonElement || element instanceof HTMLInputElement ? element : undefined;
+      const form = field?.form ?? submit?.form ?? element.closest('form');
+      if (form?.querySelector('input[type=password], input[type=file], [autocomplete^=cc-], [autocomplete=one-time-code]')) return [];
+      if (link?.hasAttribute('download')) return [];
+      const target = link?.target || (submit?.hasAttribute('formtarget') ? submit.formTarget : form?.target);
+      if (target && target !== '_self') return [];
+      const name = (field?.labels?.[0]?.innerText || element.getAttribute('aria-label') || field?.getAttribute('placeholder') || element.innerText || field?.name || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+      if (!name) return [];
+      const tag = element.tagName.toLowerCase();
+      element.setAttribute(attribute, turn + '-' + index);
+      return [{
+        id: index,
+        tag,
+        role: element.getAttribute('role') ?? (link ? 'link' : tag),
+        name,
+        ...(element instanceof HTMLInputElement ? { type: element.type } : {}),
+        ...(link ? { link: link.href } : {}),
+        action: (submit?.hasAttribute('formaction') ? submit.formAction : form?.action) ?? '',
+        formName: form?.getAttribute('aria-label') ?? '',
+        fieldName: field?.name ?? '',
+      }];
+    }).slice(0, 120);
+  }, { attribute: ATTRIBUTE, turn });
+  const elements: ExploreElement[] = [];
+  for (const { link, action, formName, fieldName, ...element } of candidates) {
+    if (blocked(element.name) || blocked(formName) || blocked(fieldName) || element.type === 'reset') continue;
+    if (action && !insideApp(action, origin)) continue;
+    const href = link ? appPath(link, origin) : undefined;
+    if (link && !href || !canFill(element) && !canClick(element)) continue;
+    elements.push({ ...element, ...(href ? { href } : {}) });
+    if (elements.length === 60) break;
   }
-  await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
-  steps.push({ kind: 'open', label: `Open ${path}`, status: statusSince(before), ...(problemsSince(before)[0] ? { detail: problemsSince(before)[0] } : {}) });
-  const origin = new URL(context.appUrl!).origin;
-  const history: string[] = [];
-  let ended = 'It ran out of steps to try.';
-  for (let turn = 0; turn < MAX_STEPS; turn++) {
-    if (context.signal?.aborted) {
-      ended = 'The run was stopped.';
-      break;
-    }
-    if (new URL(page.url()).origin !== origin) {
-      ended = 'It left the app, so exploring stopped.';
-      break;
-    }
-    const snapshot = await snapshotOf(page, problemsSince(before));
-    const decision = await decider.decide(snapshot, history);
-    if ('problem' in decision) {
-      steps.push({ kind: 'result', label: 'AI picks the next step', status: 'skipped', detail: decision.problem, decidedBy: 'ai' });
-      ended = decision.problem;
-      break;
-    }
-    if (decision.action === 'done') {
-      ended = decision.reason || 'The AI had nothing more to try here.';
-      break;
-    }
-    const element = vetDecision(decision, snapshot);
-    if (typeof element === 'string') {
-      history.push(`Not allowed: ${element}`);
-      steps.push({ kind: 'result', label: 'AI picks the next step', status: 'skipped', detail: element, decidedBy: 'ai' });
-      continue;
-    }
-    before = mark(seen);
-    const target = page.locator(`[${ATTRIBUTE}="${element.id}"]`).first();
-    const name = element.name || element.tag;
-    const label = decision.action === 'fill' ? `Type “${decision.value.length > 40 ? `${decision.value.slice(0, 40)}…` : decision.value}” into “${name}”` : `Click “${name}”`;
-    try {
-      if (decision.action === 'fill') {
-        if (element.tag === 'select') await target.selectOption({ label: decision.value }, { timeout: 3_000 }).catch(() => target.selectOption(decision.value, { timeout: 3_000 }));
-        else await target.fill(decision.value, { timeout: 3_000 });
-      } else await target.click({ timeout: 3_000 });
-      await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined);
-      await page.waitForTimeout(300);
-    } catch (error) {
-      steps.push({ kind: decision.action === 'fill' ? 'fill' : 'press', label, status: 'warning', detail: `${decision.reason} It couldn’t be done: ${(error as Error).message.split('\n')[0]}`, decidedBy: 'ai' });
-      history.push(`${label}: couldn’t be done.`);
-      continue;
-    }
-    const status = statusSince(before);
-    const problems = problemsSince(before);
-    const moved = pathOf(page.url());
-    steps.push({ kind: decision.action === 'fill' ? 'fill' : 'press', label, status, detail: `${decision.reason}${problems[0] ? ` — ${problems[0]}` : moved !== snapshot.path ? ` — now on ${moved}.` : ''}`, decidedBy: 'ai' });
-    history.push(`${label} → ${status}${problems[0] ? `: ${problems[0]}` : ''}${moved !== snapshot.path ? ` (now on ${moved})` : ''}`);
-  }
-  const bad = steps.filter((step) => step.status === 'failed');
-  return { steps, detail: bad.length ? `The AI found ${bad.length} step${bad.length === 1 ? '' : 's'} that broke something.` : ended };
+  return { path, elements, problems };
 }
 
-const slug = (text: string) => text.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 60) || 'home';
+async function fillSample(locator: Locator, element: ExploreElement, serial: number): Promise<void> {
+  if (element.tag === 'select') {
+    const options = await locator.locator('option:enabled').evaluateAll((nodes) => nodes.map((node) => {
+      const option = node as HTMLOptionElement;
+      return { value: option.value, label: option.label };
+    }));
+    const option = options.find(({ value, label }) => value && !blocked(value) && !blocked(label));
+    if (!option) throw new Error('There is no ordinary option to select.');
+    await locator.selectOption(option.value, { timeout: 3_000 });
+    return;
+  }
+  const field: FormField = {
+    index: 0, label: element.name, name: element.name, required: false,
+    tag: element.tag === 'textarea' ? 'textarea' : 'input', type: element.type ?? element.tag,
+  };
+  await locator.fill(valueFor(field, 'happy-path', serial) ?? 'QA test', { timeout: 3_000 });
+}
 
-/**
- * The optional AI explorer: on each page, Claude sees the visible text and controls (never the
- * code) and picks the next click or value to try, hunting for bugs the fixed cases miss. Runs only
- * with --ai, a key, and --for-real; the fixed plan works without it.
- */
+function observedProblems(seen: ReturnType<typeof watchPage>, before: ReturnType<typeof mark>) {
+  const problems = [
+    ...(seen.pageErrors.length > before.page ? ['The page reported a browser error.'] : []),
+    ...(seen.serverErrors.length > before.server ? ['A request returned a server error.'] : []),
+    ...(seen.failedRequests.length > before.failed ? ['A request did not complete.'] : []),
+    ...(seen.consoleErrors.length > before.console ? ['The browser logged an error.'] : []),
+  ];
+  return problems;
+}
+
+function browserStatus(seen: ReturnType<typeof watchPage>, before: ReturnType<typeof mark>): QaStatus {
+  if (seen.pageErrors.length > before.page || seen.serverErrors.length > before.server) return 'failed';
+  return seen.consoleErrors.length > before.console || seen.failedRequests.length > before.failed ? 'warning' : 'passed';
+}
+
+async function explore(
+  page: Page,
+  context: QaContext,
+  decider: ExploreDecider,
+  starts: string[],
+  limits: ExploreLimits,
+  signal: AbortSignal,
+) {
+  const origin = new URL(context.appUrl!).origin;
+  const seen = watchPage(page);
+  const steps: QaStepResult[] = [];
+  const visited = new Set<string>();
+  const history: string[] = [];
+  const acted = new Set<string>();
+  const usage = { input: 0, output: 0 };
+  let measuredCalls = 0;
+  let turns = 0;
+  let blockedNavigation: string | undefined;
+
+  await page.context().route('**/*', (route) => {
+    const request = route.request();
+    const writes = !['GET', 'HEAD', 'OPTIONS'].includes(request.method());
+    if (writes && (!insideApp(request.url(), origin) || request.method() === 'DELETE')) return route.abort('blockedbyclient');
+    if (request.isNavigationRequest() && !writes) {
+      const path = appPath(request.url(), origin);
+      if (!path || (!visited.has(path) && visited.size >= limits.maxPages)) {
+        blockedNavigation = path ? 'The destination would exceed the page limit.' : 'The destination is outside ordinary flow testing.';
+        return route.abort('blockedbyclient');
+      }
+    }
+    return route.fallback();
+  });
+
+  let detail = 'The explorer finished the available starting pages.';
+  let modelProblem: string | undefined;
+  for (const start of starts) {
+    if (signal.aborted || turns >= limits.maxSteps || visited.size >= limits.maxPages) break;
+    if (visited.has(start)) continue;
+    let before = mark(seen);
+    const response = await page.goto(new URL(start, origin).href, { waitUntil: 'domcontentloaded', timeout: 15_000 }).catch(() => undefined);
+    if (!response || response.status() >= 400) {
+      const inaccessible = response && [401, 403].includes(response.status());
+      steps.push({ kind: 'open', label: 'Open ' + start, status: inaccessible ? 'skipped' : 'warning', detail: inaccessible ? 'This page needs access.' : 'The page could not be opened.' });
+      if (appPath(page.url(), origin) === start) visited.add(start);
+      continue;
+    }
+    await page.waitForLoadState('networkidle', { timeout: 2_000 }).catch(() => undefined);
+    const openProblems = observedProblems(seen, before);
+    steps.push({ kind: 'open', label: 'Open ' + start, status: browserStatus(seen, before), ...(openProblems[0] ? { detail: openProblems[0] } : {}) });
+
+    while (true) {
+      if (signal.aborted) break;
+      const path = appPath(page.url(), origin);
+      if (!path || (!visited.has(path) && visited.size >= limits.maxPages)) break;
+      if (!visited.has(path)) {
+        visited.add(path);
+        context.log('  Exploring ' + path + ' with AI…');
+        history.push('Opened ' + path + '.');
+      }
+      if (turns >= limits.maxSteps) break;
+      const snapshot = await snapshotOf(page, path, observedProblems(seen, before), turns, origin);
+      if (!snapshot.elements.length) {
+        history.push(path + ' had no available controls.');
+        break;
+      }
+      const turn = turns++;
+      const decision = await decider.decide(snapshot, history.slice(-HISTORY_SIZE), signal);
+      if (decision.usage) {
+        usage.input += decision.usage.input;
+        usage.output += decision.usage.output;
+        measuredCalls++;
+      }
+      if (signal.aborted) break;
+      if ('problem' in decision) {
+        modelProblem = decision.problem;
+        steps.push({ kind: 'result', label: 'Get the next action', status: 'skipped', detail: modelProblem, decidedBy: 'ai' });
+        break;
+      }
+      if (decision.action === 'done') {
+        history.push('Finished exploring ' + path + '.');
+        break;
+      }
+      const choice = vetDecision(decision, snapshot);
+      const label = typeof choice === 'string' ? 'Choose a control on ' + path
+        : (decision.action === 'fill' ? 'Fill “' : 'Click “') + choice.name + '” on ' + path;
+      const actionKey = typeof choice === 'string' ? '' : JSON.stringify([path, decision.action, choice.tag, choice.name, choice.href]);
+      const skip = (reason: string) => {
+        steps.push({ kind: 'result', label, status: 'skipped', detail: reason, decidedBy: 'ai' });
+        history.push(label + ' was skipped. ' + reason);
+      };
+      if (typeof choice === 'string') {
+        skip(choice);
+        continue;
+      }
+      if (acted.has(actionKey) || (choice.href && !visited.has(choice.href) && visited.size >= limits.maxPages)) {
+        skip(acted.has(actionKey) ? 'That action has already been tried.' : 'The destination would exceed the page limit.');
+        continue;
+      }
+      if (appPath(page.url(), origin) !== path) continue;
+      const refreshed = await snapshotOf(page, path, [], turn, origin);
+      const current = vetDecision(decision, refreshed);
+      if (typeof current === 'string' || JSON.stringify(current) !== JSON.stringify(choice) || signal.aborted) {
+        skip('The control changed before it could be used.');
+        continue;
+      }
+
+      before = mark(seen);
+      blockedNavigation = undefined;
+      acted.add(actionKey);
+      const target = page.locator('[' + ATTRIBUTE + '="' + turn + '-' + choice.id + '"]').first();
+      let actionError = '';
+      try {
+        if (decision.action === 'fill') await fillSample(target, choice, qaInputSeed(context, `explore:${actionKey}`));
+        else await target.click({ timeout: 3_000 });
+        await page.waitForLoadState('networkidle', { timeout: 2_000 }).catch(() => undefined);
+      } catch {
+        actionError = 'The control could not be used.';
+      }
+      if (blockedNavigation) {
+        skip(blockedNavigation);
+        break;
+      }
+      const problems = observedProblems(seen, before);
+      const observed = browserStatus(seen, before);
+      const status: QaStatus = actionError && observed === 'passed' ? 'warning' : observed;
+      const landed = appPath(page.url(), origin);
+      const movement = landed && landed !== path ? 'Now on ' + landed + '.' : '';
+      const evidence = [...seen.pageErrors.slice(before.page), ...seen.serverErrors.slice(before.server)].slice(0, 4);
+      steps.push({
+        kind: decision.action === 'fill' ? 'fill' : 'press', label, status,
+        detail: [actionError || problems[0] || decision.reason, movement].filter(Boolean).join(' '),
+        ...(evidence.length ? { evidence, reason: problems[0]!, fixHint: 'Check the browser error or server log for the action.' } : {}),
+        decidedBy: 'ai',
+      });
+      history.push(label + ' ' + status + '. ' + [problems[0], movement].filter(Boolean).join(' '));
+      await pause(context);
+    }
+    if (modelProblem) break;
+  }
+
+  if (signal.aborted) detail = context.signal?.aborted ? 'The run was stopped.' : 'The explorer ran out of time.';
+  else if (modelProblem) detail = modelProblem;
+  else if (turns >= limits.maxSteps) detail = 'The explorer reached its action limit.';
+  else if (visited.size >= limits.maxPages) detail = 'The explorer reached its page limit.';
+  const summary = visited.size + ' of ' + limits.maxPages + ' pages, ' + turns + ' of ' + limits.maxSteps + ' decisions';
+  const tokens = measuredCalls ? ', ' + usage.input + ' input and ' + usage.output + ' output tokens' + (measuredCalls < turns ? ' from ' + measuredCalls + ' replies' : '') : '';
+  return { steps, detail: detail + ' ' + summary + tokens + '.', summary: summary + tokens };
+}
+
 export const exploreRunner: QaRunner = {
   id: 'explore',
   title: 'AI explorer',
   unavailable: async (context) => {
-    if (!context.ai) return 'Add --ai to let an AI pick extra steps to try (needs ANTHROPIC_API_KEY). The other checks work without it.';
-    if (!context.appUrl) return 'Give your running app’s address with --url, for example --url http://localhost:3000.';
-    if (!context.interact) return 'It clicks and types, so it needs --for-real (use a test copy of your app).';
-    if (!walkTargets(context.bundle.features).length) return 'CodeDNA found no pages it can open by itself.';
+    if (!context.ai) return 'Add --ai to let AI choose actions (needs ANTHROPIC_API_KEY or GEMINI_API_KEY).';
+    if (!context.appUrl) return 'Give your running app’s address with --url.';
+    if (!context.interact) return 'The explorer needs --for-real on a test copy of your app.';
+    if (!startPages(context).length) return 'CodeDNA found no ordinary pages to start exploring.';
     return undefined;
   },
   plan: async (context) => {
-    const pages = walkTargets(context.bundle.features).slice(0, MAX_PAGES);
-    return [
-      {
-        text: `Let AI (Claude, with your Anthropic key) explore ${pages.length} page${pages.length === 1 ? '' : 's'} of ${context.appUrl}: up to ${MAX_STEPS} clicks or values per page, picked one at a time to find bugs. After each step it is sent that page’s visible text, the names of its buttons, links and fields, and any errors — never your code. Deleting, paying and signing out are never pressed.`,
-        runsProjectCode: true,
-      },
-    ];
+    const { maxPages, maxSteps } = context.explore ?? DEFAULT_EXPLORE_LIMITS;
+    return [{
+      text: 'Let Claude follow ordinary flows on ' + context.appUrl + ' for up to ' + maxPages + ' pages and ' + maxSteps + ' decisions. The app’s paths, eligible control labels, and recent step results are sent to Anthropic. CodeDNA fills eligible forms with generated test data.',
+      runsProjectCode: true,
+    }];
   },
-  run: async (context): Promise<QaSuite> => {
+  run: async (context) => {
     const startedAt = new Date();
-    const folder = join(context.root, '.codedna', 'qa', context.runId);
-    await mkdir(folder, { recursive: true });
+    const timeout = AbortSignal.timeout(context.timeoutMs);
+    const signal = context.signal ? AbortSignal.any([timeout, context.signal]) : timeout;
     const browser = await launchBrowser();
-    const checks: QaCheck[] = [];
-    const deadline = Date.now() + context.timeoutMs;
+    const release = closeOnAbort(browser, signal);
+    const base = { id: 'explore:journey', title: 'AI explored the user flows', caseKind: 'explore' as const };
+    let note = context.appUrl ?? '';
+    let check: QaCheck;
     try {
-      for (const path of walkTargets(context.bundle.features).slice(0, MAX_PAGES)) {
-        const id = `explore:${path}`;
-        const title = `AI explored ${path}`;
-        if (context.signal?.aborted || Date.now() > deadline) {
-          checks.push({ id, title, status: 'skipped', caseKind: 'explore', page: path, detail: context.signal?.aborted ? 'Skipped: the run was stopped.' : 'Skipped: ran out of time.' });
-          continue;
-        }
-        context.log(`  Exploring ${path} with AI…`);
-        const session = await openSession(browser, context);
-        const page = await session.newPage();
-        const started = Date.now();
-        const file = `explore-${slug(path)}.jpg`;
-        try {
-          const outcome = await explorePage(page, context, context.ai!, path);
-          await page.screenshot({ path: join(folder, file), type: 'jpeg', quality: 60 }).catch(() => undefined);
-          const ran = outcome.steps.map((step) => step.status).filter((status) => status !== 'skipped');
-          const check: QaCheck = {
-            id,
-            title,
-            status: ran.length ? worstStatus(ran) : 'skipped',
-            caseKind: 'explore',
-            page: path,
-            detail: outcome.detail,
-            steps: outcome.steps,
-            ...((await access(join(folder, file)).then(() => true, () => false)) ? { screenshot: `${context.runId}/${file}` } : {}),
-            durationMs: Date.now() - started,
+      check = await browserCheck(browser, context, {
+        base, ai: true, file: 'explore-journey',
+        browserOptions: { serviceWorkers: 'block' },
+        run: async ({ page, file }) => {
+          const outcome = await explore(page, context, context.ai!, startPages(context), context.explore ?? DEFAULT_EXPLORE_LIMITS, signal);
+          note = outcome.summary;
+          const screenshot = file + '.jpg';
+          const saved = !signal.aborted && appPath(page.url(), new URL(context.appUrl!).origin) && await page.screenshot({ path: join(context.root, '.codedna', 'qa', context.runId, screenshot), type: 'jpeg', quality: 60, timeout: 2_000 }).then(() => true, () => false);
+          const checked = outcome.steps.some(({ kind }) => kind === 'press' || kind === 'fill');
+          const status = worstStatus(outcome.steps.map((step) => step.status));
+          return { ...base, detail: outcome.detail, steps: outcome.steps,
+            status: !checked && status === 'passed' ? 'skipped' : status,
+            ...(saved ? { screenshot: context.runId + '/' + screenshot } : {}),
           };
-          checks.push(check);
-          context.onCheck?.(check);
-        } finally {
-          await session.close().catch(() => undefined);
-        }
-        await pause(context);
-      }
+        },
+      });
+      if (signal.aborted && !check.steps?.length) check = { ...base, status: 'skipped', source: 'ai', detail: context.signal?.aborted ? 'The run was stopped.' : 'The explorer ran out of time.' };
     } finally {
+      release();
       await browser.close().catch(() => undefined);
     }
-    return { runner: 'explore', title: 'AI explorer', status: worstStatus(checks.map((check) => check.status)), note: context.appUrl ?? '', checks, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime() };
+    context.onCheck?.(check);
+    return { runner: 'explore', title: 'AI explorer', status: check.status, checks: [check], note, startedAt: startedAt.toISOString(), durationMs: Date.now() - startedAt.getTime() };
   },
 };

@@ -46,6 +46,13 @@ export interface PredictChallenge extends ChallengeBase {
   options: ChoiceOption[];
   answerId: StableId;
 }
+export interface FlowPrediction extends PredictChallenge {
+  topic: 'next-file' | 'server-answer' | 'early-check';
+  answerStepId: StableId;
+  hint: string;
+  /** Branch answers to use when replaying the evidence. */
+  replay: Record<StableId, StableId>;
+}
 export interface OrderChallenge extends ChallengeBase {
   kind: 'order';
   /** Step ids in a deterministic shuffled order. */
@@ -98,6 +105,8 @@ export interface Lesson {
   story: Step[];
   concepts: ConceptId[];
   challenges: Challenge[];
+  /** Practice grounded in a traced step. Saved bundles can omit it. */
+  predictions?: FlowPrediction[];
   testScenarios: TestScenario[];
 }
 
@@ -165,6 +174,25 @@ export type LessonStage = 'watch' | 'understand' | 'try' | 'test' | 'recap';
 export const LESSON_STAGES: readonly LessonStage[] = ['watch', 'understand', 'try', 'test', 'recap'];
 export type ConceptMastery = 'new' | 'seen' | 'practised' | 'mastered';
 
+export type ReviewRating = 'again' | 'hard' | 'good' | 'easy';
+
+/** FSRS state with timestamps in milliseconds so it survives browser storage and JSON. */
+export interface ReviewSchedule {
+  contentHash: string;
+  card: {
+    due: number;
+    stability: number;
+    difficulty: number;
+    elapsed_days: number;
+    scheduled_days: number;
+    learning_steps: number;
+    reps: number;
+    lapses: number;
+    state: 0 | 1 | 2 | 3;
+    last_review?: number;
+  };
+}
+
 export interface LessonProgress {
   featureKey: string;
   /** Content hash of the lesson when progress was last saved. */
@@ -173,6 +201,7 @@ export interface LessonProgress {
   completed: boolean;
   score: number;
   answered: Record<StableId, boolean>;
+  reviews?: Record<StableId, ReviewSchedule>;
   /** Set when the feature changed since this progress was saved. */
   updated?: boolean;
 }
@@ -191,11 +220,29 @@ export interface Progress {
 }
 
 export type LearnerEvent =
-  | { type: 'lesson.step.completed'; lessonId: LessonId; featureKey: string; contentHash: string; stage: LessonStage }
-  | { type: 'challenge.answered'; lessonId: LessonId; featureKey: string; challengeId: StableId; concepts: ConceptId[]; correct: boolean }
+  | { type: 'lesson.step.completed'; lessonId: LessonId; featureKey: string; contentHash: string; stage: LessonStage; completionStage?: 'try' }
+  | { type: 'challenge.answered'; lessonId: LessonId; featureKey: string; challengeId: StableId; concepts: ConceptId[]; correct: boolean; review?: { contentHash: string; answeredAt: number } }
+  | { type: 'review.graded'; lessonId: LessonId; challengeId: StableId; contentHash: string; rating: ReviewRating; reviewedAt: number }
   | { type: 'concept.viewed'; conceptId: ConceptId }
   | { type: 'test.written'; lessonId: LessonId; scenarioId: StableId }
   | { type: 'test.passed'; lessonId: LessonId; scenarioId: StableId; concepts: ConceptId[] };
+
+export interface LearningPart {
+  id: StableId;
+  title: string;
+  /** Files in reading order within this part. */
+  files: string[];
+  /** Flows that start in this part, easier ones first. */
+  featureIds: StableId[];
+}
+
+export interface LearningPath {
+  /** Up to five central source files to read first. */
+  startHere: string[];
+  /** All files in dependency order. Files that depend on each other stay together. */
+  fileOrder: string[];
+  parts: LearningPart[];
+}
 
 /**
  * Everything the learning UI needs for one repository, as one JSON document. Built once per
@@ -224,4 +271,6 @@ export interface RepoBundle {
   /** URL-safe slug per feature id, for `/r/[repo]/story/[feature]`. */
   slugs: Record<StableId, string>;
   plan: LearningPlan;
+  /** Graph-based reading order and parts. Older saved bundles can omit it. */
+  learningPath?: LearningPath;
 }

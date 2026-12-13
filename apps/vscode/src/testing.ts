@@ -1,7 +1,9 @@
 import * as vscode from 'vscode';
-import { qaPlanFor, type Feature, type QaCheck, type QaReport } from '@codedna/shared';
+import { isAiSuspicion, isParameterizedPage, qaCheckSummary, qaPlanFor, qaStatusOf, type Feature, type QaCasePlan, type QaCheck, type QaReport } from '@codedna/shared';
 import { LocalRuns } from './api.js';
-import { failurePlace, type PartItem } from './model.js';
+import { failurePlace, liveFlowCounts, replayFile, type PartItem } from './model.js';
+import type { AppServer } from './start-app.js';
+import { needsTestAccount, TestStartError } from './start-errors.js';
 
 /**
  * The flows in VS Code's Testing panel: one test per flow, with its cases under it, a ▶ beside
@@ -11,11 +13,29 @@ import { failurePlace, type PartItem } from './model.js';
 
 export type Mode = 'look' | 'full';
 
+interface LiveOptions {
+  revision: string | undefined;
+  app: 'auto' | 'visible';
+  deep?: boolean;
+}
+
+interface LiveTarget {
+  url: string;
+  title: string | undefined;
+  start: (token: vscode.CancellationToken, output: (line: string) => void) => Promise<vscode.TaskExecution | undefined>;
+}
+
 export interface TestingHooks {
   /** The local CodeDNA page for the app folder, started if needed. */
-  page: () => Promise<{ url: string } | undefined>;
+  page: (folder: vscode.Uri, live?: LiveOptions) => Promise<{ url: string }>;
   /** The address of the app to test, asked for if not known. */
-  appUrl: () => Promise<string | undefined>;
+  appUrl: (folder: vscode.Uri) => Promise<string | undefined>;
+  liveTarget: (folder: vscode.Uri) => Promise<LiveTarget | undefined>;
+  startApp: (folder: vscode.Uri, signal: AbortSignal, output: (line: string) => void) => Promise<AppServer | undefined>;
+  confirmLook: (folder: vscode.Uri) => Promise<boolean>;
+  confirmFull: (folder: vscode.Uri, url: string, title: string | undefined) => Promise<boolean>;
+  progress: (folder: vscode.Uri, message?: string) => void;
+  help: (error: unknown, folder: vscode.Uri | undefined) => void;
   log: vscode.OutputChannel;
 }
 
@@ -29,8 +49,7 @@ export class FlowTests implements vscode.Disposable {
   private root: vscode.Uri | undefined;
   /** Reports already shown, and runs that came from here (their report is already on screen). */
   private shown = new Set<string>();
-  private confirmedFull = false;
-  private running = false;
+  private running: vscode.CancellationTokenSource | undefined;
 
   constructor(private readonly hooks: TestingHooks) {
     this.profiles = {
@@ -42,43 +61,58 @@ export class FlowTests implements vscode.Disposable {
 
   /** The flows as tests, and the last report's results when it is new. */
   sync(parts: readonly PartItem[], root: vscode.Uri, report: QaReport | undefined): void {
+    const sameApp = this.root?.toString() === root.toString();
     this.root = root;
     this.features.clear();
     const top: vscode.TestItem[] = [];
     for (const part of parts) {
-      const group = this.controller.createTestItem(`part:${part.title}`, part.title);
-      for (const { feature } of part.flows) {
+      const groupId = `part:${part.title}`;
+      const group = (sameApp ? this.controller.items.get(groupId) : undefined) ?? this.controller.createTestItem(groupId, part.title);
+      const children: vscode.TestItem[] = [];
+      for (const { feature, title } of part.flows) {
         this.features.set(feature.id, feature);
-        const flow = this.controller.createTestItem(feature.id, feature.title, vscode.Uri.joinPath(root, feature.entry.path));
+        const uri = vscode.Uri.joinPath(root, feature.entry.path);
+        const existing = group.children.get(feature.id);
+        const flow = existing && existing.uri?.toString() === uri.toString() ? existing : this.controller.createTestItem(feature.id, title, uri);
+        flow.label = title;
         flow.range = new vscode.Range(feature.entry.highlightLine - 1, 0, feature.entry.highlightLine - 1, 0);
-        const plan = qaPlanFor(feature);
-        flow.description = plan.unavailable ? 'can’t run by itself' : (feature.pageTitle ?? feature.page ?? '');
-        if (plan.unavailable) flow.tags = [new vscode.TestTag('unavailable')];
-        for (const item of plan.cases) {
-          const test = this.controller.createTestItem(`flow:${feature.id}:${item.kind}`, item.title, flow.uri);
-          if (flow.range) test.range = flow.range;
-          test.description = item.acts ? 'fills in / presses' : 'looks';
-          flow.children.add(test);
-        }
-        group.children.add(flow);
+        const plan = qaPlanFor(feature, { discoverPage: true, deep: report?.deep === true });
+        const needsPage = plan.page && isParameterizedPage(plan.page);
+        flow.description = plan.unavailable ? 'Can’t test by itself' : needsPage ? 'Find its page with Test my app' : (feature.pageTitle ?? feature.page ?? '');
+        flow.tags = plan.unavailable ? [new vscode.TestTag('unavailable')] : [];
+        const planned = plan.cases.map((item) => this.caseItem(flow, item));
+        // A deep run can add cases ahead of its report reaching disk.
+        if (this.running) flow.children.forEach((item) => { if (!planned.includes(item)) planned.push(item); });
+        flow.children.replace(planned);
+        children.push(flow);
       }
+      group.children.replace(children);
       top.push(group);
     }
     this.controller.items.replace(top);
     this.showReport(report);
   }
 
+  private caseItem(flow: vscode.TestItem, item: QaCasePlan): vscode.TestItem {
+    const id = `flow:${flow.id}:${item.kind}`;
+    const test = flow.children.get(id) ?? this.controller.createTestItem(id, item.title, flow.uri);
+    if (flow.range) test.range = flow.range;
+    test.description = item.acts ? 'fills in / presses' : 'looks';
+    return test;
+  }
+
   clear(): void {
+    this.root = undefined;
     this.controller.items.replace([]);
     this.features.clear();
   }
 
   /** Runs some flows (all when none are given) as if from the Testing panel. */
-  runFlows(featureIds: readonly string[] | undefined, mode: Mode): Thenable<void> | void {
+  runFlows(featureIds: readonly string[] | undefined, mode: Mode, live?: LiveOptions): Promise<void> {
     const include = featureIds?.map((id) => this.find(id)).filter((item): item is vscode.TestItem => !!item);
-    const request = new vscode.TestRunRequest(include?.length ? include : undefined, undefined, this.profiles[mode]);
+    const request = new vscode.TestRunRequest(include, undefined, this.profiles[mode]);
     const cancel = new vscode.CancellationTokenSource();
-    return this.run(request, cancel.token, mode).finally(() => cancel.dispose());
+    return this.run(request, cancel.token, mode, live).finally(() => cancel.dispose());
   }
 
   private find(id: string): vscode.TestItem | undefined {
@@ -102,113 +136,188 @@ export class FlowTests implements vscode.Disposable {
     return [...flows.values()];
   }
 
-  private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken, mode: Mode): Promise<void> {
+  private async run(request: vscode.TestRunRequest, token: vscode.CancellationToken, mode: Mode, live?: LiveOptions): Promise<void> {
+    if (!vscode.workspace.isTrusted) {
+      void vscode.window.showWarningMessage('Trust the workspace before CodeDNA tests your app.');
+      return;
+    }
     if (this.running) {
       void vscode.window.showInformationMessage('CodeDNA is already testing. Wait for it to finish, or stop it.');
       return;
     }
+    const folder = this.root;
+    const features = new Map(this.features);
     const flows = this.flowsOf(request);
-    const run = this.controller.createTestRun(request, mode === 'full' ? 'CodeDNA: test for real' : 'CodeDNA: look only', false);
-    this.running = true;
+    const run = this.controller.createTestRun(request, live?.deep ? 'CodeDNA: Deeper Flow Checks' : live?.app === 'auto' ? 'CodeDNA: Test my app' : live ? 'CodeDNA: Live Flow Checks' : mode === 'full' ? 'CodeDNA: test for real' : 'CodeDNA: look only', false);
+    const output = (line: string) => run.appendOutput(`${line}\r\n`);
+    const cancellation = new vscode.CancellationTokenSource();
+    const abort = new AbortController();
+    const releaseAbort = cancellation.token.onCancellationRequested(() => abort.abort());
+    const cancelRun = () => cancellation.cancel();
+    const cancelListeners = [token.onCancellationRequested(cancelRun), run.token.onCancellationRequested(cancelRun)];
+    if (token.isCancellationRequested || run.token.isCancellationRequested) cancelRun();
+    const pending = new Set<vscode.TestItem>();
+    let devServer: vscode.TaskExecution | undefined;
+    let app: AppServer | undefined;
+    this.running = cancellation;
     try {
       const runnable: vscode.TestItem[] = [];
       for (const flow of flows) {
-        const feature = this.features.get(flow.id);
-        const plan = feature && qaPlanFor(feature);
+        const feature = features.get(flow.id);
+        const plan = feature && qaPlanFor(feature, { discoverPage: !!live, deep: live?.deep === true });
         if (plan && !plan.unavailable) {
+          if (live?.deep) for (const item of plan.cases) if (!flow.children.get(`flow:${flow.id}:${item.kind}`)) flow.children.add(this.caseItem(flow, item));
           runnable.push(flow);
           continue;
         }
         run.skipped(flow);
         run.appendOutput(`${flow.label}: skipped. ${plan?.unavailable ?? ''}\r\n`);
       }
-      if (!runnable.length) return;
-      const url = await this.hooks.appUrl();
-      if (!url) return void run.appendOutput('No app address: nothing was tested.\r\n');
-      if (mode === 'full' && !this.confirmedFull) {
-        const pick = await vscode.window.showWarningMessage(
-          `“Test for real” fills in forms with test data and presses their buttons on ${url}. Deleting, paying and signing out are always skipped. Use a test copy of your app.`,
-          { modal: true },
-          'Test for real',
-        );
-        if (pick !== 'Test for real') return void run.appendOutput('Not confirmed: nothing was tested.\r\n');
-        this.confirmedFull = true;
-      }
+      if (!folder || !runnable.length) throw new TestStartError('app', 'CodeDNA found no runnable flows in this app folder.');
+      if (live?.app === 'auto' && mode === 'look' && !(await this.hooks.confirmLook(folder))) return output('No run started.');
+      if (cancellation.token.isCancellationRequested) return;
+      if (live) this.hooks.progress(folder, 'Getting your app ready…');
+      if (live?.app === 'auto') app = await this.hooks.startApp(folder, abort.signal, output);
+      const target = live?.app === 'visible' ? await this.hooks.liveTarget(folder) : undefined;
+      const url = live ? app?.url ?? target?.url : await this.hooks.appUrl(folder);
+      if (!url || cancellation.token.isCancellationRequested) return output('No run started.');
+      if (mode === 'full' && (!(await this.hooks.confirmFull(folder, url, target?.title)) || cancellation.token.isCancellationRequested)) return output('No run started.');
       const cases = new Map<string, vscode.TestItem>();
       for (const flow of runnable) {
-        run.enqueued(flow);
+        const feature = features.get(flow.id)!;
+        const selected = new Set(qaPlanFor(feature, { discoverPage: !!live, deep: live?.deep === true }).cases.map((item) => `flow:${flow.id}:${item.kind}`));
         flow.children.forEach((item) => {
+          if (!selected.has(item.id)) return;
           cases.set(item.id, item);
+          pending.add(item);
           run.enqueued(item);
         });
       }
-      const page = await this.hooks.page();
-      if (!page) return void run.appendOutput('CodeDNA didn’t start: see Output → CodeDNA.\r\n');
+      if (target) devServer = await target.start(cancellation.token, output);
+      if (cancellation.token.isCancellationRequested) return;
+      const page = await this.hooks.page(folder, live);
+      if (cancellation.token.isCancellationRequested) return;
       const api = new LocalRuns(page.url);
-      const started = await api.start({ url, mode, featureIds: runnable.map((flow) => flow.id) });
+      const started = await api.start({ url, mode, featureIds: runnable.map((flow) => flow.id), ...(live ? { discoverPages: true } : {}), ...(live?.deep ? { deep: true } : {}), ...(live?.app === 'visible' ? { showBrowser: true } : {}) }, live?.app === 'auto');
+      const runningFlows = new Map(runnable.map((flow) => [flow.id, flow]));
       if (started.runId) this.shown.add(started.runId);
-      run.appendOutput(`Testing ${runnable.length} ${runnable.length === 1 ? 'flow' : 'flows'} on ${url} (${mode === 'full' ? 'for real' : 'looking only'})…\r\n`);
-      const stop = token.onCancellationRequested(() => void api.stop());
+      output(`Testing ${runnable.length} ${runnable.length === 1 ? 'flow' : 'flows'} on ${url} (${live?.app === 'visible' ? 'visible browser' : mode === 'full' ? 'for real' : 'looking only'})…`);
+      let stopping: Promise<void> | undefined;
+      const stopRun = () => (stopping ??= api.stop().catch((error: Error) => output(error.message)));
+      const stop = cancellation.token.onCancellationRequested(() => void stopRun());
+      if (cancellation.token.isCancellationRequested && started.state === 'running') void stopRun();
       let seen = 0;
       let lastLine: string | undefined;
       let current: vscode.TestItem | undefined;
+      let status = started;
       try {
         for (;;) {
-          await sleep(POLL_MS);
-          const status = await api.status();
+          if (started.runId && status.runId !== started.runId) throw new Error('Another CodeDNA run replaced this run.');
           // The log keeps only its last lines: print the ones after the last line already shown.
           const from = lastLine === undefined ? 0 : status.log.lastIndexOf(lastLine) + 1;
           for (const line of status.log.slice(from)) run.appendOutput(`${line}\r\n`);
           lastLine = status.log.at(-1) ?? lastLine;
           const now = status.current?.featureId && status.current.caseKind ? cases.get(`flow:${status.current.featureId}:${status.current.caseKind}`) : undefined;
           if (now && now !== current) {
-            if (now.parent) run.started(now.parent);
             run.started(now);
             current = now;
           }
-          for (const check of status.checks.slice(seen)) this.result(run, cases.get(check.id) ?? this.find(check.featureId ?? ''), check);
+          for (const check of status.checks.slice(seen)) {
+            const item = cases.get(check.id) ?? runningFlows.get(check.featureId ?? '');
+            if (item) pending.delete(item);
+            this.result(run, item, check, folder, features);
+          }
+          if (live && (status.checks.length !== seen || !seen)) this.hooks.progress(folder, `Testing · ${status.checks.length} ${status.checks.length === 1 ? 'check' : 'checks'} finished`);
           seen = status.checks.length;
           if (status.state !== 'running') {
-            if (status.state === 'failed') run.appendOutput(`The run stopped: ${status.error ?? 'unknown error'}\r\n`);
+            if (status.state === 'failed') throw new Error(status.error ?? 'The run stopped unexpectedly.');
+            if (status.state === 'done') {
+              const login = status.checks.some(needsTestAccount);
+              if (login) this.hooks.help(new TestStartError('login', 'Some flows need sign-in. Open Testing to set up a test account for user journeys.'), folder);
+              if (live) {
+                const { found, actions, links } = liveFlowCounts(status.checks, features);
+                output(`Found controls for ${found} of ${runnable.length} flows. Attempted ${actions} button or form ${actions === 1 ? 'check' : 'checks'} and ${links} link ${links === 1 ? 'check' : 'checks'}.`);
+                if (!login && !found) this.hooks.help(new TestStartError('port', 'CodeDNA found none of this project’s controls at the running address.'), folder);
+              }
+            }
             break;
           }
+          await sleep(POLL_MS);
+          status = await api.status();
         }
       } finally {
         stop.dispose();
+        if (status.state === 'running' && status.runId === started.runId) await stopRun();
+        else await stopping;
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.hooks.log.appendLine(`Test run failed: ${message}`);
       run.appendOutput(`The run failed: ${message}\r\n`);
-      void vscode.window.showErrorMessage(`CodeDNA couldn’t test: ${message}`);
+      if (!cancellation.token.isCancellationRequested) this.hooks.help(error, folder);
     } finally {
-      this.running = false;
+      if (pending.size) output(`${pending.size} ${pending.size === 1 ? 'case was' : 'cases were'} not run.`);
+      if (live && folder) this.hooks.progress(folder);
+      for (const item of pending) run.skipped(item);
+      devServer?.terminate();
+      app?.stop?.();
+      releaseAbort.dispose();
+      for (const listener of cancelListeners) listener.dispose();
+      cancellation.dispose();
+      this.running = undefined;
       run.end();
     }
   }
 
   /** One check's result on its test item, with the failure at the line where it went wrong. */
-  private result(run: vscode.TestRun, item: vscode.TestItem | undefined, check: QaCheck): void {
+  private result(run: vscode.TestRun, item: vscode.TestItem | undefined, check: QaCheck, root = this.root, features: ReadonlyMap<string, Feature> = this.features): void {
     if (!item) return;
     const duration = check.durationMs;
-    if (check.status === 'passed') return run.passed(item, duration);
-    if (check.status === 'skipped') {
+    const status = qaStatusOf(check);
+    if (status === 'passed') return run.passed(item, duration);
+    if (status === 'skipped') {
       run.skipped(item);
       if (check.detail) run.appendOutput(`${check.title}: skipped. ${check.detail}\r\n`, undefined, item);
       return;
     }
-    const feature = check.featureId ? this.features.get(check.featureId) : undefined;
-    const lines = [check.status === 'warning' ? `To look at: ${check.detail ?? check.title}` : (check.detail ?? 'It failed.')];
+    const feature = check.featureId ? features.get(check.featureId) : undefined;
+    const ai = isAiSuspicion(check);
+    const label = ai ? 'AI suspicion' : status === 'flaky' ? 'Flaky' : status === 'warning' ? 'To look at' : undefined;
+    const description = qaCheckSummary(check) ?? check.title;
+    const lines = [label ? `${label} · ${description}` : description];
     if (check.expected) lines.push(`Expected: ${check.expected}`);
-    const bad = check.steps?.find((step) => step.status === 'failed' || step.status === 'warning');
-    if (bad) lines.push(`At: ${bad.label}${bad.detail ? `, ${bad.detail}` : ''}`);
-    for (const line of check.evidence ?? []) lines.push(line);
-    if (check.screenshot && this.root) lines.push(`Screenshot: ${vscode.Uri.joinPath(this.root, '.codedna', 'qa', check.screenshot).fsPath}`);
-    const message = new vscode.TestMessage(lines.join('\n'));
-    if (feature && this.root) {
-      const place = failurePlace(check, feature);
-      message.location = new vscode.Location(vscode.Uri.joinPath(this.root, place.path), new vscode.Range(place.line - 1, 0, place.endLine - 1, 1000));
+    const bad = check.steps?.find((step) => step.status === 'failed' || step.status === 'flaky' || step.status === 'warning');
+    if (bad) {
+      lines.push(bad.label);
+      if (bad.reason && bad.reason !== description) lines.push(bad.reason);
+      if (bad.fixHint) lines.push(bad.fixHint);
     }
+    if (check.screenshot && root) lines.push(`Screenshot: ${vscode.Uri.joinPath(root, '.codedna', 'qa', check.screenshot).fsPath}`);
+    let location: vscode.Location | undefined;
+    if (feature && root) {
+      const place = failurePlace(check, feature);
+      location = new vscode.Location(vscode.Uri.joinPath(root, place.path), new vscode.Range(place.line - 1, 0, place.endLine - 1, 1000));
+    }
+    const evidence = [...new Set([...(check.evidence ?? []), ...(check.steps ?? []).flatMap((step) => step.evidence ?? [])])];
+    if (evidence.length) run.appendOutput(`Details for ${check.title}\r\n${evidence.join('\r\n')}\r\n`, location, item);
+    if (status === 'flaky' || ai) {
+      // VS Code has no warning state for a test run. Keep the result amber in Problems and the sidebar.
+      if (label) item.description = label;
+      run.skipped(item);
+      run.appendOutput(`${lines.join('\r\n')}\r\n`, location, item);
+      return;
+    }
+    const markdown = new vscode.MarkdownString();
+    for (const line of lines) {
+      markdown.appendText(line);
+      markdown.appendMarkdown('\n\n');
+    }
+    if (root && root.toString() === this.root?.toString() && replayFile(check.trace)) {
+      markdown.isTrusted = { enabledCommands: ['codedna.watchReplay'] };
+      markdown.appendMarkdown(`[Watch replay](command:codedna.watchReplay?${encodeURIComponent(JSON.stringify([check.trace]))})\n\n`);
+    }
+    const message = new vscode.TestMessage(markdown);
+    if (location) message.location = location;
     run.failed(item, message, duration);
   }
 
@@ -227,6 +336,7 @@ export class FlowTests implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.running?.cancel();
     this.controller.dispose();
   }
 }

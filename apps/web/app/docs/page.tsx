@@ -38,7 +38,7 @@ const sections: DocumentSection[] = [
     <p>Reports and screenshots can contain test data and page content. Review them before sharing. Disconnecting GitHub clears CodeDNA’s saved connection in this browser; revoke access on GitHub to invalidate it.</p>
   </> },
   { id: 'ai', title: 'Optional AI', content: <>
-    <p>The core maps and lessons work without AI. The local AI helper is off by default and requires your own provider setup. Its consent dialog shows the question and code context before sending it to Anthropic; you can choose to remember consent for that tab.</p>
+    <p>The core maps and lessons work without AI. The local AI helper is off by default and requires your own provider setup. Its consent dialog shows the question and code context before sending it to your chosen provider (Anthropic or Google Gemini); you can choose to remember consent for that tab.</p>
     <p>AI wording has a separate switch and sends facts to the configured provider. A local Ollama setup keeps that wording on your computer. Optional AI exploration sends visible page text, control names, and errors to help choose browser actions. Review the <DocLink href="/privacy#ai">AI privacy details</DocLink> before enabling these features.</p>
   </> },
   { id: 'troubleshooting', title: 'Troubleshoot an import', content: <>

@@ -1,5 +1,6 @@
 **
 !dist/extension.cjs
+!dist/cli/**
 !media/**
 !themes/**
 !package.json

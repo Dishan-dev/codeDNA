@@ -1,14 +1,17 @@
 'use client';
-import { useEffect, useId, useState } from 'react';
-import { Icon } from '@codedna/learn-ui';
-import type { AiText, ExplainAsk, ExplainResult } from '@codedna/shared';
-import { useAi } from '@/lib/ai';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Icon, RichText } from '@codedna/learn-ui';
+import type { AiText, ExplainAsk, ExplainResult, Step } from '@codedna/shared';
 import { cn } from '@/lib/utils';
 import { useRepo } from './repo-shell';
 import { focus } from './ui';
 
 /** One fact as a readable line: `usedInFlows: Place order, Apply coupon`. */
 const factLine = (value: unknown) => (Array.isArray(value) ? value.join(', ') : typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value));
+
+export function AiWordingMarker() {
+  return <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 align-middle text-[12px] font-medium text-muted"><Icon name="star" className="h-3 w-3" /> AI wording</span>;
+}
 
 /** The "AI wording" tag: tapping it shows the facts the text came from. */
 function Tagged({ result, label }: { result: AiText; label?: string | undefined }) {
@@ -41,51 +44,58 @@ function Tagged({ result, label }: { result: AiText; label?: string | undefined 
 
 /**
  * Plain words from the AI layer for one packet of facts, when the person switched AI wording on.
- * Off, not ready, or failed: nothing is shown, and the template text around it stands alone.
+ * The render callback can keep the inline template visible while wording is unavailable.
  */
-export function AiWording({ ask, label, onResult }: { ask: ExplainAsk; label?: string; onResult?: (result: ExplainResult | undefined) => void }) {
-  const { bundle } = useRepo();
-  const ai = useAi(bundle);
-  const [state, setState] = useState<{ loading: boolean; result?: ExplainResult }>({ loading: false });
-  const key = JSON.stringify(ask);
+export function AiWording({ ask, label, onResult, render }: { ask: ExplainAsk; label?: string; onResult?: (result: ExplainResult | undefined) => void; render?: (text?: string) => ReactNode }) {
+  const { ai, bundle } = useRepo();
+  const [state, setState] = useState<{ key: string; result?: ExplainResult }>();
+  const askKey = JSON.stringify(ask);
+  const key = `${bundle.id}:${bundle.plan.snapshotId}:${askKey}`;
   const { explain } = ai;
   const wanted = ai.wording.on && !!ai.wording.provider;
   useEffect(() => {
     if (!wanted) return;
     let active = true;
-    setState({ loading: true });
-    void explain(JSON.parse(key) as ExplainAsk).then((result) => {
+    void explain(JSON.parse(askKey) as ExplainAsk).then((result) => {
       if (!active) return;
-      setState({ loading: false, ...(result ? { result } : {}) });
+      setState({ key, ...(result ? { result } : {}) });
       onResult?.(result);
     });
     return () => {
       active = false;
     };
     // onResult is a callback from the parent; the ask itself is what matters.
-  }, [key, wanted, explain]);
+  }, [key, askKey, wanted, explain]);
+  const result = wanted && state?.key === key ? state.result : undefined;
+  if (render) return render(result?.source === 'ai' || result?.source === 'cache' ? result.text : undefined);
   if (!wanted) return null;
-  if (state.loading) return <p className="animate-pulse text-[13.5px] text-muted" role="status">Writing it in plain words…</p>;
-  const result = state.result;
+  if (state?.key !== key) return <p className="animate-pulse text-[13.5px] text-muted" role="status">Writing it in plain words…</p>;
   if (!result) return null;
   if (result.source === 'template') return <p className="text-[12.5px] text-muted">{`CodeDNA’s own wording is shown: ${result.reason}`}</p>;
   return <Tagged result={result} label={label} />;
 }
 
+export function StepWording({ featureId, step, fallback }: { featureId: string; step: Step; fallback?: ReactNode }) {
+  const template = fallback ?? <RichText text={step.unknownReason ?? step.plain} />;
+  if (step.confidence === 'gap') return template;
+  return <AiWording ask={{ kind: 'step-wording', featureId, stepId: step.id }} render={(text) => (
+    text ? <><RichText text={text} /><AiWordingMarker /></> : template
+  )} />;
+}
+
 /** The one switch: "Send short code facts to <provider> for friendlier explanations." */
 export function AiWordingSwitch() {
-  const { bundle } = useRepo();
-  const ai = useAi(bundle);
+  const { ai } = useRepo();
   const id = useId();
   const provider = ai.wording.provider;
   const state =
     ai.where === 'hosted'
-      ? 'Works when you open your project with “codedna” on your computer, with your own Anthropic key or a local model through Ollama.'
+      ? 'Works when you open your project with “codedna” on your computer, with your own Anthropic or Gemini key, or a local model through Ollama.'
       : ai.where === 'checking'
         ? 'Checking…'
         : provider
           ? `Facts go to ${provider}. Answers are saved in .codedna/ai-cache.json, so each is paid for once.`
-          : (ai.wording.reason ?? 'Set ANTHROPIC_API_KEY, or CODEDNA_AI_PROVIDER=ollama, when you run “codedna”.');
+          : (ai.wording.reason ?? 'Set ANTHROPIC_API_KEY or GEMINI_API_KEY, or CODEDNA_AI_PROVIDER=ollama, when you run “codedna”.');
   return (
     <div className="rounded-xl border border-line glass p-5 shadow-card">
       <div className="flex items-start justify-between gap-4">
@@ -94,7 +104,7 @@ export function AiWordingSwitch() {
             <Icon name="star" className="h-4 w-4 text-accent" />
             {`Send short code facts to ${provider ?? 'an AI model'} for friendlier explanations`}
           </p>
-          <p className="mt-1 text-[13.5px] leading-relaxed text-muted">A file card gets a one-sentence summary, and a broken flow its likely cause. Only a few facts CodeDNA found are sent, never whole files, and an answer naming anything CodeDNA didn’t find is thrown away. {state}</p>
+          <p className="mt-1 text-[13.5px] leading-relaxed text-muted">Get friendlier wording for lessons, file cards and broken flow reports. CodeDNA sends short facts it traced and checks each answer before showing it. {state}</p>
         </div>
         <button
           type="button"

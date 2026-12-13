@@ -20,5 +20,6 @@ export { attachGates, classifyCondition, isProtected, matcherPattern } from './f
 export { attachData } from './features/data.js';
 export { buildFileRoles, fileCaption, fileLayer, ownComment } from './features/files.js';
 export { buildLearningPlan, buildLesson, findHiddenLessons, lessonFeatures, lessonIdFor, orderLessons } from './learn/index.js';
+export { buildLearningPath } from './learn/path.js';
 export { CONCEPTS, CONCEPT_ORDER } from './learn/concepts.js';
 export { buildRepoBundle, featureSlug, githubRepoId, repoKey } from './learn/bundle.js';

@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, LaunchOptions, Locator, Page } from 'playwright-core';
+import type { Browser, BrowserContext, BrowserContextOptions, LaunchOptions, Locator, Page, Request, Response } from 'playwright-core';
 import { QA_OWNER_LINE, QA_OWNER_PATH, ownerFileAllows, qaTargetOf, type QaTrigger } from '@codedna/shared';
 import type { QaContext } from './types.js';
 
@@ -20,9 +20,10 @@ export const pause = (context: QaContext) => (context.target === 'deployed' ? ne
  * even when a page tries to on its own — except, while `allowSend()` says so, the app's own
  * sign-in with the learner's test account.
  */
-export async function openSession(browser: Browser, context: QaContext, viewport = { width: 1280, height: 800 }, allowSend: () => boolean = () => false): Promise<BrowserContext> {
-  const session = await browser.newContext({ viewport });
+export async function openSession(browser: Browser, context: QaContext, options?: BrowserContextOptions, allowSend: () => boolean = () => false): Promise<BrowserContext> {
+  const session = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options, ...(!context.interact ? { serviceWorkers: 'block' } : {}) });
   const origin = context.appUrl ? new URL(context.appUrl).origin : undefined;
+  const hasPrivateHeaders = Object.keys(context.headers ?? {}).length > 0;
   await session.route('**/*', async (route) => {
     const request = route.request();
     let own = false;
@@ -31,10 +32,33 @@ export async function openSession(browser: Browser, context: QaContext, viewport
     } catch {
       // data: and blob: addresses are never the app's.
     }
-    if (!context.interact && !['GET', 'HEAD', 'OPTIONS'].includes(request.method()) && !(own && allowSend())) return route.abort('blockedbyclient');
-    return own ? route.continue({ headers: { ...request.headers(), ...context.headers, [QA_HEADER]: context.runId } }) : route.continue();
+    const writes = !['GET', 'HEAD', 'OPTIONS'].includes(request.method());
+    const signingIn = own && writes && allowSend();
+    if (!context.interact && writes && !signingIn) return route.abort('blockedbyclient');
+    if (!own) return route.continue();
+    const headers = { ...request.headers(), ...context.headers, [QA_HEADER]: context.runId };
+    if (!hasPrivateHeaders && !signingIn) return route.continue({ headers });
+    // Keep private additions out of the browser's redirect chain.
+    const response = await route.fetch({ headers, maxRedirects: 0, timeout: Math.min(30_000, context.timeoutMs) }).catch(() => undefined);
+    if (!response) return route.abort('failed');
+    try {
+      const location = response.headers().location;
+      if (signingIn && location && response.status() >= 300 && response.status() < 400) {
+        const next = URL.canParse(location, request.url()) ? new URL(location, request.url()) : undefined;
+        if (next?.origin !== origin) return await route.abort('blockedbyclient');
+      }
+      await route.fulfill({ response });
+    } finally {
+      await response.dispose().catch(() => undefined);
+    }
   });
   return session;
+}
+
+export async function openQaPage(session: BrowserContext, clock?: Date): Promise<Page> {
+  const page = await session.newPage();
+  if (clock) await page.clock.setFixedTime(clock);
+  return page;
 }
 
 /**
@@ -45,11 +69,29 @@ export async function checkOwnership(origin: string, headers: Record<string, str
   const address = `${origin}${QA_OWNER_PATH}`;
   const howTo = `To allow it, publish ${address} containing the line “${QA_OWNER_LINE}” (in Next.js: public${QA_OWNER_PATH}). Only do this on a test or preview copy of your app.`;
   try {
-    const response = await fetcher(address, { headers, redirect: 'follow', signal: AbortSignal.timeout(10_000) });
-    if (new URL(response.url || address).origin !== origin) return `${address} sends the browser to another site. ${howTo}`;
-    if (!response.ok) return `${origin} hasn’t agreed to be tested with data (${QA_OWNER_PATH} answered ${response.status}). ${howTo}`;
-    const text = (await response.text()).slice(0, 10_000);
-    return ownerFileAllows(text) ? true : `${address} doesn’t contain “${QA_OWNER_LINE}”. ${howTo}`;
+    const signal = AbortSignal.timeout(10_000);
+    let current = address;
+    for (let redirects = 0; redirects <= 5; redirects++) {
+      const response = await fetcher(current, { headers, redirect: 'manual', signal });
+      const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
+      const next = location ? new URL(location, current) : undefined;
+      if (new URL(response.url || current).origin !== origin || (next && next.origin !== origin)) {
+        await response.body?.cancel();
+        return `${address} sends the browser to another site. ${howTo}`;
+      }
+      if (next) {
+        await response.body?.cancel();
+        current = next.href;
+        continue;
+      }
+      if (!response.ok) {
+        await response.body?.cancel();
+        return `${origin} hasn’t agreed to be tested with data (${QA_OWNER_PATH} answered ${response.status}). ${howTo}`;
+      }
+      const text = (await response.text()).slice(0, 10_000);
+      return ownerFileAllows(text) ? true : `${address} doesn’t contain “${QA_OWNER_LINE}”. ${howTo}`;
+    }
+    return `${address} redirects too many times. ${howTo}`;
   } catch (error) {
     return `CodeDNA couldn’t read ${address}: ${explainNetworkError(error, origin)} ${howTo}`;
   }
@@ -124,12 +166,12 @@ export function closeOnAbort(browser: Browser, signal: AbortSignal | undefined):
 }
 
 /** A browser already on this machine (Chrome, then Edge), or Playwright's own if it is installed. */
-export async function launchBrowser(launch?: (options: LaunchOptions) => Promise<Browser>): Promise<Browser> {
+export async function launchBrowser(launch?: (options: LaunchOptions) => Promise<Browser>, headless = true): Promise<Browser> {
   const start = launch ?? (async (options: LaunchOptions) => (await import('playwright-core')).chromium.launch(options));
   const tried: string[] = [];
   for (const [channel, name] of [['chrome', 'Chrome'], ['msedge', 'Edge'], [undefined, 'Playwright’s Chromium']] as const) {
     try {
-      return await start(channel ? { channel, headless: true } : { headless: true });
+      return await start({ ...(channel ? { channel } : {}), headless });
     } catch (error) {
       // Keep the first line of why, so a browser that is installed but broken isn't reported as missing.
       const why = (error as Error).message
@@ -150,6 +192,8 @@ export interface SentRequest {
   status?: number;
   /** The field names the request carried (never their values). */
   fields?: string[];
+  /** Used only in memory to tell whether two submissions created different records. */
+  creation?: Response;
 }
 
 const MAX_FIELDS = 30;
@@ -187,10 +231,11 @@ export function fieldNamesOf(body: string | null | undefined, contentType = ''):
 }
 
 /** Problems a page shows while it runs, and the requests it sends. */
-export function watchPage(page: Page) {
+export function watchPage(page: Page, observeCreation = false) {
   // A missing favicon is the browser asking, not the app failing.
   const noise = (url: string) => /\/favicon\.ico(?:$|\?)/.test(url);
   const seen = { consoleErrors: [] as string[], pageErrors: [] as string[], serverErrors: [] as string[], failedRequests: [] as string[], sent: [] as SentRequest[] };
+  const requests = new WeakMap<Request, SentRequest>();
   page.on('console', (message) => {
     if (message.type() === 'error' && !noise(message.location().url)) seen.consoleErrors.push(message.text().slice(0, 300));
   });
@@ -198,8 +243,11 @@ export function watchPage(page: Page) {
   page.on('response', (response) => {
     const request = response.request();
     if (response.status() >= 500 && !noise(response.url())) seen.serverErrors.push(`${response.status()} ${request.method()} ${response.url()}`.slice(0, 300));
-    const sent = seen.sent.find((item) => item.url === request.url() && item.method === request.method() && item.status === undefined);
-    if (sent) sent.status = response.status();
+    const sent = requests.get(request);
+    if (sent) {
+      sent.status = response.status();
+      if (observeCreation && sent.method === 'POST' && sent.status === 201) sent.creation = response;
+    }
   });
   page.on('requestfailed', (request) => {
     const reason = request.failure()?.errorText ?? '';
@@ -209,7 +257,9 @@ export function watchPage(page: Page) {
   page.on('request', (request) => {
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method())) return;
     const fields = fieldNamesOf(request.postData(), request.headers()['content-type'] ?? '');
-    seen.sent.push({ method: request.method(), url: request.url(), ...(fields.length ? { fields } : {}) });
+    const sent = { method: request.method(), url: request.url(), ...(fields.length ? { fields } : {}) };
+    requests.set(request, sent);
+    seen.sent.push(sent);
   });
   return seen;
 }

@@ -1,4 +1,4 @@
-import type { Effect, EntryKind, Feature, LearningArea, RepoBundle, Step } from '@codedna/shared';
+import { learningPartSummary, type Effect, type EntryKind, type Feature, type LearningArea, type RepoBundle, type Step } from '@codedna/shared';
 import type { IconName } from '@codedna/learn-ui';
 
 /** The app's parts, in path order. Bundles saved before parts existed get one part for everything. */
@@ -13,6 +13,30 @@ export interface AppPart {
   areas: LearningArea[];
   lessonIds: string[];
   featureIds: string[];
+}
+
+interface LearnPart extends AppPart {
+  id?: string;
+  files?: string[];
+}
+
+/** The Learn view uses the graph's grouping and order when the saved bundle has it. */
+export function learnPartsOf(bundle: RepoBundle): LearnPart[] {
+  const graphParts = bundle.learningPath?.parts;
+  if (!graphParts?.length) return partsOf(bundle);
+  const lessonByFeature = new Map(bundle.plan.path.map((id) => [bundle.plan.lessons[id]?.featureId, id]));
+  const parts = graphParts.map(({ id, title, files, featureIds }) => {
+    const lessonIds = featureIds.flatMap((featureId) => lessonByFeature.get(featureId) ?? []);
+    const summary = learningPartSummary({ files }, lessonIds.length);
+    return { id, title, files, featureIds, lessonIds, areas: [{ title, summary, lessonIds, featureIds }] };
+  });
+  const placed = new Set(parts.flatMap((part) => part.lessonIds));
+  // Older or partial bundles may have a lesson whose entry file was absent from the graph.
+  return bundle.plan.path.every((id) => placed.has(id)) ? parts : partsOf(bundle);
+}
+
+export function lessonOrder(bundle: RepoBundle, parts = learnPartsOf(bundle)): string[] {
+  return [...new Set(parts.flatMap((part) => part.lessonIds))];
 }
 
 /**

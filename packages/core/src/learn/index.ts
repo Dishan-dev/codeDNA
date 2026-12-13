@@ -14,10 +14,12 @@ import { code, hash } from '../features/captions.js';
 import { AREA_AUTH, AREA_HOME, AREA_SERVER } from '../features/naming.js';
 import { fillGapChallenge, stepLine } from './challenges/fill-gap.js';
 import { orderChallenge } from './challenges/order.js';
+import { flowPredictions, predictionStepsByFile } from './challenges/flow-predictions.js';
 import { predictChallenges } from './challenges/predict.js';
 import { spotBugChallenge } from './challenges/spot-bug.js';
 import { buildConceptChecks } from './concept-checks.js';
 import { CONCEPT_ORDER, CONCEPTS } from './concepts.js';
+import { dependencyGraphOf } from './path.js';
 import { inSentence, known, quoted } from './util.js';
 
 const MAX_LESSON_CONCEPTS = 4;
@@ -259,10 +261,16 @@ export function groupByArea(path: readonly Lesson[], features: readonly Feature[
 }
 
 /** Analysis in, learning plan out. Deterministic: the same commit gives the same lessons. */
-export function buildLearningPlan(analysis: RepoAnalysis): LearningPlan {
+export function buildLearningPlan(analysis: RepoAnalysis, graph: ReturnType<typeof dependencyGraphOf> = dependencyGraphOf(analysis)): LearningPlan {
   const features = lessonFeatures(analysis.features);
   const pools = buildPools(features);
-  const grouped = groupByArea(orderLessons(features.map((feature) => buildLesson(feature, pools))), analysis.features);
+  const stepsByFile = predictionStepsByFile(analysis.features);
+  const lessons = features.map((feature) => {
+    const lesson = buildLesson(feature, pools);
+    const predictions = flowPredictions(feature, lesson.id, graph, stepsByFile);
+    return predictions.length ? { ...lesson, predictions } : lesson;
+  });
+  const grouped = groupByArea(orderLessons(lessons), analysis.features);
   const path = grouped.path;
   chooseCards(path);
   const used = new Set(path.flatMap((lesson) => lesson.concepts));

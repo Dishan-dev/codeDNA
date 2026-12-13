@@ -1,0 +1,232 @@
+{
+  "repo": "vercel/next-learn@bb2558441a66/dashboard/final-example",
+  "framework": {
+    "id": "next-app-router",
+    "label": "Next.js (App Router)",
+    "support": "full",
+    "evidence": [
+      "package.json depends on next",
+      "the code imports from next",
+      "7 pages in an app folder"
+    ]
+  },
+  "supported": true,
+  "partial": false,
+  "stats": {
+    "files": 45,
+    "skippedFiles": 0,
+    "imports": 139,
+    "routes": 11,
+    "features": 15
+  },
+  "routes": [
+    "layout /",
+    "layout /dashboard",
+    "page /",
+    "page /dashboard",
+    "page /dashboard/customers",
+    "page /dashboard/invoices",
+    "page /dashboard/invoices/[id]/edit",
+    "page /dashboard/invoices/create",
+    "page /login",
+    "route-handler /query",
+    "route-handler /seed"
+  ],
+  "features": [
+    "feature:app/dashboard/invoices/[id]/edit/not-found.tsx:10:7 → Open “Go Back” [2 steps]",
+    "feature:app/dashboard/invoices/error.tsx:20:7 → Try again [2 steps]",
+    "feature:app/page.tsx:24:11 → Open “Log in” [2 steps]",
+    "feature:app/ui/dashboard/sidenav.tsx:10:7 → Go to / [2 steps]",
+    "feature:app/ui/dashboard/sidenav.tsx:21:9 → Sign Out [4 steps]",
+    "feature:app/ui/invoices/buttons.tsx:7:5 → Open “Create Invoice” [2 steps]",
+    "feature:app/ui/invoices/buttons.tsx:32:5 → Delete an invoice [4 steps]",
+    "feature:app/ui/invoices/create-form.tsx:20:5 → Create Invoice [9 steps]",
+    "feature:app/ui/invoices/create-form.tsx:143:9 → Open “Cancel” [2 steps]",
+    "feature:app/ui/invoices/edit-form.tsx:27:5 → Edit Invoice [9 steps]",
+    "feature:app/ui/invoices/edit-form.tsx:153:9 → Open “Cancel” [2 steps]",
+    "feature:app/ui/login-form.tsx:24:5 → Log in [7 steps]",
+    "feature:app/ui/search.tsx:32:7 → Type in a field [1 steps]",
+    "feature:app/query/route.ts:16:1 → Run a database query [5 steps]",
+    "feature:app/seed/route.ts:104:1 → Fill the database with sample data [8 steps]"
+  ],
+  "areas": [
+    "Behind the scenes: 2 lessons, 2 features",
+    "Signing in: 2 lessons, 3 features",
+    "Invoices: 2 lessons, 8 features",
+    "Dashboard: 0 lessons, 1 features",
+    "Customers: 0 lessons, 1 features"
+  ],
+  "path": [
+    "lesson-35323689",
+    "lesson-9c846c6d",
+    "lesson-d384fd79",
+    "lesson-5698a1b6",
+    "lesson-25eecee6",
+    "lesson-893528c7"
+  ],
+  "learningPath": {
+    "startHere": [
+      "app/lib/definitions.ts",
+      "app/ui/fonts.ts",
+      "auth.ts",
+      "app/lib/utils.ts",
+      "app/lib/actions.ts"
+    ],
+    "fileOrder": [
+      "app/lib/definitions.ts",
+      "app/ui/fonts.ts",
+      "app/lib/utils.ts",
+      "auth.config.ts",
+      "auth.ts",
+      "app/lib/actions.ts",
+      "app/lib/data.ts",
+      "app/ui/acme-logo.tsx",
+      "app/ui/skeletons.tsx",
+      "app/lib/placeholder-data.ts",
+      "app/ui/button.tsx",
+      "app/ui/invoices/breadcrumbs.tsx",
+      "app/ui/search.tsx",
+      "app/ui/dashboard/nav-links.tsx",
+      "app/ui/dashboard/sidenav.tsx",
+      "app/ui/customers/table.tsx",
+      "app/ui/login-form.tsx",
+      "app/ui/invoices/buttons.tsx",
+      "app/ui/invoices/create-form.tsx",
+      "app/ui/invoices/edit-form.tsx",
+      "app/ui/invoices/status.tsx",
+      "app/ui/dashboard/cards.tsx",
+      "app/ui/dashboard/latest-invoices.tsx",
+      "app/ui/dashboard/revenue-chart.tsx",
+      "app/ui/invoices/pagination.tsx",
+      "app/ui/invoices/table.tsx",
+      "app/dashboard/(overview)/loading.tsx",
+      "app/dashboard/(overview)/page.tsx",
+      "app/dashboard/customers/page.tsx",
+      "app/dashboard/invoices/[id]/edit/not-found.tsx",
+      "app/dashboard/invoices/[id]/edit/page.tsx",
+      "app/dashboard/invoices/create/page.tsx",
+      "app/dashboard/invoices/error.tsx",
+      "app/dashboard/invoices/page.tsx",
+      "app/dashboard/layout.tsx",
+      "app/layout.tsx",
+      "app/login/page.tsx",
+      "app/page.tsx",
+      "app/query/route.ts",
+      "app/seed/route.ts",
+      "next.config.ts",
+      "postcss.config.js",
+      "proxy.ts",
+      "tailwind.config.ts",
+      "tsconfig.json"
+    ],
+    "parts": [
+      {
+        "id": "part-3a52fa93",
+        "title": "App code · Definitions",
+        "files": [
+          "app/lib/definitions.ts",
+          "auth.config.ts",
+          "auth.ts",
+          "app/lib/actions.ts",
+          "app/ui/button.tsx",
+          "app/ui/login-form.tsx",
+          "app/ui/invoices/buttons.tsx",
+          "app/ui/invoices/create-form.tsx",
+          "app/ui/invoices/edit-form.tsx",
+          "proxy.ts"
+        ],
+        "featureIds": [
+          "feature:app/ui/invoices/buttons.tsx:7:5",
+          "feature:app/ui/invoices/create-form.tsx:143:9",
+          "feature:app/ui/invoices/edit-form.tsx:153:9",
+          "feature:app/ui/login-form.tsx:24:5",
+          "feature:app/ui/invoices/buttons.tsx:32:5",
+          "feature:app/ui/invoices/create-form.tsx:20:5",
+          "feature:app/ui/invoices/edit-form.tsx:27:5"
+        ]
+      },
+      {
+        "id": "part-066b3542",
+        "title": "Dashboard · Fonts",
+        "files": [
+          "app/ui/fonts.ts",
+          "app/ui/skeletons.tsx",
+          "app/ui/dashboard/cards.tsx",
+          "app/ui/dashboard/latest-invoices.tsx",
+          "app/ui/dashboard/revenue-chart.tsx",
+          "app/dashboard/(overview)/loading.tsx",
+          "app/dashboard/(overview)/page.tsx",
+          "app/layout.tsx"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-84e181c5",
+        "title": "Invoices",
+        "files": [
+          "app/lib/utils.ts",
+          "app/lib/data.ts",
+          "app/lib/placeholder-data.ts",
+          "app/ui/invoices/breadcrumbs.tsx",
+          "app/ui/invoices/status.tsx",
+          "app/ui/invoices/pagination.tsx",
+          "app/ui/invoices/table.tsx",
+          "app/dashboard/invoices/[id]/edit/page.tsx",
+          "app/dashboard/invoices/create/page.tsx",
+          "app/dashboard/invoices/page.tsx",
+          "app/seed/route.ts"
+        ],
+        "featureIds": [
+          "feature:app/seed/route.ts:104:1"
+        ]
+      },
+      {
+        "id": "part-d46e19ee",
+        "title": "Dashboard · Acme logo",
+        "files": [
+          "app/ui/acme-logo.tsx",
+          "app/ui/dashboard/nav-links.tsx",
+          "app/ui/dashboard/sidenav.tsx",
+          "app/dashboard/layout.tsx",
+          "app/login/page.tsx",
+          "app/page.tsx"
+        ],
+        "featureIds": [
+          "feature:app/ui/dashboard/sidenav.tsx:10:7",
+          "feature:app/page.tsx:24:11",
+          "feature:app/ui/dashboard/sidenav.tsx:21:9"
+        ]
+      },
+      {
+        "id": "part-d22b1457",
+        "title": "Dashboard · Search",
+        "files": [
+          "app/ui/search.tsx",
+          "app/ui/customers/table.tsx",
+          "app/dashboard/customers/page.tsx",
+          "app/dashboard/invoices/[id]/edit/not-found.tsx",
+          "app/dashboard/invoices/error.tsx"
+        ],
+        "featureIds": [
+          "feature:app/ui/search.tsx:32:7",
+          "feature:app/dashboard/invoices/[id]/edit/not-found.tsx:10:7",
+          "feature:app/dashboard/invoices/error.tsx:20:7"
+        ]
+      },
+      {
+        "id": "part-450ba5b4",
+        "title": "App code · Next.config",
+        "files": [
+          "app/query/route.ts",
+          "next.config.ts",
+          "postcss.config.js",
+          "tailwind.config.ts",
+          "tsconfig.json"
+        ],
+        "featureIds": [
+          "feature:app/query/route.ts:16:1"
+        ]
+      }
+    ]
+  }
+}

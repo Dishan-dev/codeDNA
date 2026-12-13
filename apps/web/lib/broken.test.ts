@@ -15,7 +15,7 @@ const steps: QaCheck['steps'] = [
   { kind: 'result', label: 'What happens next', status: 'skipped' },
 ];
 const crash: QaCheck = { id: `flow:${order.id}:happy-path`, title: 'Place order — Filled in properly', status: 'failed', caseKind: 'happy-path', featureId: order.id, inputs: { productId: 'pro_42', quantity: '2' }, steps, evidence: ['500 POST http://localhost:3000/checkout'], screenshot: 'run-1/place-order.jpg' };
-const empty: QaCheck = { id: `flow:${order.id}:empty`, title: 'Place order — Sent empty', status: 'failed', caseKind: 'empty', featureId: order.id, detail: 'It accepted empty data.', steps: [{ kind: 'press', label: 'Press “Place order”', status: 'passed' }, { kind: 'result', label: 'What happens next', status: 'failed' }] };
+const empty: QaCheck = { id: `flow:${order.id}:empty`, title: 'Place order — Sent empty', status: 'failed', caseKind: 'empty', featureId: order.id, detail: 'It accepted empty data.', steps: [{ kind: 'press', label: 'Press “Place order”', status: 'passed' }, { kind: 'result', label: 'What happens next', status: 'failed', detail: 'It accepted empty data.' }] };
 const report = { suites: [{ runner: 'flows', checks: [empty, crash, { ...crash, id: 'ok', status: 'passed' }] }] } as unknown as QaReport;
 
 describe('broken reports', () => {
@@ -40,14 +40,14 @@ describe('broken reports', () => {
     expect(prompt.trim().endsWith('Explain the cause and suggest a fix.')).toBe(true);
   });
 
-  it('names the fields the test sent, and adds an AI guess to the prompt only as a marked guess', () => {
+  it('names the fields the test sent and labels optional wording of the recorded result', () => {
     const withSent = { suites: [{ runner: 'flows', checks: [{ ...crash, steps: steps!.map((step) => (step.kind === 'server' ? { ...step, http: { ...step.http!, sent: ['productId', 'quantity'] } } : step)) }] }] } as unknown as QaReport;
     const item = brokenReports(withSent, bundle.features)[0]!;
     expect(item.http).toBe('POST /checkout → 500 (sent: productId, quantity)');
-    expect(fixPrompt(item)).not.toContain('first guess');
-    const guessed = fixPrompt(item, 'Next.js', 'The userId has no matching user.\nFix: check the session first.');
-    expect(guessed).toContain('A first guess at the cause (AI, from the facts above): The userId has no matching user. Fix: check the session first.');
-    expect(guessed.trim().endsWith('Explain the cause and suggest a fix.')).toBe(true);
+    expect(fixPrompt(item)).not.toContain('AI wording');
+    const reworded = fixPrompt(item, 'Next.js', 'The server returned 500 after the form was sent.');
+    expect(reworded).toContain('What the test saw (AI wording): The server returned 500 after the form was sent.');
+    expect(reworded.trim().endsWith('Explain the cause and suggest a fix.')).toBe(true);
   });
 
   it('adds the likely cause from the common patterns, and puts it in the fix prompt', () => {

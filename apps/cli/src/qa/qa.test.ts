@@ -3,19 +3,36 @@ import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { Browser, LaunchOptions } from 'playwright-core';
 import { JOURNEYS_FILE, buildJourneys, isDestructiveFlow, qaPlanFor, qaTriggerOf, validateQaReport, type Feature, type QaCheck, type QaLiveRun, type QaReport, type RepoBundle } from '@codedna/shared';
 import { main, type Io } from '../main.js';
 import type { LocalServer } from '../server.js';
 import { checkOwnership, checkReachable, explainNavigationError, explainNetworkError, launchBrowser, pageStatusOf } from './browser.js';
-import { boundaryValueFor, refusalOf, valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
-import { formatMarkdown, mergeFlowReport, newRunId } from './index.js';
-import { createProjectStore } from './live.js';
+import { browserCheck, explainFailure, retryResult } from './case-runner.js';
+import { qaInputSeed, readQaConfig, seedForRun } from './config.js';
+import { boundaryValueFor, flowTargets, flowsRunner, refusalOf, valueFor, wrongFormatOf, type FormField } from './flows-runner.js';
+import { matchesFlowPage } from './flow-pages.js';
+import { formatMarkdown, mergeFlowReport, newRunId, runQa } from './index.js';
+import { createLiveQa, createProjectStore, readRunRequest } from './live.js';
 import { parseTestOutput, runCommand, STOP_GRACE_MS } from './tests-runner.js';
+import type { QaContext } from './types.js';
 import { isLocalUrl, walkTargets } from './walk-runner.js';
 
 const fixture = fileURLToPath(new URL('../../../../packages/core/fixtures/shop-app', import.meta.url));
 const workerUrl = new URL('../../../../packages/node/dist/worker.js', import.meta.url);
+
+it('keeps the original evidence and only confirms a failure when the retry reproduces it', () => {
+  const first: QaCheck = {
+    id: 'flow:demo:reach', title: 'Open the page', status: 'failed', trace: 'run-20261213-120000/first.zip',
+    steps: [{ kind: 'open', label: 'Open the page', status: 'failed', reason: 'The page returned HTTP 500.', http: { method: 'GET', url: 'http://localhost:3000/', status: 500 } }],
+  };
+  expect(retryResult(first, first)).toMatchObject({ status: 'failed', retryStatus: 'failed', trace: first.trace });
+  expect(retryResult(first, { ...first, status: 'passed' })).toMatchObject({ status: 'flaky', retryStatus: 'passed', trace: first.trace });
+  expect(retryResult(first, { ...first, steps: [{ kind: 'find', label: 'Find the button', status: 'failed' }] })).toMatchObject({ status: 'warning', retryStatus: 'failed', steps: [{ status: 'warning', reason: 'The page returned HTTP 500.' }] });
+  expect(retryResult(first, { ...first, status: 'skipped' })).toMatchObject({ status: 'warning', retryStatus: 'skipped' });
+  expect(retryResult(first)).toMatchObject({ status: 'warning', trace: first.trace });
+});
 
 function project(testScript?: string) {
   const dir = mkdtempSync(join(tmpdir(), 'codedna-qa-'));
@@ -53,6 +70,37 @@ async function run(argv: string[], confirm: boolean, extra: Partial<Io> = {}) {
 
 const feature = (title: string, first: string, extra: Partial<Feature> = {}) => ({ id: title, title, entryKind: 'event-handler', page: '/', steps: [{ id: 's0', title: first, stage: 'click' }], effects: [], branches: [], ...extra }) as unknown as Feature;
 const field = (extra: Partial<FormField>): FormField => ({ index: 0, tag: 'input', type: 'text', name: '', label: '', required: false, ...extra });
+
+describe('live flow checks', () => {
+  it('opens a visible browser when requested', async () => {
+    const launch = vi.fn<(options: LaunchOptions) => Promise<Browser>>(async () => ({}) as Browser);
+    await launchBrowser(launch, false);
+    expect(launch).toHaveBeenCalledWith({ channel: 'chrome', headless: false });
+  });
+
+  it('accepts the visible browser option only for local flow runs', async () => {
+    const bundle = { features: [] } as unknown as RepoBundle;
+    const request = { url: 'http://localhost:3000', mode: 'full', showBrowser: true, discoverPages: true };
+    expect(readRunRequest(request, bundle)).toEqual(request);
+    expect(readRunRequest({ ...request, kind: 'journeys' }, bundle)).toMatch(/single-feature/);
+    expect(await createLiveQa({ root: '.', bundle, version: 'test' }).start({ ...request, url: 'https://example.com' })).toMatch(/localhost/);
+  });
+
+  it('includes all explicitly queued flows even above the default discovery limit', () => {
+    const flows = Array.from({ length: 72 }, (_, index) => feature(`Flow ${index}`, 'Click it'));
+    expect(flowTargets(flows)).toHaveLength(60);
+    expect(flowTargets(flows, flows.map((item) => item.id))).toEqual(flows);
+  });
+
+  it('matches real route segments and respects required and optional catch-alls', () => {
+    expect(matchesFlowPage('/r/[repo]/qa', '/r/snackshop/qa')).toBe(true);
+    expect(matchesFlowPage('/r/[repo]/qa', '/r/snackshop/qa/run')).toBe(false);
+    expect(matchesFlowPage('/r/[repo]', '/r/[repo]')).toBe(false);
+    expect(matchesFlowPage('/file/[...path]', '/file')).toBe(false);
+    expect(matchesFlowPage('/file/[...path]', '/file/src/app.tsx')).toBe(true);
+    expect(matchesFlowPage('/file/[[...path]]', '/file')).toBe(true);
+  });
+});
 
 describe('reading test output', () => {
   it('reads Vitest, Jest, Mocha and node:test summaries', () => {
@@ -170,7 +218,7 @@ describe('QA safety and planning', () => {
     expect(valueFor(field({ type: 'password' }), 'happy-path', 1)).toBe('Qa-Test-1234!');
     expect(valueFor(field({ maxLength: 4, label: 'Code' }), 'happy-path', 1)).toBe('QA t');
     expect(valueFor(field({ type: 'text' }), 'too-long', 1)).toHaveLength(5_000);
-    expect(valueFor(field({ type: 'email' }), 'wrong-format', 1)).toBe('not-an-email');
+    expect(valueFor(field({ type: 'email' }), 'wrong-format', 1)).toBe('not-an-email-1');
     expect(valueFor(field({ label: 'Full name' }), 'wrong-format', 1)).toBe('QA Tester');
     expect(wrongFormatOf(field({ label: 'Coupon' }))).toBeUndefined();
     expect(valueFor(field({}), 'empty', 1)).toBe('');
@@ -199,6 +247,13 @@ describe('QA safety and planning', () => {
     expect(await checkOwnership('https://shop.example', {}, site(404, ''))).toContain('answered 404');
     expect(await checkOwnership('https://shop.example', {}, site(200, 'hello'))).toContain('doesn’t contain “codedna: allow-testing”');
     expect(await checkOwnership('https://shop.example', {}, site(200, 'codedna: allow-testing', 'https://other.example/x'))).toContain('another site');
+    const localRedirect = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: '/qa-policy' } }))
+      .mockResolvedValueOnce(new Response('codedna: allow-testing'));
+    expect(await checkOwnership('https://shop.example', { 'x-test-preview': 'sample' }, localRedirect)).toBe(true);
+    expect(localRedirect.mock.calls.map(([url, options]) => [new URL(String(url)).pathname, options?.redirect])).toEqual([
+      ['/.well-known/codedna.txt', 'manual'], ['/qa-policy', 'manual'],
+    ]);
   });
 });
 
@@ -212,6 +267,13 @@ async function closedPort(): Promise<number> {
 }
 
 describe('explaining failures', () => {
+  it('gives a short reason and fix hint while keeping browser errors in Details', () => {
+    const detail = 'The page crashed: TypeError: brokenHandler is not a function';
+    const step = explainFailure({ kind: 'result', label: 'See the result', status: 'failed', detail });
+    expect(step).toMatchObject({ reason: 'The page threw an error during the check.', evidence: [detail] });
+    expect(step.fixHint?.split(/\s+/).length).toBeLessThanOrEqual(20);
+    expect(explainFailure({ kind: 'server', label: 'Server answers', status: 'failed', http: { method: 'POST', url: '/api/note', status: 500 } }).reason).toBe('The request returned HTTP 500.');
+  });
   const failure = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
 
   it('says in plain words why the app couldn’t be reached', async () => {
@@ -244,6 +306,51 @@ describe('explaining failures', () => {
       throw new Error("browserType.launch: Executable doesn't exist at /x");
     };
     await expect(launchBrowser(broken)).rejects.toThrow(/What happened: Chrome: Browser closed\.$/);
+  });
+});
+
+describe('repeatable QA settings', () => {
+  it('uses a repeatable seed and distinct case and retry identities', () => {
+    const runSeed = seedForRun('run-20261213-123456');
+    expect(seedForRun('run-20261213-123456')).toBe(runSeed);
+    expect(seedForRun('run-20261213-123457')).not.toBe(runSeed);
+    const first = qaInputSeed({ runSeed }, 'flow:order:empty');
+    expect(qaInputSeed({ runSeed }, 'flow:order:empty', 0)).toBe(first);
+    expect(qaInputSeed({ runSeed }, 'flow:order:empty', 1)).not.toBe(first);
+    expect(qaInputSeed({ runSeed }, 'flow:order:happy-path')).not.toBe(first);
+    expect(qaInputSeed({ runSeed, resetBeforeRetry: true }, 'flow:order:empty', 1)).toBe(first);
+  });
+
+  it('runs configured hooks only after consent in a local full terminal run', async () => {
+    const root = project();
+    const file = join(root, 'codedna.config.json');
+    const logPath = join(root, 'hooks.txt');
+    try {
+      writeFileSync(file, '{ "runSeed": -5 }');
+      await expect(readQaConfig(root)).rejects.toThrow('needs a whole number');
+      const clock = '2030-01-15T10:00:00.000Z';
+      writeFileSync(file, JSON.stringify({ reset: 'node hook.cjs reset', seed: 'node hook.cjs seed', runSeed: 3, clock }));
+      writeFileSync(join(root, 'hook.cjs'), "require('node:fs').appendFileSync('hooks.txt', [process.argv[2],process.env.CODEDNA_QA_RUN_SEED,process.env.CODEDNA_QA_CLOCK].join(' ')+'\\n');");
+      const context = { root, bundle: { id: 'test', name: 'test' } as RepoBundle, target: 'local' as const, appUrl: 'http://127.0.0.1:3000', interact: true, runId: 'run-20261213-120000', timeoutMs: 5000, log: vi.fn() };
+      const runner = {
+        id: 'flows', title: 'Flows', unavailable: async () => undefined, plan: async () => [],
+        run: async (run: QaContext) => {
+          if (run.prepareFlow) expect(run.resetBeforeRetry).toBe(true);
+          await run.prepareFlow?.();
+          return { runner: 'flows', title: 'Flows', status: 'passed' as const, checks: [], startedAt: '', durationMs: 0 };
+        },
+      };
+      const options = { context, runners: [runner], version: 'test', reach: async () => true as const };
+      expect((await runQa({ ...options, allowHooks: true, confirm: async () => false })).kind).toBe('declined');
+      await runQa({ ...options, allowHooks: true, context: { ...context, interact: false }, confirm: async () => true });
+      await runQa({ ...options, confirm: async () => true });
+      expect(existsSync(logPath)).toBe(false);
+      const result = await runQa({ ...options, allowHooks: true, confirm: async () => true });
+      expect(result).toMatchObject({ kind: 'done', report: { runSeed: 3, clock } });
+      expect(readFileSync(logPath, 'utf8').trim().split('\n')).toEqual([`reset 3 ${clock}`, `seed 3 ${clock}`, `reset 3 ${clock}`, `seed 3 ${clock}`]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
@@ -434,6 +541,7 @@ describe('codedna ci', () => {
 describe('running flows on a real browser', () => {
   let server: Server;
   let url = '';
+  let stayOnCheckout = false;
   const posts: string[] = [];
   const html = (body: string) => `<!doctype html><title>Shop</title>${body}`;
   beforeAll(async () => {
@@ -444,19 +552,27 @@ describe('running flows on a real browser', () => {
         request.on('data', (chunk) => (body += chunk));
         request.on('end', () => {
           posts.push(`${path} ${body.length}`);
+          if (path === '/test-save') return void response.writeHead(303, { Location: '/work/demo/thanks' }).end();
           if (path === '/api/coupons') return void response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
           // Saving favorites needs a session this stand-in never has.
           if (path === '/api/favorites') return void response.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"sign in"}');
           if (body.length > 1000) return void response.writeHead(500).end('boom');
-          if (/coupon=QA/.test(body)) return void response.writeHead(303, { Location: '/orders/123' }).end();
+          if (/coupon=QA/.test(body)) {
+            if (stayOnCheckout) return void response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
+            return void response.writeHead(303, { Location: '/orders/123' }).end();
+          }
           response.writeHead(200, { 'Content-Type': 'text/html' }).end(html('<p>Thanks!</p>'));
         });
         return;
       }
       const pages: Record<string, string> = {
-        '/': '<a href="/checkout">Go to checkout</a><button onclick="fetch(\'/api/favorites\',{method:\'POST\'})">Save to favorites</button><input aria-label="Search snacks">',
-        '/checkout': '<form method="post" action="/order"><label>Coupon code <input name="coupon"></label><button type="button" onclick="fetch(\'/api/coupons\',{method:\'POST\'})">Apply coupon</button><button type="submit">Place order</button></form>',
+        '/': '<a href="/checkout">Go to checkout</a><button onclick="fetch(\'/api/favorites\',{method:\'POST\'})">Save to favorites</button><input aria-label="Search snacks"><a href="/work/demo">Project</a>',
+        '/checkout': `<form method="post" action="/order"${stayOnCheckout ? ' onsubmit="event.preventDefault(); fetch(this.action, { method: this.method, body: new URLSearchParams(new FormData(this)) });"' : ''}><label>Coupon code <input name="coupon"></label><button type="button" onclick="fetch('/api/coupons',{method:'POST'})">Apply coupon</button><button type="submit">Place order</button></form>`,
         '/orders/123': '<h1>Order 123</h1>',
+        '/work/demo': '<a href="/work/demo/edit">Edit project</a>',
+        '/work/demo/edit': '<form method="post" action="/test-save"><label>Project name <input name="title" required></label><button>Save project</button></form>',
+        '/work/demo/thanks': '<p>Project saved.</p>',
+        '/wrong-page': '<h1>Different app</h1>',
       };
       const body = pages[path];
       if (!body) return void response.writeHead(500, { 'Content-Type': 'text/html' }).end('<p>Server error</p>');
@@ -467,6 +583,59 @@ describe('running flows on a real browser', () => {
     url = `http://localhost:${typeof address === 'object' && address ? address.port : 0}`;
   });
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  it('retries a failed case with fresh storage, fixes the browser date, and keeps the original trace', async ({ skip }) => {
+    const browser = await launchBrowser().catch((error: Error) => error);
+    if (browser instanceof Error && /No browser found/.test(browser.message)) return skip();
+    if (browser instanceof Error) throw browser;
+    const root = project();
+    const clock = new Date('2030-01-15T10:00:00Z');
+    const context = { root, bundle: { features: [] } as unknown as RepoBundle, appUrl: url, target: 'local' as const, clock, interact: false, runId: 'run-20261213-120000', timeoutMs: 30000, log: vi.fn() };
+    const base = { id: 'fixture', title: 'Open the fixture' };
+    const seen: string[] = [];
+    try {
+      const result = await browserCheck(browser, context, {
+        base,
+        file: 'fixture',
+        run: async ({ page, number }) => {
+          await page.goto(url);
+          const observation = await page.evaluate(() => {
+            const previous = localStorage.getItem('attempt');
+            localStorage.setItem('attempt', 'set');
+            return `${previous ?? 'empty'} ${new Date().toISOString()}`;
+          });
+          seen.push(observation);
+          const status = number ? 'passed' as const : 'failed' as const;
+          return { ...base, status, steps: [{ status, kind: 'result', label: 'See the result', detail: 'The page crashed: fixture error' }] };
+        },
+      });
+      expect(seen).toEqual([`empty ${clock.toISOString()}`, `empty ${clock.toISOString()}`]);
+      expect(result).toMatchObject({ status: 'flaky', source: 'confirmed', retryStatus: 'passed', trace: `${context.runId}/fixture.zip`, steps: [{ status: 'flaky', reason: 'The page threw an error during the check.' }] });
+      expect(readFileSync(join(root, '.codedna', 'qa', result.trace!)).subarray(0, 2).toString('ascii')).toBe('PK');
+      const suspected = await browserCheck(browser, context, { base, file: 'suspicion', ai: true, run: async () => ({ ...base, status: 'failed' }) });
+      expect(suspected).toMatchObject({ status: 'warning', source: 'ai' });
+      expect(suspected.retryStatus).toBeUndefined();
+      const passed = await browserCheck(browser, context, {
+        base, file: 'before-sign-in', run: async ({ beforeSignIn }) => {
+          await beforeSignIn();
+          return { ...base, status: 'passed' };
+        },
+      });
+      expect(passed.trace).toBeUndefined();
+      expect(existsSync(join(root, '.codedna', 'qa', context.runId, 'before-sign-in.zip'))).toBe(false);
+      const preview = await browserCheck(browser, { ...context, headers: { 'x-test-preview': 'sample' } }, {
+        base, file: 'preview', run: async ({ page }) => {
+          const response = await page.goto(url);
+          return { ...base, status: response?.ok() ? 'passed' : 'failed' };
+        },
+      });
+      expect(preview.status).toBe('passed');
+      expect(preview.trace).toBeUndefined();
+    } finally {
+      await browser.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 45_000);
 
   it('runs each flow step by step, finds the planted bugs at the right step, and keeps screenshots', async ({ skip }) => {
     const dir = project();
@@ -496,6 +665,7 @@ describe('running flows on a real browser', () => {
       // Bug 1: empty data is accepted with no message — the result step fails.
       const empty = check('Place order — Sent empty');
       expect(empty.status).toBe('failed');
+      expect(empty.retryStatus).toBe('failed');
       expect(failedStep(empty)).toBe('result');
       expect(empty.detail).toContain('accepted empty data');
 
@@ -536,6 +706,44 @@ describe('running flows on a real browser', () => {
       expect(posts.some((post) => post.startsWith('/order '))).toBe(true);
       expect(result.code).toBe(1);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 300_000);
+
+  it('finds a concrete nested page, submits its form, and skips actions whose control is missing', async ({ skip }) => {
+    const dir = project();
+    try {
+      const save = feature('Save project', 'You press “Save project”', {
+        entryKind: 'form-action', page: '/work/[id]/edit', effects: [{ kind: 'redirect', label: 'redirects to /work/${…}/thanks' }],
+      });
+      const missing = feature('Missing button', 'You click “Missing button”', { page: '/wrong-page' });
+      const bundle = { features: [save, missing] } as RepoBundle;
+      const messages: string[] = [];
+      const suite = await flowsRunner.run({ root: dir, bundle, appUrl: url, target: 'local', interact: true, discoverPages: true, runId: 'dynamic-test', timeoutMs: 35_000, signal: AbortSignal.timeout(55_000), log: (message) => messages.push(message) }).catch((error: Error) => error);
+      if (suite instanceof Error && /No browser found/.test(suite.message)) return skip();
+      if (suite instanceof Error) throw suite;
+      expect(messages).toContain('  Found /work/demo/edit for /work/[id]/edit.');
+      const happy = suite.checks.find((check) => check.featureId === save.id && check.caseKind === 'happy-path');
+      expect(happy).toMatchObject({ page: '/work/demo/edit', status: 'passed', detail: 'It went on to /work/demo/thanks.' });
+      expect(happy?.steps).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'fill', status: 'passed' }), expect.objectContaining({ kind: 'press', status: 'passed' })]));
+      expect(suite.checks.find((check) => check.featureId === missing.id && check.caseKind === 'happy-path')).toMatchObject({ status: 'skipped', detail: 'CodeDNA couldn’t reach the control for this flow.' });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 90_000);
+
+  it('flags checkout that answers 200 and stays on the form instead of showing the order', async ({ skip }) => {
+    const dir = project();
+    try {
+      stayOnCheckout = true;
+      const result = await run(['test', dir, '--url', url, '--for-real', '--only', 'flows'], true);
+      if (/No browser found/.test(result.out + result.err)) return skip();
+      const report = JSON.parse(readFileSync(join(dir, '.codedna', 'qa-report.json'), 'utf8')) as QaReport;
+      const happy = report.suites[0]?.checks.find((item) => item.title === 'Place order — Filled in properly');
+      expect(happy?.steps?.find((step) => step.kind === 'server')?.http?.status).toBe(200);
+      expect(happy).toMatchObject({ status: 'warning', detail: expect.stringContaining('It stayed on /checkout.') });
+    } finally {
+      stayOnCheckout = false;
       rmSync(dir, { recursive: true, force: true });
     }
   }, 300_000);
@@ -691,7 +899,10 @@ describe('user journeys on a real browser', () => {
             if (/email=qa%40test\.dev/.test(body) && /password=secret/.test(body)) return void response.writeHead(303, { Location: '/', 'Set-Cookie': 'session=1; Path=/' }).end();
             return void response.writeHead(200, { 'Content-Type': 'text/html' }).end(html('<form method="post" action="/login"><p role="alert">Wrong password</p><input type="email" name="email"><input type="password" name="password"><button type="submit">Sign in</button></form>'));
           }
-          if (path === '/api/coupons') return void response.writeHead(500).end('boom');
+          if (path === '/api/coupons') {
+            setTimeout(() => response.writeHead(500).end('boom'), 1_200);
+            return;
+          }
           if (path === '/api/favorites') return void response.writeHead(200, { 'Content-Type': 'application/json' }).end('{"ok":true}');
           if (/coupon=QA/.test(body)) return void response.writeHead(303, { Location: '/orders/123' }).end();
           response.writeHead(200, { 'Content-Type': 'text/html' }).end(html('<p>Thanks!</p>'));
@@ -740,12 +951,13 @@ describe('user journeys on a real browser', () => {
       expect(order.steps!.at(-1)!.detail).toContain('/orders/123');
       expect(existsSync(join(dir, '.codedna', 'qa', order.screenshot!))).toBe(true);
 
-      // The coupon request answers 500: that point is red, with the request, and the rest isn't reached.
+      // The slow coupon request answers 500: the server step owns the failure and keeps its HTTP status.
       const coupon = journey('Apply coupon');
       expect(coupon.status).toBe('failed');
       const broken = coupon.steps!.find((step) => step.status === 'failed')!;
       expect(broken).toMatchObject({ nodeId: '2.server', kind: 'server' });
       expect(broken.http).toMatchObject({ method: 'POST', status: 500 });
+      expect(broken.http?.durationMs).toBeGreaterThanOrEqual(1_000);
       expect(broken.screenshot).toBeDefined();
       expect(coupon.steps!.find((step) => step.nodeId === '2.result')?.status).toBe('skipped');
       // The report never holds the password.

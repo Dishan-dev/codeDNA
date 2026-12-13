@@ -20,14 +20,15 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@codedna/shared": "workspace:*"
+    "@codedna/shared": "workspace:*",
+    "ts-fsrs": "5.4.1"
   },
   "peerDependencies": {
     "react": "^19.0.0"
   },
   "devDependencies": {
+    "@codedna/core": "workspace:*",
     "@types/react": "19.0.10",
-    "react": "19.0.0",
-    "@codedna/core": "workspace:*"
+    "react": "19.0.0"
   }
 }

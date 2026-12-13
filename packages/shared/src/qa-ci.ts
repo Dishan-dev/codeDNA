@@ -116,7 +116,7 @@ jobs:
           # Only the report and its screenshots: never the rest of .codedna (a saved test account lives there).
           path: |
             app/.codedna/qa-report.json
-            app/.codedna/qa/
+            app/.codedna/qa/**/*.jpg
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 14

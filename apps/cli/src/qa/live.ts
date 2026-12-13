@@ -17,13 +17,17 @@ const MAX_LOG = 80;
 /** Checks a run request from the page: the shape, the address, and that the features exist. */
 export function readRunRequest(value: unknown, bundle: RepoBundle): QaRunRequest | string {
   if (!value || typeof value !== 'object') return 'Send { url, mode }.';
-  const { url, mode, featureIds, kind, journeyIds } = value as Partial<QaRunRequest>;
+  const { url, mode, featureIds, kind, journeyIds, showBrowser, discoverPages, deep } = value as Partial<QaRunRequest>;
   if (typeof url !== 'string' || url.length > 2_000) return 'Give the address of the app to test.';
   if (mode !== 'look' && mode !== 'full') return 'Choose “look” or “full”.';
   if (kind !== undefined && kind !== 'flows' && kind !== 'journeys') return 'Choose “flows” or “journeys”.';
+  if (showBrowser !== undefined && typeof showBrowser !== 'boolean') return 'Choose whether to show the browser.';
+  if (discoverPages !== undefined && typeof discoverPages !== 'boolean') return 'Choose whether CodeDNA should look for flow pages.';
+  if (deep !== undefined && typeof deep !== 'boolean') return 'Choose whether to run deeper checks.';
+  if ((showBrowser || discoverPages) && kind === 'journeys') return 'Live browser options are available for single-feature flows.';
   if (featureIds !== undefined && (!Array.isArray(featureIds) || featureIds.length > 500 || featureIds.some((id) => typeof id !== 'string' || !bundle.features.some((feature) => feature.id === id)))) return 'Some of those features aren’t in this project.';
   if (journeyIds !== undefined && (!Array.isArray(journeyIds) || journeyIds.length > 500 || journeyIds.some((id) => typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id)))) return 'Those journeys aren’t valid.';
-  return { url, mode, ...(kind ? { kind } : {}), ...(featureIds ? { featureIds } : {}), ...(journeyIds ? { journeyIds } : {}) };
+  return { url, mode, ...(kind ? { kind } : {}), ...(featureIds ? { featureIds } : {}), ...(journeyIds ? { journeyIds } : {}), ...(showBrowser ? { showBrowser } : {}), ...(discoverPages ? { discoverPages } : {}), ...(deep ? { deep } : {}) };
 }
 
 /**
@@ -33,6 +37,8 @@ export function readRunRequest(value: unknown, bundle: RepoBundle): QaRunRequest
 export function createLiveQa({ root, bundle, version, timeoutMs = 600_000 }: { root: string; bundle: RepoBundle; version: string; timeoutMs?: number }): LiveQa {
   let run: QaLiveRun = { state: 'idle', checks: [], log: [] };
   let controller: AbortController | undefined;
+  const busy = () => run.state === 'running';
+  const alreadyRunning = 'A run is already going. Stop it or wait for it to finish.';
   const log = (line: string) => {
     run.log.push(line);
     if (run.log.length > MAX_LOG) run.log.splice(0, run.log.length - MAX_LOG);
@@ -42,19 +48,21 @@ export function createLiveQa({ root, bundle, version, timeoutMs = 600_000 }: { r
     status: () => run,
     stop: () => controller?.abort(),
     start: async (value) => {
-      if (run.state === 'running') return 'A run is already going. Stop it or wait for it to finish.';
+      if (busy()) return alreadyRunning;
       const request = readRunRequest(value, bundle);
       if (typeof request === 'string') return request;
       const target = qaTargetOf(request.url);
       if ('problem' in target) return target.problem;
+      if ((request.showBrowser || request.discoverPages) && target.kind !== 'local') return 'Live browser flow checks need a localhost address.';
       if (request.mode === 'full' && target.kind === 'deployed') {
         const owner = await checkOwnership(target.origin);
         if (owner !== true) return owner;
       }
+      if (busy()) return alreadyRunning;
       controller = new AbortController();
       const runId = newRunId();
       const journeys = request.kind === 'journeys';
-      run = { state: 'running', runId, appUrl: target.url, mode: request.mode, kind: journeys ? 'journeys' : 'flows', ...(request.featureIds ? { featureIds: request.featureIds } : {}), ...(request.journeyIds ? { journeyIds: request.journeyIds } : {}), checks: [], log: [], startedAt: new Date().toISOString() };
+      run = { state: 'running', runId, appUrl: target.url, mode: request.mode, kind: journeys ? 'journeys' : 'flows', ...(request.deep ? { deep: true } : {}), ...(request.featureIds ? { featureIds: request.featureIds } : {}), ...(request.journeyIds ? { journeyIds: request.journeyIds } : {}), checks: [], log: [], startedAt: new Date().toISOString() };
       const current = run;
       const account = journeys ? await readAccount(root) : undefined;
       const context: QaContext = {
@@ -63,6 +71,9 @@ export function createLiveQa({ root, bundle, version, timeoutMs = 600_000 }: { r
         appUrl: target.url,
         target: target.kind,
         interact: request.mode === 'full',
+        ...(request.showBrowser ? { showBrowser: true } : {}),
+        ...(request.discoverPages ? { discoverPages: true } : {}),
+        ...(request.deep ? { deep: true } : {}),
         ...(request.featureIds ? { featureIds: request.featureIds } : {}),
         ...(request.journeyIds ? { journeyIds: request.journeyIds } : {}),
         ...(account ? { account } : {}),
@@ -84,6 +95,8 @@ export function createLiveQa({ root, bundle, version, timeoutMs = 600_000 }: { r
           const report = journeys ? mergeJourneyReport(previous, outcome.report, request.journeyIds) : mergeFlowReport(previous, outcome.report, request.featureIds);
           await saveReport(report, path);
           await pruneRuns(root, 5, report);
+          const unavailable = outcome.report.suites.find((suite) => suite.status === 'failed' && !suite.checks.some((check) => check.featureId || check.journeyId));
+          if (unavailable && !signal.aborted) throw new Error(unavailable.checks[0]?.detail ?? unavailable.note);
           current.state = signal.aborted ? 'stopped' : 'done';
         } catch (error) {
           current.state = 'failed';

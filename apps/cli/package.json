@@ -1,6 +1,6 @@
 {
   "name": "codedna",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Understand how your app works, from its real code.",
   "license": "MIT",
@@ -20,9 +20,11 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.14.0",
+    "@axe-core/playwright": "4.10.2",
     "@codedna/core": "workspace:*",
     "@codedna/node": "workspace:*",
     "@codedna/shared": "workspace:*",
+    "@faker-js/faker": "10.6.0",
     "playwright-core": "1.58.2"
   },
   "engines": {

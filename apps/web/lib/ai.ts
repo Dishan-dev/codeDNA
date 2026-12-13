@@ -4,7 +4,7 @@ import type { AiAsk, ExplainAsk, ExplainResult, RepoBundle } from '@codedna/shar
 
 /**
  * The optional AI helper on the page. Off by default: the learner switches it on, and it only
- * works when CodeDNA runs on their own computer with their own Anthropic key. The hosted site
+ * works when CodeDNA runs on their own computer with their own Anthropic or Gemini key. The hosted site
  * never sends code anywhere; there the helper only explains how to turn it on.
  */
 export interface AiState {
@@ -16,6 +16,8 @@ export interface AiState {
   /** Why it isn't ready, from the CLI. */
   reason?: string;
   model?: string;
+  /** Who the helper's requests go to, e.g. "Anthropic" or "Google Gemini". */
+  provider?: string;
   ask: (ask: AiAsk) => Promise<{ text: string } | { problem: string }>;
   /**
    * AI wording: file summaries and broken-report causes, reworded from engine facts. Its own
@@ -28,7 +30,11 @@ export interface AiState {
 
 const WORDING_KEY = 'codedna:ai-wording';
 const wordingListeners = new Set<(on: boolean) => void>();
-/** Answers already fetched this visit, so opening a card again doesn't ask again. */
+/**
+ * Answers already fetched this visit, by repo, code revision and ask, so opening a card again
+ * doesn't ask again. Template answers (AI off, limit reached) aren't kept, so a later visit to the
+ * card can still get AI wording; the CLI keeps the lasting cache on disk.
+ */
 const answers = new Map<string, Promise<ExplainResult | undefined>>();
 
 const ON_KEY = 'codedna:ai-on';
@@ -44,7 +50,7 @@ function readOn(): boolean {
 
 export function useAi(bundle: RepoBundle): AiState {
   const [on, setOnState] = useState(false);
-  const [status, setStatus] = useState<{ where: AiState['where']; reason?: string; model?: string; wording?: { enabled: boolean; provider?: string; reason?: string } }>({ where: bundle.source === 'local' ? 'checking' : 'hosted' });
+  const [status, setStatus] = useState<{ where: AiState['where']; reason?: string; model?: string; provider?: string; wording?: { enabled: boolean; provider?: string; reason?: string } }>({ where: bundle.source === 'local' ? 'checking' : 'hosted' });
   const [wordingOn, setWordingOn] = useState(false);
   const [token, setToken] = useState<string>();
 
@@ -73,9 +79,9 @@ export function useAi(bundle: RepoBundle): AiState {
       const response = await fetch(`/api/local/ai/${id}`, { cache: 'no-store' }).catch(() => undefined);
       if (!active) return;
       if (!response?.ok) return setStatus({ where: 'no-key', reason: 'This version of CodeDNA has no AI helper. Update it and run “codedna” again.' });
-      const value = (await response.json().catch(() => ({}))) as { enabled?: boolean; reason?: string; model?: string; wording?: { enabled: boolean; provider?: string; reason?: string } };
+      const value = (await response.json().catch(() => ({}))) as { enabled?: boolean; reason?: string; model?: string; provider?: string; wording?: { enabled: boolean; provider?: string; reason?: string } };
       const wording = value.wording ? { wording: value.wording } : {};
-      setStatus(value.enabled ? { where: 'ready', ...(value.model ? { model: value.model } : {}), ...wording } : { where: 'no-key', ...(value.reason ? { reason: value.reason } : {}), ...wording });
+      setStatus(value.enabled ? { where: 'ready', ...(value.model ? { model: value.model } : {}), ...(value.provider ? { provider: value.provider } : {}), ...wording } : { where: 'no-key', ...(value.reason ? { reason: value.reason } : {}), ...wording });
       const session = await fetch(`/api/local/qa-session/${id}`, { cache: 'no-store' }).catch(() => undefined);
       const body = session?.ok ? ((await session.json().catch(() => ({}))) as { token?: unknown }) : {};
       if (active && typeof body.token === 'string') setToken(body.token);
@@ -96,7 +102,7 @@ export function useAi(bundle: RepoBundle): AiState {
 
   const ask = useCallback(
     async (value: AiAsk) => {
-      if (status.where !== 'ready' || !token) return { problem: status.reason ?? 'The AI helper works when you run “codedna” on your computer with ANTHROPIC_API_KEY set.' };
+      if (status.where !== 'ready' || !token) return { problem: status.reason ?? 'The AI helper works when you run “codedna” on your computer with ANTHROPIC_API_KEY or GEMINI_API_KEY set.' };
       const response = await fetch(`/api/local/ai/${encodeURIComponent(bundle.id)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-CodeDNA-Token': token },
@@ -123,17 +129,21 @@ export function useAi(bundle: RepoBundle): AiState {
   const explain = useCallback(
     (value: ExplainAsk): Promise<ExplainResult | undefined> => {
       if (!wordingReady || !token) return Promise.resolve(undefined);
-      const key = `${bundle.id}:${JSON.stringify(value)}`;
+      const key = `${bundle.id}@${bundle.revision ?? ''}:${bundle.plan.snapshotId}:${JSON.stringify(value)}`;
       let answer = answers.get(key);
       if (!answer) {
         answer = fetch(`/api/local/explain/${encodeURIComponent(bundle.id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CodeDNA-Token': token }, body: JSON.stringify(value) })
           .then(async (response) => (response.ok ? ((await response.json()) as ExplainResult) : undefined))
-          .catch(() => undefined);
+          .catch(() => undefined)
+          .then((result) => {
+            if (!result || result.source === 'template') answers.delete(key);
+            return result;
+          });
         answers.set(key, answer);
       }
       return answer;
     },
-    [bundle.id, token, wordingReady],
+    [bundle.id, bundle.revision, bundle.plan.snapshotId, token, wordingReady],
   );
 
   const { wording: wordingStatus, ...rest } = status;

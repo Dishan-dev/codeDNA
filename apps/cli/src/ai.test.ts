@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { AI_MODEL, aiPromptFor, type RepoBundle } from '@codedna/shared';
+import { AI_MODEL, aiPromptFor, learningWordingFacts, type RepoBundle } from '@codedna/shared';
 import { aiStatusOf, createAiHelper, createExploreDecider, replyText } from './ai.js';
 import { vetDecision, type ExploreSnapshot } from './qa/explore-runner.js';
 
@@ -11,14 +11,14 @@ const bundle = JSON.parse(readFileSync(join(fileURLToPath(new URL('.', import.me
 const order = bundle.features.find((feature) => feature.title === 'Place order')!;
 
 /** Records requests and answers like the API would, so nothing leaves the machine in tests. */
-function fakeClient(reply: { text?: string; stop_reason?: string }) {
+function fakeClient(reply: { text?: string; stop_reason?: string; usage?: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number } }) {
   const requests: Record<string, unknown>[] = [];
   const client = {
     beta: {
       messages: {
         create: async (body: Record<string, unknown>) => {
           requests.push(body);
-          return { content: reply.text === undefined ? [] : [{ type: 'text', text: reply.text }], stop_reason: reply.stop_reason ?? 'end_turn' };
+          return { content: reply.text === undefined ? [] : [{ type: 'text', text: reply.text }], stop_reason: reply.stop_reason ?? 'end_turn', usage: reply.usage };
         },
       },
     },
@@ -26,12 +26,71 @@ function fakeClient(reply: { text?: string; stop_reason?: string }) {
   return { client: client as never, requests };
 }
 
+/** Answers like Gemini's generateContent would, and records the request bodies. */
+function fakeGemini(reply: { text?: string; finishReason?: string; status?: number; usage?: { promptTokenCount: number; candidatesTokenCount: number } }) {
+  const requests: Record<string, unknown>[] = [];
+  const fetch = (async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: reply.text === undefined ? [] : [{ text: reply.text }] }, finishReason: reply.finishReason ?? 'STOP' }], usageMetadata: reply.usage }), { status: reply.status ?? 200 });
+  }) as unknown as typeof globalThis.fetch;
+  return { fetch, requests };
+}
+
 describe('the AI helper', () => {
+  it('only sends traced labels for a flow name and rejects an ungrounded name', async () => {
+    const { fetch, requests } = fakeGemini({ text: JSON.stringify({ results: [{ id: 'p1', text: 'Open /made-up.' }] }) });
+    const helper = createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fetch);
+    expect(await helper.explain({ kind: 'flow-title', featureId: order.id })).toMatchObject({ source: 'template', text: 'Place order' });
+    const packet = JSON.stringify(requests[0]);
+    expect(packet).toContain('Place order');
+    expect(packet).not.toContain('excerpt');
+    expect(packet).not.toContain('!session');
+  });
+
+  it('rewords learning facts through Gemini and reuses the validated part wording', async () => {
+    const part = bundle.learningPath!.parts.find((item) => item.featureIds.includes(order.id))!;
+    const response = 'Orders and checkout\nThis part covers checkout. Follow its lessons to see how it works.';
+    const { fetch, requests } = fakeGemini({ text: JSON.stringify({ results: [{ id: 'p1', text: response }] }) });
+    const helper = createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fetch);
+    const ask = { kind: 'part-wording', partId: part.id } as const;
+    expect(await helper.explain(ask)).toMatchObject({ source: 'ai', text: response });
+    expect(await helper.explain(ask)).toMatchObject({ source: 'cache', text: response });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('builds step and hint packets without source, and falls back for an invented field', async () => {
+    const step = order.steps.find((item) => item.title === 'Checks !session')!;
+    const ask = { kind: 'step-wording', featureId: order.id, stepId: step.id } as const;
+    const question = Object.values(bundle.plan.lessons).find((item) => item.featureId === order.id)!;
+    const prediction = question.predictions![0]!;
+    expect(learningWordingFacts(bundle, { kind: 'prediction-hint', lessonId: question.id, predictionId: prediction.id })?.facts).toEqual({ hint: prediction.hint });
+    const { fetch, requests } = fakeGemini({ text: JSON.stringify({ results: [{ id: 'p1', text: 'It checks the field "madeup".' }] }) });
+    const helper = createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fetch);
+    expect(await helper.explain({ ...ask, stepId: 'missing' })).toHaveProperty('problem');
+    expect(await helper.explain(ask)).toMatchObject({ source: 'template', text: step.plain });
+    const body = JSON.stringify(requests[0]);
+    expect(body).toContain('!session');
+    expect(body).not.toContain('excerpt');
+    expect(body).not.toContain('Asks a yes/no question');
+  });
+
   it('is off without a key, and can be turned off', () => {
     expect(aiStatusOf({}).enabled).toBe(false);
     expect(aiStatusOf({}).reason).toContain('ANTHROPIC_API_KEY');
     expect(aiStatusOf({ ANTHROPIC_API_KEY: 'k', CODEDNA_AI: 'off' }).enabled).toBe(false);
-    expect(aiStatusOf({ ANTHROPIC_API_KEY: 'k' })).toEqual({ enabled: true, model: AI_MODEL });
+    expect(aiStatusOf({ ANTHROPIC_API_KEY: 'k' })).toEqual({ enabled: true, model: AI_MODEL, provider: 'Anthropic' });
+    expect(aiStatusOf({ GEMINI_API_KEY: 'g' })).toEqual({ enabled: true, model: 'gemini-3.6-flash', provider: 'Google Gemini' });
+    expect(aiStatusOf({ GEMINI_API_KEY: 'g', CODEDNA_AI: 'off' }).enabled).toBe(false);
+  });
+
+  it('asks Gemini when only a Gemini key is set', async () => {
+    const { fetch, requests } = fakeGemini({ text: 'It checks you are signed in.' });
+    const helper = createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fetch);
+    const step = order.steps.find((item) => item.concepts.includes('authentication'))!;
+    expect(await helper.ask({ kind: 'explain-step', featureId: order.id, stepId: step.id })).toEqual({ text: 'It checks you are signed in.' });
+    const shown = aiPromptFor(bundle, { kind: 'explain-step', featureId: order.id, stepId: step.id }) as { system: string; user: string };
+    expect(requests[0]).toMatchObject({ systemInstruction: { parts: [{ text: shown.system }] }, contents: [{ role: 'user', parts: [{ text: shown.user }] }] });
+    expect(await createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fakeGemini({ status: 400 }).fetch).ask({ kind: 'explain-step', featureId: order.id, stepId: step.id })).toMatchObject({ problem: expect.stringContaining('Gemini') });
   });
 
   it('sends exactly the prompt the consent dialog shows', async () => {
@@ -62,32 +121,41 @@ describe('the AI helper', () => {
 
 describe('the AI explorer', () => {
   const snapshot: ExploreSnapshot = {
-    path: '/checkout',
-    title: 'Shop',
-    text: 'Checkout',
+    path: '/notes',
     elements: [
-      { id: 0, tag: 'input', role: 'input', type: 'text', name: 'Coupon code' },
+      { id: 0, tag: 'input', role: 'input', type: 'text', name: 'Note title' },
       { id: 1, tag: 'button', role: 'button', name: 'Place order' },
       { id: 2, tag: 'button', role: 'button', name: 'Delete account' },
+      { id: 3, tag: 'button', role: 'button', name: 'Save note' },
     ],
     problems: [],
   };
 
-  it('reads Claude’s structured decision', async () => {
-    const { client, requests } = fakeClient({ text: JSON.stringify({ action: 'fill', element: 0, value: '😀😀😀', reason: 'Try emoji in the coupon.' }) });
+  it('sends prior steps, reads the structured decision, and counts provider tokens', async () => {
+    const { client, requests } = fakeClient({ text: JSON.stringify({ action: 'fill', element: 0, reason: 'Name the note.' }), usage: { input_tokens: 40, output_tokens: 10, cache_read_input_tokens: 2 } });
     const decider = createExploreDecider({ ANTHROPIC_API_KEY: 'k' }, client);
-    expect('problem' in decider).toBe(false);
-    const decision = await (decider as Exclude<typeof decider, { problem: string }>).decide(snapshot, []);
-    expect(decision).toEqual({ action: 'fill', element: 0, value: '😀😀😀', reason: 'Try emoji in the coupon.' });
+    if ('problem' in decider) throw new Error(decider.problem);
+    const history = ['Opened /.', 'Click “Notes” on / passed. Now on /notes.'];
+    const decision = await decider.decide(snapshot, history);
+    expect(decision).toEqual({ action: 'fill', element: 0, reason: 'Name the note.', usage: { input: 42, output: 10 } });
     expect(JSON.stringify(requests[0])).not.toContain('placeOrder');
-    expect(requests[0]).toMatchObject({ output_config: { format: { type: 'json_schema' } } });
+    expect(requests[0]).toMatchObject({ messages: [{ content: JSON.stringify({ recentSteps: history, currentPage: snapshot }) }], output_config: { format: { type: 'json_schema', schema: { required: ['action', 'element', 'reason'] } } } });
+  });
+
+  it('asks Gemini for a decision that follows the schema', async () => {
+    const { fetch, requests } = fakeGemini({ text: JSON.stringify({ action: 'click', element: 3, reason: 'Save it.' }), usage: { promptTokenCount: 30, candidatesTokenCount: 5 } });
+    const decider = createExploreDecider({ GEMINI_API_KEY: 'g' }, undefined, fetch);
+    if ('problem' in decider) throw new Error(decider.problem);
+    expect(await decider.decide(snapshot, [])).toEqual({ action: 'click', element: 3, reason: 'Save it.', usage: { input: 30, output: 5 } });
+    expect(requests[0]).toMatchObject({ generationConfig: { responseMimeType: 'application/json', responseJsonSchema: { required: ['action', 'element', 'reason'] } } });
   });
 
   it('never presses destructive controls or things that aren’t there', () => {
-    expect(vetDecision({ action: 'click', element: 1, value: '', reason: '' }, snapshot)).toMatchObject({ name: 'Place order' });
-    expect(vetDecision({ action: 'click', element: 2, value: '', reason: '' }, snapshot)).toContain('can’t be undone');
-    expect(vetDecision({ action: 'click', element: 9, value: '', reason: '' }, snapshot)).toContain('isn’t on the page');
-    expect(vetDecision({ action: 'fill', element: 1, value: 'x', reason: '' }, snapshot)).toContain('isn’t a field');
+    expect(vetDecision({ action: 'click', element: 3, reason: '' }, snapshot)).toMatchObject({ name: 'Save note' });
+    expect(vetDecision({ action: 'click', element: 1, reason: '' }, snapshot)).toContain('outside ordinary flow testing');
+    expect(vetDecision({ action: 'click', element: 2, reason: '' }, snapshot)).toContain('outside ordinary flow testing');
+    expect(vetDecision({ action: 'click', element: 9, reason: '' }, snapshot)).toContain('unavailable');
+    expect(vetDecision({ action: 'fill', element: 3, reason: '' }, snapshot)).toContain('not an editable field');
   });
 });
 
@@ -98,7 +166,7 @@ describe('AI wording (explain)', () => {
   };
 
   it('rewords a file card from engine facts, then answers from the cache', async () => {
-    const { client, requests } = fakeClient({ text: 'It takes the order form, checks you are signed in and saves the order.' });
+    const { client, requests } = fakeClient({ text: JSON.stringify({ results: [{ id: 'p1', text: 'It takes the order form, checks you are signed in and saves the order.' }] }) });
     const where = place();
     try {
       const helper = createAiHelper(bundle, { ANTHROPIC_API_KEY: 'k' }, client, where);
@@ -114,17 +182,28 @@ describe('AI wording (explain)', () => {
   });
 
   it('explains why a tested flow broke, from the saved report', async () => {
-    const { client, requests } = fakeClient({ text: 'The order is saved with a userId that has no matching user.\nFix: check the session before saving.' });
+    const { client, requests } = fakeClient({ text: JSON.stringify({ results: [{ id: 'p1', text: 'The server returned HTTP 500 while handling the order.' }] }) });
     const where = place();
     try {
       const save = order.steps.find((step) => step.stage === 'database' && step.code.path === 'app/actions/orders.ts')!;
       mkdirSync(join(where.dir, '.codedna'), { recursive: true });
-      writeFileSync(where.reportPath, JSON.stringify({ version: 1, repoId: bundle.id, repoName: 'Snackshop', createdAt: '2026-12-02T00:00:00Z', tool: { name: 'codedna', version: '0' }, suites: [{ runner: 'flows', title: 'Flows', status: 'failed', startedAt: '', durationMs: 0, checks: [{ id: 'c1', title: 'Place order', status: 'failed', featureId: order.id, caseKind: 'happy-path', evidence: ['500 POST http://localhost:3000/checkout'], steps: [{ kind: 'server', label: 'Server answers', status: 'failed', detail: 'Answered 500.', http: { method: 'POST', url: 'http://localhost:3000/checkout', status: 500, sent: ['productId', 'quantity'] }, featureStepId: save.id }] }] }] }));
+      const confirmed = {
+        id: 'c1', title: 'Place order', status: 'failed', featureId: order.id, caseKind: 'happy-path',
+        evidence: ['private-console-value'],
+        inputs: { productId: 'private-field-value' },
+        steps: [{ kind: 'server', label: 'Server answers', status: 'failed', detail: 'Answered 500. private-response-value', http: { method: 'POST', url: 'http://localhost:3000/checkout?code=private-query-value', status: 500, sent: ['productId', 'quantity'] }, featureStepId: save.id }],
+      };
+      writeFileSync(where.reportPath, JSON.stringify({ version: 1, repoId: bundle.id, repoName: 'Snackshop', createdAt: '2026-12-02T00:00:00Z', tool: { name: 'codedna', version: '0' }, suites: [{ runner: 'flows', title: 'Flows', status: 'failed', startedAt: '', durationMs: 0, checks: [confirmed, { ...confirmed, id: 'ai', source: 'ai' }] }] }));
       const helper = createAiHelper(bundle, { ANTHROPIC_API_KEY: 'k' }, client, where);
       const answer = await helper.explain({ kind: 'broken-cause', checkId: 'c1' });
       expect(answer).toMatchObject({ source: 'ai', facts: { status: 500, fieldsSent: ['productId', 'quantity'], file: 'app/actions/orders.ts' } });
-      expect(String((requests[0]!.messages as { content: string }[])[0]!.content)).toContain('"status": 500');
+      const prompt = String((requests[0]!.messages as { content: string }[])[0]!.content);
+      expect(prompt).toContain('"status": 500');
+      expect(prompt).not.toMatch(/private-(?:console|field|response|query)-value|export async function/);
       expect(await helper.explain({ kind: 'broken-cause', checkId: 'nope' })).toEqual({ problem: 'CodeDNA has no facts for that here.' });
+      expect(await helper.explain({ kind: 'broken-cause', checkId: 'ai' })).toHaveProperty('problem');
+      expect(await helper.explain({ kind: 'broken-cause', checkId: 'c1', reportAt: '2026-12-01T00:00:00Z' })).toHaveProperty('problem');
+      expect(requests).toHaveLength(1);
     } finally {
       rmSync(where.dir, { recursive: true, force: true });
     }

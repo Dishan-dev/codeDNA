@@ -3,6 +3,7 @@ import { analyzeRepository, buildLearningPlan } from '@codedna/core';
 import type { LearnerEvent, Progress } from '@codedna/shared';
 import { loadFixture } from '../../core/fixtures/load.js';
 import { applyEvent, continueTarget, dayString, emptyProgress, pathStates, reconcile, touchStreak, XP } from './progress.js';
+import { dueReviews } from './reviews.js';
 import { branchAt, conditionText, defaultChoices, outcomesOf, placesOf, placeText, visibleSteps, zonesOf } from './story.js';
 
 const analysis = analyzeRepository(loadFixture('shop-app'));
@@ -37,7 +38,7 @@ describe('story paths', () => {
 });
 
 describe('progress', () => {
-  const step = (stage: 'watch' | 'understand' | 'try' | 'test' | 'recap'): LearnerEvent => ({ type: 'lesson.step.completed', lessonId, featureKey: lesson.featureKey, contentHash: lesson.contentHash, stage });
+  const step = (stage: 'watch' | 'understand' | 'try' | 'test' | 'recap'): Extract<LearnerEvent, { type: 'lesson.step.completed' }> => ({ type: 'lesson.step.completed', lessonId, featureKey: lesson.featureKey, contentHash: lesson.contentHash, stage });
   const run = (events: LearnerEvent[], start: Progress = emptyProgress('snackshop'), today = day) => events.reduce((progress, event) => applyEvent(progress, event, today), start);
 
   it('saves where the learner is in a lesson and completes it after Understand', () => {
@@ -48,6 +49,13 @@ describe('progress', () => {
     expect(done.lessons[lessonId]).toMatchObject({ stage: 'try', completed: true });
     expect(done.xp).toBe(2 * XP.stage + XP.lessonComplete);
     expect(run([step('watch'), step('watch')]).xp).toBe(XP.stage);
+  });
+
+  it('keeps current lessons with predictions in progress until Try is finished', () => {
+    const understand: LearnerEvent = { ...step('understand'), completionStage: 'try' };
+    const practicing = run([step('watch'), understand]);
+    expect(practicing.lessons[lessonId]).toMatchObject({ stage: 'try', completed: false });
+    expect(run([{ ...understand, stage: 'try' }], practicing).lessons[lessonId]).toMatchObject({ completed: true });
   });
 
   it('raises concepts from seen to practised to mastered, never down', () => {
@@ -68,6 +76,28 @@ describe('progress', () => {
     const progress = run([answer, answer]);
     expect(progress.xp).toBe(XP.correct);
     expect(progress.lessons[lessonId]!.score).toBe(1);
+  });
+
+  it('schedules a prediction once, keeps the schedule after JSON storage, and ignores stale grades', () => {
+    const question = lesson.predictions![0]!;
+    const now = Date.UTC(2026, 10, 3, 12);
+    const answer: LearnerEvent = {
+      type: 'challenge.answered', lessonId, featureKey: lesson.featureKey, challengeId: question.id,
+      concepts: question.concepts, correct: false, review: { contentHash: lesson.contentHash, answeredAt: now },
+    };
+    const grade: LearnerEvent = { type: 'review.graded', lessonId, challengeId: question.id, contentHash: lesson.contentHash, rating: 'good', reviewedAt: now };
+    const started = run([answer]);
+    expect(dueReviews(plan, started, now)).toMatchObject([{ question: { id: question.id }, due: now }]);
+    const stored: Progress = JSON.parse(JSON.stringify(run([grade], started)));
+    const scheduled = stored.lessons[lessonId]!.reviews![question.id]!.card;
+    expect(scheduled.reps).toBe(1);
+    expect(scheduled.due).toBeGreaterThan(now);
+    expect(dueReviews(plan, stored, now)).toEqual([]);
+    expect(dueReviews(plan, stored, scheduled.due)).toHaveLength(1);
+    expect(run([grade, { ...grade, contentHash: 'old', reviewedAt: scheduled.due }], stored)).toBe(stored);
+    expect(run([answer], stored).lessons[lessonId]!.reviews![question.id]!.card).toEqual(scheduled);
+    const updated = { ...plan, lessons: { ...plan.lessons, [lessonId]: { ...lesson, contentHash: 'new' } } };
+    expect(dueReviews(updated, stored, scheduled.due)).toEqual([]);
   });
 
   it('masters a concept when a passing test covers it', () => {
