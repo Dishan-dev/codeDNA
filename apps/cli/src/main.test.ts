@@ -1,4 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +10,7 @@ import { findRunningApp, main, type Io } from './main.js';
 import type { LiveQa } from './qa/live.js';
 import type { LocalServer } from './server.js';
 import { loadWebUi } from './web-ui.js';
+import { changedFiles } from './pr-scope.js';
 
 const fixture = fileURLToPath(new URL('../../../packages/core/fixtures/shop-app', import.meta.url));
 // Tests run from source, so point at the built worker of @codedna/node.
@@ -74,6 +77,45 @@ describe('codedna analyze', () => {
     expect((await run(['--help'])).out).toContain('codedna [folder]');
   });
 });
+
+it('tests only flows affected by Git changes and writes a PR summary', async ({ skip }) => {
+  const root = mkdtempSync(join(tmpdir(), 'codedna-pr-'));
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, stdio: 'pipe' });
+  const visited: string[] = [];
+  const server = createServer((request, response) => {
+    visited.push(request.url ?? '');
+    response.writeHead(200, { 'Content-Type': 'text/html' }).end('<button>Open panel</button>');
+  });
+  try {
+    mkdirSync(join(root, 'app', 'other'), { recursive: true });
+    writeFileSync(join(root, 'app', 'shared.ts'), 'export function toggle() { return true; }');
+    writeFileSync(join(root, 'app', 'page.tsx'), `import { toggle } from './shared';
+      export default function Page() { return <button onClick={toggle}>Open panel</button>; }`);
+    writeFileSync(join(root, 'app', 'other', 'page.tsx'), 'export default function Page() { return <button onClick={() => Boolean(1)}>Open other</button>; }');
+    git('init', '--template=');
+    git('add', 'app');
+    git('-c', 'user.name=CodeDNA Test', '-c', 'user.email=qa@example.test', '-c', 'commit.gpgsign=false', 'commit', '-m', 'Fixture');
+    const noChanges = await run(['test', '--changed-from', 'HEAD'], root);
+    expect(noChanges.code).toBe(0);
+    expect(readFileSync(join(root, '.codedna', 'pr-summary.md'), 'utf8')).toContain('There were no affected flows to run.');
+    writeFileSync(join(root, 'app', 'shared.ts'), 'export function toggle() { return false; }');
+    expect(await changedFiles(root, 'HEAD')).toEqual(['app/shared.ts']);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Fixture did not start');
+    const result = await run(['test', '--changed-from', 'HEAD', '--url', `http://127.0.0.1:${address.port}`, '--yes'], root);
+    if (result.out.includes('No browser found')) return skip();
+    expect(result.code, `${result.out}\n${result.err}`).toBe(0);
+    expect(visited).not.toContain('/other');
+    const summary = readFileSync(join(root, '.codedna', 'pr-summary.md'), 'utf8');
+    expect(summary).toContain('1 traced flow to 1 changed file');
+    expect(summary).toContain('Open panel');
+    expect(summary).not.toContain('Open other');
+  } finally {
+    if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 45_000);
 
 describe('codedna (learn)', () => {
   it('reads the app, builds lessons and serves them on localhost', async () => {

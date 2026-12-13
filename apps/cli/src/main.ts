@@ -7,6 +7,7 @@ import { AnalysisWorkerError, readLocalSnapshot, runAnalysis } from '@codedna/no
 import { QA_WORKFLOW_PATH, qaTargetOf, qaTotals, qaVerdict, qaWorkflowYaml, type RepoAnalysis, type RepoBundle } from '@codedna/shared';
 import { aiStatusOf, createAiHelper, createExploreDecider } from './ai.js';
 import { exportPlaywrightSpecs } from './export-tests.js';
+import { affectedFeatures, changedFiles } from './pr-scope.js';
 import { RUNNERS, checkOwnership, formatMarkdown, formatReport, newRunId, pruneRuns, reportPath, runQa, saveReport } from './qa/index.js';
 import { readAccount } from './qa/journeys-runner.js';
 import { createLiveQa, createProjectStore, type LiveQa } from './qa/live.js';
@@ -110,6 +111,8 @@ Usage:
   --github <r>  With test: the report is for the GitHub repo owner/name, so it loads on that
                 repo's page in CodeDNA (CI uses this).
   --markdown <f> With test: also save a Markdown summary (for a pull-request comment).
+  --changed-from <ref> With test: check only flows affected since the Git base, for example
+                origin/main. Writes Markdown to .codedna/pr-summary.md by default.
   --yes         With test: don’t ask before running.
   --timeout <s> With test: longest each check may take, in seconds (default 600).
   --force       With ci: replace the workflow if it is already there.
@@ -141,6 +144,7 @@ interface Options {
   headers: Record<string, string>;
   github?: { owner: string; repo: string };
   markdown?: string;
+  changedFrom?: string;
   force: boolean;
   yes: boolean;
   timeout: number;
@@ -172,7 +176,7 @@ function parse(argv: readonly string[]): Options | string {
     else if (arg === '--ai') options.ai = true;
     else if (arg === '--yes' || arg === '-y') options.yes = true;
     else if (arg === '--force') options.force = true;
-    else if (arg === '--url' || arg === '--only' || arg === '--timeout' || arg === '--header' || arg === '--github' || arg === '--markdown') {
+    else if (arg === '--url' || arg === '--only' || arg === '--timeout' || arg === '--header' || arg === '--github' || arg === '--markdown' || arg === '--changed-from') {
       const value = args.shift();
       const examples: Record<string, string> = {
         '--url': 'codedna test --url http://localhost:3000',
@@ -181,8 +185,9 @@ function parse(argv: readonly string[]): Options | string {
         '--header': 'codedna test --header "x-vercel-protection-bypass: abc123"',
         '--github': 'codedna test --github acme/shop',
         '--markdown': 'codedna test --markdown qa.md',
+        '--changed-from': 'codedna test --changed-from origin/main',
       };
-      if (!value) return `“${arg}” needs a value, for example: ${examples[arg]}`;
+      if (!value || (arg === '--changed-from' && value.startsWith('-'))) return `“${arg}” needs a value, for example: ${examples[arg]}`;
       if (arg === '--url') {
         const target = qaTargetOf(value);
         if ('problem' in target) return `“--url”: ${target.problem}`;
@@ -201,6 +206,7 @@ function parse(argv: readonly string[]): Options | string {
         if (!match) return '“--github” takes owner/name, like acme/shop.';
         options.github = { owner: match[1]!, repo: match[2]! };
       } else if (arg === '--markdown') options.markdown = value;
+      else if (arg === '--changed-from') options.changedFrom = value;
       else {
         const seconds = Number(value);
         if (!Number.isFinite(seconds) || seconds < 10 || seconds > 3600) return '“--timeout” needs a number of seconds between 10 and 3600.';
@@ -224,6 +230,7 @@ function parse(argv: readonly string[]): Options | string {
   if (options.command !== 'qa' && options.ai) return '“--ai” goes with “codedna test”. The AI helper on the page turns on by itself when ANTHROPIC_API_KEY or GEMINI_API_KEY is set.';
   if (options.command !== 'qa' && options.command !== 'export-tests' && (options.deep || options.url)) return '“--deep” and “--url” go with “codedna test” or “codedna export-tests”.';
   if (options.command !== 'qa' && (options.interact || options.only || options.yes || options.github || options.markdown || Object.keys(options.headers).length)) return '“--for-real”, “--only”, “--header”, “--github”, “--markdown” and “--yes” go with “codedna test”.';
+  if (options.changedFrom && (options.command !== 'qa' || options.ai || options.only?.some((runner) => runner !== 'flows'))) return '“--changed-from” goes with “codedna test” and runs only the affected flows.';
   if (options.command !== 'learn' && !options.test) return '“--no-test” goes with plain “codedna”.';
   if (options.command !== 'ci' && options.force) return '“--force” goes with “codedna ci”.';
   if ((options.command === 'qa' || options.command === 'ci') && (options.json || options.plan)) return '“--json” and “--plan” go with “codedna analyze”.';
@@ -261,8 +268,26 @@ async function askTerminal(question: string): Promise<boolean> {
   }
 }
 
+async function writeQaMarkdown(root: string, options: Options, io: Io, markdown: string): Promise<void> {
+  const file = options.markdown ? resolve(io.cwd, options.markdown) : options.changedFrom ? join(root, '.codedna', 'pr-summary.md') : undefined;
+  if (file) {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, markdown, 'utf8');
+  }
+  const summary = (io.env ?? process.env).GITHUB_STEP_SUMMARY;
+  if (summary) await appendFile(summary, markdown, 'utf8').catch(() => undefined);
+}
+
 /** `codedna qa`: show the plan, ask, run the checks, save the report. Exit code 1 when a check failed. */
-async function qa(root: string, bundle: RepoBundle, options: Options, io: Io): Promise<number> {
+async function qa(root: string, bundle: RepoBundle, options: Options, io: Io, pr?: { files: number; featureIds: string[] }): Promise<number> {
+  const scope = pr ? `CodeDNA matched ${pr.featureIds.length} traced ${pr.featureIds.length === 1 ? 'flow' : 'flows'} to ${pr.files} changed ${pr.files === 1 ? 'file' : 'files'}.` : '';
+  if (pr) {
+    io.out(scope);
+    if (!pr.featureIds.length) {
+      await writeQaMarkdown(root, options, io, `# CodeDNA PR checks\n\n${scope}\n\nThere were no affected flows to run.\n`);
+      return 0;
+    }
+  }
   // An address CodeDNA found by itself was never typed by anyone: a full run there always asks.
   let found: string | undefined;
   if (!options.url) {
@@ -276,7 +301,8 @@ async function qa(root: string, bundle: RepoBundle, options: Options, io: Io): P
       return 2;
     } else io.out('No app running on localhost, so only your own tests can run. Start your app (for example “npm run dev”), or add --url with its address.');
   }
-  const runners = options.only ? RUNNERS.filter((runner) => options.only!.includes(runner.id)) : RUNNERS;
+  const only = pr ? ['flows'] : options.only;
+  const runners = only ? RUNNERS.filter((runner) => only.includes(runner.id)) : RUNNERS;
   const account = await readAccount(root, io.env ?? process.env);
   // A deployed site is someone's real app: sending it data needs the site's own agreement.
   if (options.interact && options.url && options.target === 'deployed') {
@@ -302,6 +328,7 @@ async function qa(root: string, bundle: RepoBundle, options: Options, io: Io): P
     context: {
       root,
       bundle,
+      ...(pr ? { featureIds: pr.featureIds } : {}),
       runId: newRunId(),
       ...(options.url ? { appUrl: options.url, target: options.target ?? 'local' } : {}),
       ...(Object.keys(options.headers).length ? { headers: options.headers } : {}),
@@ -339,13 +366,7 @@ async function qa(root: string, bundle: RepoBundle, options: Options, io: Io): P
   const env = io.env ?? process.env;
   const runUrl = env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}` : undefined;
   const markdown = formatMarkdown(outcome.report, bundle, runUrl);
-  if (options.markdown) {
-    const file = resolve(io.cwd, options.markdown);
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, markdown, 'utf8');
-  }
-  // On GitHub Actions, the summary shows on the run's page.
-  if (env.GITHUB_STEP_SUMMARY) await appendFile(env.GITHUB_STEP_SUMMARY, markdown, 'utf8').catch(() => undefined);
+  await writeQaMarkdown(root, options, io, pr ? `# CodeDNA PR checks\n\n${scope}\n\n${markdown}` : markdown);
   io.out('Run “codedna” in this folder to see what broke inside each flow, or load the file on the Testing page.');
   // A run where every check was skipped proved nothing, so it must not pass a CI job.
   if (qaVerdict(qaTotals(outcome.report)) === 'nothing-ran') {
@@ -449,7 +470,14 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
     const name = options.github ? `${options.github.owner}/${options.github.repo}` : (analysis.name ?? basename(root));
     // With --github the report carries that repo's id, so it loads on the repo's page in CodeDNA.
     const bundle = buildRepoBundle(options.github ? githubRepoId(options.github.owner, options.github.repo) : `local-${repoKey(name)}`, analysis, 'local', name);
-    if (options.command === 'qa') return await qa(root, bundle, options, io);
+    if (options.command === 'qa') {
+      const changed = options.changedFrom ? await changedFiles(root, options.changedFrom) : undefined;
+      if (changed && analysis.partial) {
+        io.err('CodeDNA could only read part of this project. It couldn’t determine which flows the changes affect.');
+        return 1;
+      }
+      return await qa(root, bundle, options, io, changed ? { files: changed.length, featureIds: affectedFeatures(analysis, changed) } : undefined);
+    }
     if (options.command === 'export-tests') {
       const result = await exportPlaywrightSpecs(root, bundle, { ...(options.url ? { appUrl: options.url } : {}), ...(options.deep ? { deep: true } : {}) });
       if (!result.created && !result.kept) {
