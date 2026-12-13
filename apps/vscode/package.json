@@ -250,6 +250,11 @@
         "command": "codedna.openPlace",
         "title": "Open in the Code",
         "category": "CodeDNA"
+      },
+      {
+        "command": "codedna.polishFlowName",
+        "title": "Polish Flow Name with AI",
+        "category": "CodeDNA"
       }
     ],
     "menus": {
@@ -335,6 +340,11 @@
           "command": "codedna.watchReplay",
           "when": "view == codedna.flows && viewItem == flowReplay",
           "group": "navigation@3"
+        },
+        {
+          "command": "codedna.polishFlowName",
+          "when": "view == codedna.flows && viewItem =~ /^flow(Replay)?$/ && isWorkspaceTrusted",
+          "group": "wording"
         }
       ],
       "commandPalette": [
@@ -352,6 +362,10 @@
         },
         {
           "command": "codedna.testFlow",
+          "when": "false"
+        },
+        {
+          "command": "codedna.polishFlowName",
           "when": "false"
         }
       ]

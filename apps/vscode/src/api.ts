@@ -1,4 +1,4 @@
-import type { QaLiveRun, QaRunRequest } from '@codedna/shared';
+import { readFlowTitleWording, type ExplainResult, type QaLiveRun, type QaRunRequest } from '@codedna/shared';
 
 interface LocalSession {
   token: string;
@@ -59,6 +59,20 @@ export class LocalRuns {
     const answer = await fetch(`${this.base}/qa-run/${this.id}`, { signal: AbortSignal.timeout(10_000) });
     if (!answer.ok) throw new Error(`CodeDNA stopped answering (${answer.status}).`);
     return (await answer.json()) as QaLiveRun;
+  }
+
+  async flowWording(featureId: string): Promise<ExplainResult | undefined> {
+    const { token } = await this.session();
+    const response = await fetch(`${this.base}/explain/${this.id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-codedna-token': token },
+      body: JSON.stringify({ kind: 'flow-title', featureId }),
+      signal: AbortSignal.timeout(45_000),
+    });
+    if (!response.ok) return undefined;
+    const result = await response.json() as ExplainResult;
+    if (result.source === 'template') return result;
+    return (result.source === 'ai' || result.source === 'cache') && typeof result.text === 'string' && readFlowTitleWording(result.text) ? result : undefined;
   }
 
   async stop(): Promise<void> {

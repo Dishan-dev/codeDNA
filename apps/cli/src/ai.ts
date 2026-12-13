@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { callGemini, chosenProvider, commitOf, explain, explainProviderFrom, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem, type GeminiReply } from '@codedna/node';
-import { AI_MODEL, aiPromptFor, brokenFacts, fileFacts, learningWordingFacts, readAiAsk, readExplainAsk, validateQaReport, type ExplainResult, type QaReport, type RepoBundle } from '@codedna/shared';
+import { AI_MODEL, aiPromptFor, brokenFacts, fileFacts, flowTitleFacts, learningWordingFacts, readAiAsk, readExplainAsk, validateQaReport, type ExplainResult, type QaReport, type RepoBundle } from '@codedna/shared';
 import type { ExploreDecider, ExploreDecision } from './qa/explore-runner.js';
 
 /**
@@ -120,6 +120,9 @@ export function createAiHelper(bundle: RepoBundle, env: Env = process.env, clien
         const check = report?.suites.flatMap((suite) => suite.checks).find((item) => item.id === ask.checkId && item.status === 'failed');
         const feature = check?.featureId ? bundle.features.find((item) => item.id === check.featureId) : undefined;
         if (check && feature) packet = brokenFacts(check, feature, check.detail ?? `“${feature.title}” broke.`);
+      } else if (ask.kind === 'flow-title') {
+        const feature = bundle.features.find((item) => item.id === ask.featureId);
+        if (feature) packet = flowTitleFacts(feature);
       } else packet = learningWordingFacts(bundle, ask);
       if (!packet) return { problem: 'CodeDNA has no facts for that here.' };
       const chosen = (wording ??= explainProviderFrom(env, {}, { ...(api ? { anthropic: api } : {}), ...(geminiFetch ? { fetch: geminiFetch } : {}) }));
