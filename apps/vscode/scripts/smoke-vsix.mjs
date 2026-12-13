@@ -41,6 +41,8 @@ try {
   phase = 'check the installed extension and its bundled CLI';
   const installed = join(directory, 'extension');
   const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
+  const expectedVersion = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8')).version;
+  assert.equal(manifest.version, expectedVersion);
   assert.equal(manifest.contributes.configuration.properties['codedna.command'].default, '');
   const primary = manifest.contributes.menus['view/title'].filter((entry) => entry.group?.startsWith('navigation'));
   assert.deepEqual(primary.map((entry) => entry.command), ['codedna.testMyApp']);
@@ -133,6 +135,7 @@ try {
   assert.equal(report.mode, 'look');
   const accessibility = report.suites.find((suite) => suite.runner === 'accessibility');
   assert.ok(accessibility?.checks.some((check) => check.page === '/about' && check.status !== 'skipped'), JSON.stringify(accessibility));
+  assert.ok(accessibility?.checks.some((check) => check.id.startsWith('accessibility:/:phone:') && check.status !== 'skipped'), JSON.stringify(accessibility));
 
   phase = 'export the fixture’s flow as Playwright tests';
   execFileSync(process.execPath, [entry, 'export-tests', app], { cwd: app, env, timeout: 20_000 });
@@ -140,7 +143,13 @@ try {
   const generated = (await readdir(specs)).filter((file) => file.endsWith('.spec.ts'));
   const sources = await Promise.all(generated.map((file) => readFile(join(specs, file), 'utf8')));
   assert.ok(sources.some((source) => source.includes("from '@playwright/test'") && source.includes("getByRole('link'")));
-  console.log('Verified the packaged CLI, mobile navigation, accessibility, and standalone test export in ' + ((performance.now() - launchedAt) / 1000).toFixed(1) + ' seconds.');
+  phase = 'export the fixture’s flow as a CodeTour';
+  execFileSync(process.execPath, [entry, 'export-tours', app], { cwd: app, env, timeout: 20_000 });
+  const tourDir = join(app, '.tours');
+  const files = (await readdir(tourDir)).filter((file) => file.endsWith('.tour'));
+  const tours = await Promise.all(files.map(async (file) => JSON.parse(await readFile(join(tourDir, file), 'utf8'))));
+  assert.equal(tours.find((tour) => tour.title === feature.title)?.steps[0]?.file, feature.entry.path);
+  console.log('Verified the packaged CLI, mobile navigation, accessibility, and both exports in ' + ((performance.now() - launchedAt) / 1000).toFixed(1) + ' seconds.');
 } catch (error) {
   throw new Error('Could not ' + phase + '.\n' + appLog + '\n' + log.slice(-3_000), { cause: error });
 } finally {
