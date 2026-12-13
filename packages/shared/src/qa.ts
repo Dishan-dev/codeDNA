@@ -137,13 +137,42 @@ export interface QaTotals {
   total: number;
 }
 
-export function isAiSuspicion(check: Pick<QaCheck, 'source' | 'status'>, runner?: string): boolean {
-  return (check.source === 'ai' || runner === 'explore') && (check.status === 'failed' || check.status === 'warning' || check.status === 'flaky');
+type ResultStatus = Pick<QaCheck, 'source' | 'status' | 'caseKind' | 'steps'> & Pick<QaStepResult, 'decidedBy'>;
+
+const adverse = (status: QaStatus) => status === 'failed' || status === 'warning' || status === 'flaky';
+
+function qaSourceOf(check: ResultStatus, runner?: string): QaSource {
+  if (check.source === 'ai' || runner === 'explore' || check.caseKind === 'explore' || check.decidedBy === 'ai') return 'ai';
+  if (adverse(check.status)) {
+    const findings = check.steps?.filter((step) => adverse(step.status));
+    if (findings?.length && findings.every((step) => step.decidedBy === 'ai')) return 'ai';
+  }
+  return 'confirmed';
+}
+
+export function isAiSuspicion(check: ResultStatus, runner?: string): boolean {
+  return adverse(check.status) && qaSourceOf(check, runner) === 'ai';
 }
 
 /** AI findings are advisory, including when loading older explorer reports. */
-export function qaStatusOf(check: Pick<QaCheck, 'source' | 'status'>, runner?: string): QaStatus {
+export function qaStatusOf(check: ResultStatus, runner?: string): QaStatus {
   return isAiSuspicion(check, runner) ? 'warning' : check.status;
+}
+
+export function normalizeQaCheck(check: QaCheck, runner?: string): QaCheck {
+  const source = qaSourceOf(check, runner);
+  const status = qaStatusOf(check, runner);
+  const steps = check.steps?.map((step) => {
+    const stepStatus = qaStatusOf({ ...step, source }, runner);
+    return step.status === stepStatus ? step : { ...step, status: stepStatus };
+  });
+  return { ...check, source, status, ...(steps ? { steps } : {}) };
+}
+
+export function normalizeQaSuite(suite: QaSuite): QaSuite {
+  const checks = suite.checks.map((check) => normalizeQaCheck(check, suite.runner));
+  const status = checks.length ? worstStatus(checks.map((check) => check.status)) : qaStatusOf(suite, suite.runner);
+  return { ...suite, checks, status };
 }
 
 export function qaCheckSummary(check: QaCheck): string | undefined {
@@ -191,7 +220,10 @@ export function validateQaReport(value: unknown): { report: QaReport } | { probl
   const statuses = new Set<QaStatus>(['passed', 'failed', 'flaky', 'warning', 'skipped']);
   for (const suite of report.suites) {
     if (!suite || typeof suite.runner !== 'string' || !Array.isArray(suite.checks) || !statuses.has(suite.status)) return { problem: 'This QA report has a damaged section.' };
-    for (const check of suite.checks) if (!check || typeof check.id !== 'string' || typeof check.title !== 'string' || !statuses.has(check.status)) return { problem: 'This QA report has a damaged check.' };
+    for (const check of suite.checks) {
+      if (!check || typeof check.id !== 'string' || typeof check.title !== 'string' || !statuses.has(check.status)) return { problem: 'This QA report has a damaged check.' };
+      if (check.steps !== undefined && (!Array.isArray(check.steps) || check.steps.some((step) => !step || typeof step.label !== 'string' || !statuses.has(step.status)))) return { problem: 'This QA report has a damaged step.' };
+    }
   }
-  return { report: report as QaReport };
+  return { report: { ...report as QaReport, suites: report.suites.map(normalizeQaSuite) } };
 }

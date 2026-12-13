@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { QA_REPORT_VERSION, isAiSuspicion, qaStatusOf, qaTotals, qaVerdict, validateQaReport, worstStatus, type QaCheck, type QaReport, type QaStatus, type QaSuite, type RepoBundle } from '@codedna/shared';
+import { QA_REPORT_VERSION, isAiSuspicion, normalizeQaCheck, normalizeQaSuite, qaStatusOf, qaTotals, qaVerdict, validateQaReport, worstStatus, type QaCheck, type QaReport, type QaStatus, type QaSuite, type RepoBundle } from '@codedna/shared';
 import { checkAccessibility } from './accessibility.js';
 import { checkReachable } from './browser.js';
 import { prepareTestData, readQaConfig, seedForRun } from './config.js';
@@ -169,7 +169,8 @@ export async function runQa({ runners, context: given, version, confirm, questio
       continue;
     }
     try {
-      suites.push(await runner.run(runContext));
+      const onCheck = runContext.onCheck;
+      suites.push(await runner.run(onCheck ? { ...runContext, onCheck: (check) => onCheck(normalizeQaCheck(check, runner.id)) } : runContext));
     } catch (error) {
       suites.push({ runner: runner.id, title: runner.title, status: 'failed', note: (error as Error).message, checks: [{ id: `${runner.id}:error`, title: `${runner.title} couldn’t run`, status: 'failed', detail: (error as Error).message }], startedAt: new Date().toISOString(), durationMs: 0 });
     }
@@ -194,14 +195,7 @@ export async function runQa({ runners, context: given, version, confirm, questio
     clock: clock.toISOString(),
     createdAt: new Date().toISOString(),
     tool: { name: 'codedna', version },
-    suites: [...suites, ...skipped].map((suite) => {
-      const checks = suite.checks.map((check) => ({
-        ...check,
-        source: suite.runner === 'explore' ? 'ai' as const : check.source ?? 'confirmed' as const,
-        status: qaStatusOf(check, suite.runner),
-      }));
-      return { ...suite, checks, status: checks.length ? worstStatus(checks.map((check) => check.status)) : suite.status };
-    }),
+    suites: [...suites, ...skipped].map(normalizeQaSuite),
   };
   return { kind: 'done', report };
 }
