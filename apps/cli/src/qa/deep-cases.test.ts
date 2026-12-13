@@ -36,6 +36,37 @@ it('generates repeatable form values with a test-only email domain', async () =>
   expect(first.email).toBe('qa+1234@example.test');
 }, 20_000);
 
+it('compares a traced page gate with what a fresh local browser sees without submitting', async ({ skip }) => {
+  const root = await mkdtemp(join(tmpdir(), 'codedna-page-access-'));
+  const methods: (string | undefined)[] = [];
+  const server = createServer((request, response) => {
+    methods.push(request.method);
+    if (request.url === '/denied') response.writeHead(403).end();
+    else response.writeHead(200, { 'Content-Type': 'text/html' }).end('<form method="POST"><button>Save note</button></form>');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Fixture did not start');
+    const features = ['/visible', '/denied'].map((page): Feature => ({
+      ...save, id: page.slice(1), page,
+      gates: [{ kind: 'signed-in', scope: 'layout', confidence: 'conventional', code: { path: 'app/layout.tsx', startLine: 4, endLine: 4, highlightLine: 4 }, onFail: { status: 403 } }],
+    }));
+    const context = { root, bundle: { id: 'notes', name: 'Notes', features } as RepoBundle, appUrl: `http://127.0.0.1:${address.port}`, target: 'local' as const, timeoutMs: 30_000, log: () => undefined, interact: false, runId: 'page-access' };
+    const run = await runQa({ runners: [flowsRunner], context, version: 'test' });
+    if (run.kind === 'done' && run.report.suites.some((suite) => /No browser found/.test(suite.note ?? ''))) return skip();
+    if (run.kind !== 'done') throw new Error('Missing page access report');
+    expect(run.report.suites[0]?.checks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ page: '/visible', status: 'warning', detail: expect.stringContaining('Protected in code but opens signed out'), evidence: expect.arrayContaining(['Sign-in check in app/layout.tsx:4']) }),
+      expect.objectContaining({ page: '/denied', status: 'passed', detail: 'The browser was denied entry as the code expects.' }),
+    ]));
+    expect(methods.every((method) => method === 'GET')).toBe(true);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+}, 45_000);
+
 it('catches mobile overflow, a blocked tap and a spinner that stays visible', async ({ skip }) => {
   const browser = await launchBrowser().catch((error: Error) => error);
   if (browser instanceof Error && /No browser found/.test(browser.message)) return skip();

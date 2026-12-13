@@ -4,7 +4,7 @@
 import { access, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Locator, Page } from 'playwright-core';
-import { boundaryRules, featureStepFor, isDeepQaCase, isDestructiveFlow, isParameterizedPage, qaPlanFor, ruleText, worstStatus, type Feature, type QaCasePlan, type QaCheck, type QaHttp, type QaPlan, type QaStatus, type QaStepKind, type QaStepResult, type QaSuite, type ValidationRule } from '@codedna/shared';
+import { boundaryRules, featureStepFor, isDestructiveFlow, isParameterizedPage, qaPlanFor, ruleText, worstStatus, type Feature, type QaCasePlan, type QaCheck, type QaHttp, type QaPlan, type QaStatus, type QaStepKind, type QaStepResult, type QaSuite, type ValidationRule } from '@codedna/shared';
 import { closeOnAbort, explainNavigationError, findTrigger, launchBrowser, mark, pageStatusOf, pause, watchPage, type WatchMark } from './browser.js';
 import { browserCheck } from './case-runner.js';
 import { qaInputSeed } from './config.js';
@@ -210,8 +210,20 @@ async function runCase(page: Page, context: QaContext, feature: Feature, plan: Q
     return finish(`Open ${target}`, 'passed', 'The destination opened in a fresh browser.');
   }
   // 1. Open the page.
+  const pageGate = testCase.kind === 'reach' && context.target !== 'deployed' && !Object.keys(context.headers ?? {}).length
+    ? feature.gates?.find((gate) => (gate.scope === 'page' || gate.scope === 'layout' || gate.scope === 'middleware') && (gate.confidence === 'resolved' || gate.confidence === 'conventional'))
+    : undefined;
   const url = new URL(plan.page!, context.appUrl).toString();
+  let denied: number | undefined;
+  if (pageGate) page.on('response', (reply) => {
+    const request = reply.request();
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame() && new URL(reply.url()).origin === origin && [401, 403].includes(reply.status())) denied = reply.status();
+  });
   const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 20_000 }).catch((error: Error) => error);
+  if (denied) {
+    add('open', `Open ${plan.page}`, 'passed', `The page refused a fresh signed-out browser (HTTP ${denied}).`);
+    return { steps, inputs, evidence, detail: 'The browser was denied entry as the code expects.' };
+  }
   if (response instanceof Error || (response && response.status() >= 400)) {
     add('open', `Open ${plan.page}`, 'failed', response instanceof Error ? explainNavigationError(response.message, url) : pageStatusOf(response.status()).detail);
     stopHere([['find', `Find ${triggerName}`], ...(kind === 'reach' ? [] : later)]);
@@ -222,6 +234,10 @@ async function runCase(page: Page, context: QaContext, feature: Feature, plan: Q
   const landed = pathOf(page.url());
   if (context.deep && new URL(page.url()).origin !== origin) return finish('Open the app page', 'warning', 'The page opened on a different site.');
   if (landed !== plan.page && landed !== `${plan.page}/`) {
+    if (pageGate && new URL(page.url()).origin === origin && (signInPage.test(landed) || landed === pageGate.onFail.redirect)) {
+      add('open', `Open ${plan.page}`, 'passed', `The app sent a signed-out visitor to ${landed}.`);
+      return { steps, inputs, evidence, detail: 'The browser was redirected as the code expects.' };
+    }
     if (testCase.kind === 'signed-out') {
       add('open', `Open ${plan.page}`, 'passed', `It sent the browser to ${landed}: signed-out visitors can’t use this page.`);
       stopHere([['find', `Find ${triggerName}`], ...later]);
@@ -254,6 +270,10 @@ async function runCase(page: Page, context: QaContext, feature: Feature, plan: Q
   }
   add('find', `Find ${triggerName}`, 'passed');
   if (kind === 'reach') {
+    if (pageGate && response?.ok() && new URL(page.url()).origin === origin && !seen.pageErrors.length && !seen.serverErrors.length) {
+      evidence.push(`Sign-in check in ${pageGate.code.path}:${pageGate.code.highlightLine}`, `Opened ${landed} with HTTP ${response.status()} in a fresh session.`);
+      return finish('Compare page access with the code', 'warning', `Protected in code but opens signed out. ${triggerName} was visible without signing in.`);
+    }
     await shoot();
     return { steps, inputs, evidence, detail: `${triggerName} is on ${plan.page}.` };
   }
@@ -600,7 +620,7 @@ export const flowsRunner: QaRunner = {
           const started = Date.now();
           const runVariant = async (value?: number): Promise<QaCheck> => {
             const inputCase = JSON.stringify([id, value ?? null]);
-            const sessionContext = isDeepQaCase(testCase.kind) && !testCase.acts ? { ...context, interact: false } : context;
+            const sessionContext = !testCase.acts ? { ...context, interact: false } : context;
             return browserCheck(browser, sessionContext, {
               base,
               file: value === undefined ? file : `${file}-${String(value).replace('.', '-')}`,
