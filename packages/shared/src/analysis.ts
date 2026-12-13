@@ -290,6 +290,14 @@ export interface DuplicateCode {
   places: CodeRef[];
 }
 
+/** An entry point with no incoming link or call in the flows CodeDNA could follow. */
+export interface UnreachedEntry {
+  kind: 'page' | 'route-handler' | 'server-action';
+  label: string;
+  path: string;
+  line: number;
+}
+
 export interface RepoAnalysis {
   schemaVersion: AnalysisSchemaVersion;
   snapshotId: StableId;
@@ -306,6 +314,8 @@ export interface RepoAnalysis {
   /** Each file's layer, caption and flows, for the file card. Missing before 2.1. */
   fileRoles?: FileRole[];
   duplicates: DuplicateCode[];
+  /** Static review candidates. External callers and runtime links may still reach them. */
+  unreached?: UnreachedEntry[];
   diagnostics: AnalysisDiagnostic[];
   /** True when a size, count or time limit was hit; lessons cover the rest. */
   partial: boolean;

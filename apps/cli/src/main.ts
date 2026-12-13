@@ -242,7 +242,11 @@ async function analyzeFolder(root: string, io: Io, quiet: boolean): Promise<Repo
   if (!quiet) io.out(`Reading your files… (${local.snapshot.files.length} files)`);
   if (!quiet) io.out('Finding features… Following the logic… Building lessons…');
   const analysis = await runAnalysis(local.snapshot, io.workerUrl ? { workerUrl: io.workerUrl } : {});
-  if (!local.complete) analysis.limitations.push('This folder is bigger than CodeDNA reads at once; some files were left out.');
+  if (!local.complete) {
+    analysis.partial = true;
+    delete analysis.unreached;
+    analysis.limitations.push('This folder is bigger than CodeDNA reads at once; some files were left out.');
+  }
   return analysis;
 }
 

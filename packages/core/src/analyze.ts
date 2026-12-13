@@ -6,6 +6,7 @@ import { attachData } from './features/data.js';
 import { findDuplicates } from './features/duplicates.js';
 import { buildFileRoles } from './features/files.js';
 import { detectFeatures } from './features/index.js';
+import { findUnreached } from './features/unreached.js';
 import { detectFramework } from './framework.js';
 import { createResolution, matchesAlias } from './graph/host.js';
 import { buildImportGraph } from './graph/imports.js';
@@ -109,6 +110,7 @@ export function analyzeRepository(snapshot: unknown, options: AnalyzeOptions = {
     features,
     fileRoles,
     duplicates: supported ? findDuplicates(program.files) : [],
+    ...(supported && !partial ? { unreached: findUnreached(routes, features) } : {}),
     diagnostics,
     partial,
     limitations,
