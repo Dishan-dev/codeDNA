@@ -103,5 +103,233 @@
     "lesson-f14deec4",
     "lesson-1b9310e4",
     "lesson-dfe26b84"
-  ]
+  ],
+  "learningPath": {
+    "startHere": [
+      "utils/auth-helpers/server.ts",
+      "utils/helpers.ts",
+      "utils/auth-helpers/client.ts",
+      "components/ui/LoadingDots/LoadingDots.tsx",
+      "components/ui/LoadingDots/index.ts"
+    ],
+    "fileOrder": [
+      "components/ui/LoadingDots/LoadingDots.tsx",
+      "components/ui/LoadingDots/index.ts",
+      "components/ui/Button/Button.tsx",
+      "components/ui/Button/index.ts",
+      "utils/supabase/server.ts",
+      "utils/cn.ts",
+      "components/ui/Toasts/toast.tsx",
+      "utils/auth-helpers/settings.ts",
+      "components/ui/Card/Card.tsx",
+      "components/icons/Logo.tsx",
+      "utils/stripe/config.ts",
+      "components/ui/LogoCloud/LogoCloud.tsx",
+      "components/ui/Card/index.ts",
+      "components/icons/GitHub.tsx",
+      "components/ui/Footer/Footer.tsx",
+      "components/ui/Input/Input.tsx",
+      "utils/supabase/middleware.ts",
+      "components/ui/Toasts/use-toast.ts",
+      "utils/supabase/client.ts",
+      "utils/auth-helpers/server.ts",
+      "utils/helpers.ts",
+      "utils/auth-helpers/client.ts",
+      "utils/stripe/server.ts",
+      "utils/supabase/admin.ts",
+      "app/api/webhooks/route.ts",
+      "app/auth/callback/route.ts",
+      "app/auth/reset_password/route.ts",
+      "components/ui/AccountForms/EmailForm.tsx",
+      "components/ui/AccountForms/NameForm.tsx",
+      "components/ui/AuthForms/EmailSignIn.tsx",
+      "components/ui/AuthForms/ForgotPassword.tsx",
+      "components/ui/AuthForms/OauthSignIn.tsx",
+      "components/ui/AuthForms/PasswordSignIn.tsx",
+      "components/ui/AuthForms/Signup.tsx",
+      "components/ui/AuthForms/UpdatePassword.tsx",
+      "components/ui/AccountForms/CustomerPortalForm.tsx",
+      "components/ui/Navbar/Navlinks.tsx",
+      "components/ui/Navbar/Navbar.tsx",
+      "utils/supabase/queries.ts",
+      "components/ui/Footer/index.ts",
+      "components/ui/Navbar/index.ts",
+      "components/ui/Toasts/toaster.tsx",
+      "components/ui/LogoCloud/index.ts",
+      "utils/stripe/client.ts",
+      "components/ui/Pricing/Pricing.tsx",
+      "components/ui/AuthForms/Separator.tsx",
+      "app/account/page.tsx",
+      "app/layout.tsx",
+      "app/page.tsx",
+      "app/signin/[id]/page.tsx",
+      "app/signin/page.tsx",
+      "components/ui/Input/index.ts",
+      "middleware.ts",
+      "next-env.d.ts",
+      "postcss.config.js",
+      "tailwind.config.js",
+      "tsconfig.json"
+    ],
+    "parts": [
+      {
+        "id": "part-a2143969",
+        "title": "Loadingdots",
+        "files": [
+          "components/ui/LoadingDots/LoadingDots.tsx",
+          "components/ui/LoadingDots/index.ts",
+          "components/ui/Button/Button.tsx"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-35bec2fd",
+        "title": "Sign in",
+        "files": [
+          "components/ui/Button/index.ts",
+          "components/ui/Card/Card.tsx",
+          "components/ui/Card/index.ts",
+          "utils/supabase/client.ts",
+          "utils/auth-helpers/client.ts",
+          "components/ui/AccountForms/EmailForm.tsx",
+          "components/ui/AccountForms/NameForm.tsx",
+          "components/ui/AuthForms/EmailSignIn.tsx",
+          "components/ui/AuthForms/ForgotPassword.tsx",
+          "components/ui/AuthForms/OauthSignIn.tsx",
+          "components/ui/AuthForms/PasswordSignIn.tsx",
+          "components/ui/AuthForms/Signup.tsx",
+          "components/ui/AuthForms/UpdatePassword.tsx",
+          "components/ui/AuthForms/Separator.tsx",
+          "app/signin/[id]/page.tsx"
+        ],
+        "featureIds": [
+          "feature:components/ui/AuthForms/EmailSignIn.tsx:66:13",
+          "feature:components/ui/AuthForms/EmailSignIn.tsx:71:13",
+          "feature:components/ui/AuthForms/ForgotPassword.tsx:64:9",
+          "feature:components/ui/AuthForms/ForgotPassword.tsx:70:11",
+          "feature:components/ui/AuthForms/ForgotPassword.tsx:76:9",
+          "feature:components/ui/AuthForms/PasswordSignIn.tsx:70:9",
+          "feature:components/ui/AuthForms/PasswordSignIn.tsx:76:11",
+          "feature:components/ui/AuthForms/PasswordSignIn.tsx:82:9",
+          "feature:components/ui/AuthForms/Signup.tsx:69:9",
+          "feature:components/ui/AuthForms/Signup.tsx:75:11",
+          "feature:components/ui/AuthForms/OauthSignIn.tsx:35:9",
+          "feature:components/ui/AccountForms/EmailForm.tsx:51:9",
+          "feature:components/ui/AccountForms/NameForm.tsx:45:9",
+          "feature:components/ui/AuthForms/EmailSignIn.tsx:33:7",
+          "feature:components/ui/AuthForms/ForgotPassword.tsx:33:7",
+          "feature:components/ui/AuthForms/PasswordSignIn.tsx:31:7",
+          "feature:components/ui/AuthForms/Signup.tsx:29:7",
+          "feature:components/ui/AuthForms/UpdatePassword.tsx:27:7"
+        ]
+      },
+      {
+        "id": "part-58a3161d",
+        "title": "Supabase",
+        "files": [
+          "utils/supabase/server.ts",
+          "utils/supabase/middleware.ts",
+          "utils/supabase/queries.ts",
+          "app/account/page.tsx",
+          "app/page.tsx",
+          "middleware.ts"
+        ],
+        "featureIds": []
+      },
+      {
+        "id": "part-45556739",
+        "title": "Home",
+        "files": [
+          "utils/cn.ts",
+          "components/ui/Toasts/toast.tsx",
+          "utils/auth-helpers/settings.ts",
+          "components/icons/Logo.tsx",
+          "components/icons/GitHub.tsx",
+          "components/ui/Footer/Footer.tsx",
+          "components/ui/Toasts/use-toast.ts",
+          "components/ui/Navbar/Navlinks.tsx",
+          "components/ui/Navbar/Navbar.tsx",
+          "components/ui/Footer/index.ts",
+          "components/ui/Navbar/index.ts",
+          "components/ui/Toasts/toaster.tsx",
+          "app/layout.tsx",
+          "app/signin/page.tsx"
+        ],
+        "featureIds": [
+          "feature:components/ui/Footer/Footer.tsx:11:11",
+          "feature:components/ui/Footer/Footer.tsx:24:15",
+          "feature:components/ui/Footer/Footer.tsx:32:15",
+          "feature:components/ui/Footer/Footer.tsx:40:15",
+          "feature:components/ui/Footer/Footer.tsx:48:15",
+          "feature:components/ui/Footer/Footer.tsx:65:15",
+          "feature:components/ui/Footer/Footer.tsx:73:15",
+          "feature:components/ui/Navbar/Navlinks.tsx:21:9",
+          "feature:components/ui/Navbar/Navlinks.tsx:25:11",
+          "feature:components/ui/Navbar/Navlinks.tsx:29:13",
+          "feature:components/ui/Navbar/Navlinks.tsx:44:11",
+          "feature:components/ui/Navbar/Navlinks.tsx:37:11"
+        ]
+      },
+      {
+        "id": "part-a31c4ee7",
+        "title": "Stripe",
+        "files": [
+          "utils/stripe/config.ts",
+          "components/ui/LogoCloud/LogoCloud.tsx",
+          "utils/stripe/server.ts",
+          "utils/supabase/admin.ts",
+          "app/api/webhooks/route.ts",
+          "components/ui/AccountForms/CustomerPortalForm.tsx",
+          "components/ui/LogoCloud/index.ts",
+          "utils/stripe/client.ts",
+          "components/ui/Pricing/Pricing.tsx"
+        ],
+        "featureIds": [
+          "feature:components/ui/AccountForms/CustomerPortalForm.tsx:72:11",
+          "feature:components/ui/Pricing/Pricing.tsx:119:17",
+          "feature:components/ui/Pricing/Pricing.tsx:132:17",
+          "feature:components/ui/AccountForms/CustomerPortalForm.tsx:58:11",
+          "feature:components/ui/Pricing/Pricing.tsx:185:21",
+          "feature:app/api/webhooks/route.ts:24:1"
+        ]
+      },
+      {
+        "id": "part-d1afd9f1",
+        "title": "App code",
+        "files": [
+          "components/ui/Input/Input.tsx",
+          "components/ui/Input/index.ts",
+          "next-env.d.ts",
+          "postcss.config.js",
+          "tailwind.config.js",
+          "tsconfig.json"
+        ],
+        "featureIds": [
+          "feature:components/ui/Input/Input.tsx:24:7"
+        ]
+      },
+      {
+        "id": "part-946469f8",
+        "title": "Sign-in and access",
+        "files": [
+          "utils/auth-helpers/server.ts",
+          "utils/helpers.ts",
+          "app/auth/callback/route.ts",
+          "app/auth/reset_password/route.ts"
+        ],
+        "featureIds": [
+          "feature:utils/auth-helpers/server.ts:134:1",
+          "feature:utils/auth-helpers/server.ts:166:1",
+          "feature:utils/auth-helpers/server.ts:18:1",
+          "feature:utils/auth-helpers/server.ts:225:1",
+          "feature:utils/auth-helpers/server.ts:267:1",
+          "feature:utils/auth-helpers/server.ts:308:1",
+          "feature:utils/auth-helpers/server.ts:35:1",
+          "feature:utils/auth-helpers/server.ts:89:1",
+          "feature:app/auth/callback/route.ts:6:1",
+          "feature:app/auth/reset_password/route.ts:6:1"
+        ]
+      }
+    ]
+  }
 }

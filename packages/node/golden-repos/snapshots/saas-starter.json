@@ -75,5 +75,173 @@
     "lesson-f86065c9",
     "lesson-ee5b3b23",
     "lesson-ba3988fe"
-  ]
+  ],
+  "learningPath": {
+    "startHere": [
+      "lib/utils.ts",
+      "lib/db/queries.ts",
+      "lib/db/schema.ts",
+      "lib/payments/stripe.ts",
+      "lib/auth/session.ts"
+    ],
+    "fileOrder": [
+      "lib/utils.ts",
+      "lib/db/schema.ts",
+      "components/ui/button.tsx",
+      "lib/db/drizzle.ts",
+      "components/ui/card.tsx",
+      "components/ui/input.tsx",
+      "components/ui/label.tsx",
+      "app/(dashboard)/terminal.tsx",
+      "components/ui/avatar.tsx",
+      "app/(dashboard)/pricing/submit-button.tsx",
+      "components/ui/dropdown-menu.tsx",
+      "lib/db/queries.ts",
+      "lib/payments/stripe.ts",
+      "lib/auth/session.ts",
+      "app/(login)/actions.ts",
+      "app/api/stripe/checkout/route.ts",
+      "lib/auth/middleware.ts",
+      "app/api/stripe/webhook/route.ts",
+      "app/api/team/route.ts",
+      "app/api/user/route.ts",
+      "app/(dashboard)/layout.tsx",
+      "app/(login)/login.tsx",
+      "lib/payments/actions.ts",
+      "components/ui/radio-group.tsx",
+      "app/(dashboard)/dashboard/activity/loading.tsx",
+      "app/(dashboard)/dashboard/activity/page.tsx",
+      "app/(dashboard)/dashboard/general/page.tsx",
+      "app/(dashboard)/dashboard/layout.tsx",
+      "app/(dashboard)/dashboard/page.tsx",
+      "app/(dashboard)/dashboard/security/page.tsx",
+      "app/(dashboard)/page.tsx",
+      "app/(dashboard)/pricing/page.tsx",
+      "app/(login)/sign-in/page.tsx",
+      "app/(login)/sign-up/page.tsx",
+      "app/layout.tsx",
+      "app/not-found.tsx",
+      "drizzle.config.ts",
+      "lib/db/seed.ts",
+      "lib/db/setup.ts",
+      "middleware.ts",
+      "next.config.ts",
+      "postcss.config.mjs",
+      "tsconfig.json"
+    ],
+    "parts": [
+      {
+        "id": "part-527deca5",
+        "title": "Components",
+        "files": [
+          "lib/utils.ts",
+          "components/ui/button.tsx",
+          "components/ui/card.tsx",
+          "components/ui/input.tsx",
+          "components/ui/label.tsx",
+          "app/(dashboard)/terminal.tsx",
+          "components/ui/avatar.tsx",
+          "app/(login)/login.tsx",
+          "components/ui/radio-group.tsx",
+          "app/(dashboard)/dashboard/activity/loading.tsx",
+          "app/(dashboard)/dashboard/activity/page.tsx",
+          "app/(dashboard)/dashboard/general/page.tsx",
+          "app/(dashboard)/dashboard/layout.tsx",
+          "app/(dashboard)/dashboard/page.tsx",
+          "app/(dashboard)/dashboard/security/page.tsx",
+          "app/(dashboard)/page.tsx",
+          "app/(login)/sign-in/page.tsx",
+          "app/(login)/sign-up/page.tsx"
+        ],
+        "featureIds": [
+          "feature:app/(login)/login.tsx:37:9",
+          "feature:app/(dashboard)/terminal.tsx:43:11",
+          "feature:app/(dashboard)/dashboard/general/page.tsx:92:11",
+          "feature:app/(dashboard)/dashboard/layout.tsx:31:9",
+          "feature:app/(dashboard)/dashboard/layout.tsx:53:17",
+          "feature:app/(dashboard)/dashboard/page.tsx:157:17",
+          "feature:app/(dashboard)/dashboard/page.tsx:204:9",
+          "feature:app/(dashboard)/dashboard/page.tsx:63:13",
+          "feature:app/(dashboard)/dashboard/security/page.tsx:126:11",
+          "feature:app/(dashboard)/dashboard/security/page.tsx:46:11"
+        ]
+      },
+      {
+        "id": "part-1d362d88",
+        "title": "Db · Schema",
+        "files": [
+          "lib/db/schema.ts",
+          "lib/db/drizzle.ts",
+          "lib/auth/session.ts",
+          "app/api/stripe/checkout/route.ts",
+          "lib/db/seed.ts",
+          "middleware.ts"
+        ],
+        "featureIds": [
+          "feature:app/api/stripe/checkout/route.ts:9:1"
+        ]
+      },
+      {
+        "id": "part-d6672cb7",
+        "title": "Pricing",
+        "files": [
+          "app/(dashboard)/pricing/submit-button.tsx",
+          "lib/auth/middleware.ts",
+          "lib/payments/actions.ts",
+          "app/(dashboard)/pricing/page.tsx"
+        ],
+        "featureIds": [
+          "feature:app/(dashboard)/pricing/page.tsx:88:7"
+        ]
+      },
+      {
+        "id": "part-2091f89b",
+        "title": "App code · Dropdown menu",
+        "files": [
+          "components/ui/dropdown-menu.tsx",
+          "app/(login)/actions.ts",
+          "app/(dashboard)/layout.tsx"
+        ],
+        "featureIds": [
+          "feature:app/(dashboard)/layout.tsx:35:9",
+          "feature:app/(dashboard)/layout.tsx:42:11",
+          "feature:app/(dashboard)/layout.tsx:63:11",
+          "feature:app/(dashboard)/layout.tsx:85:9",
+          "feature:app/(dashboard)/layout.tsx:68:9"
+        ]
+      },
+      {
+        "id": "part-b3cffa4a",
+        "title": "Db · Queries",
+        "files": [
+          "lib/db/queries.ts",
+          "lib/payments/stripe.ts",
+          "app/api/stripe/webhook/route.ts",
+          "app/api/team/route.ts",
+          "app/api/user/route.ts",
+          "app/layout.tsx",
+          "lib/db/setup.ts"
+        ],
+        "featureIds": [
+          "feature:app/api/team/route.ts:3:1",
+          "feature:app/api/user/route.ts:3:1",
+          "feature:app/api/stripe/webhook/route.ts:7:1"
+        ]
+      },
+      {
+        "id": "part-e2d4fa71",
+        "title": "App code · Not found",
+        "files": [
+          "app/not-found.tsx",
+          "drizzle.config.ts",
+          "next.config.ts",
+          "postcss.config.mjs",
+          "tsconfig.json"
+        ],
+        "featureIds": [
+          "feature:app/not-found.tsx:18:9"
+        ]
+      }
+    ]
+  }
 }

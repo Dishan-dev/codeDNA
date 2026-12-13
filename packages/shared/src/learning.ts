@@ -197,6 +197,23 @@ export type LearnerEvent =
   | { type: 'test.written'; lessonId: LessonId; scenarioId: StableId }
   | { type: 'test.passed'; lessonId: LessonId; scenarioId: StableId; concepts: ConceptId[] };
 
+export interface LearningPart {
+  id: StableId;
+  title: string;
+  /** Files in reading order within this part. */
+  files: string[];
+  /** Flows that start in this part, easier ones first. */
+  featureIds: StableId[];
+}
+
+export interface LearningPath {
+  /** Up to five central source files to read first. */
+  startHere: string[];
+  /** All files in dependency order. Files that depend on each other stay together. */
+  fileOrder: string[];
+  parts: LearningPart[];
+}
+
 /**
  * Everything the learning UI needs for one repository, as one JSON document. Built once per
  * commit (by the CLI, a server worker, or at build time for starter repos) and cached.
@@ -224,4 +241,6 @@ export interface RepoBundle {
   /** URL-safe slug per feature id, for `/r/[repo]/story/[feature]`. */
   slugs: Record<StableId, string>;
   plan: LearningPlan;
+  /** Graph-based reading order and parts. Older saved bundles can omit it. */
+  learningPath?: LearningPath;
 }

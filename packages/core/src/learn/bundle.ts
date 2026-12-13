@@ -1,6 +1,7 @@
 import { LEARNING_SCHEMA_VERSION, type RepoAnalysis, type RepoBundle } from '@codedna/shared';
 import { hash } from '../features/captions.js';
 import { buildLearningPlan } from './index.js';
+import { buildLearningPath } from './path.js';
 
 /** URL-safe key for a repository name, e.g. "My Shop!" → "my-shop". */
 export const repoKey = (name: string) =>
@@ -34,5 +35,6 @@ export function buildRepoBundle(id: string, analysis: RepoAnalysis, source: Repo
     diagnostics: analysis.diagnostics.slice(0, 200),
     slugs: Object.fromEntries(analysis.features.map((feature) => [feature.id, featureSlug(feature.key)])),
     plan: buildLearningPlan(analysis),
+    learningPath: buildLearningPath(analysis),
   };
 }
