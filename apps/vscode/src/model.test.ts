@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { fileURLToPath } from 'node:url';
 import { analyzeRepository, buildRepoBundle, featureSlug as coreSlug } from '@codedna/core';
 import type { QaCheck, QaReport } from '@codedna/shared';
 import { loadFixture } from '../../../packages/core/fixtures/load.js';
 import { approveTestCopy, cliCommand, failurePlace, featureSlug, flowSteps, flowTitle, flowTree, healthSummary, isMain, liveFlowCounts, problemsFrom, replayFile, serverUrlFrom, shellQuote } from './model.js';
-import { supportsNode } from './cli.js';
+import { checkNode, defaultCliEntry, supportsNode } from './cli.js';
 import { needsTestAccount, testHelp as helpForTest, TestStartError, wordingFallback } from './start-errors.js';
 
 const shop = analyzeRepository(loadFixture('shop-app'));
@@ -177,6 +178,14 @@ describe('running codedna', () => {
     expect(supportsNode('v22.12.0')).toBe(false);
     expect(supportsNode('v22.13.0')).toBe(true);
     expect(supportsNode('v24.0.0')).toBe(true);
+    const checkout = fileURLToPath(import.meta.url);
+    expect(defaultCliEntry(entry, checkout, false)).toBe(entry);
+    expect(defaultCliEntry(entry, checkout, true)).toBe(checkout);
+  });
+
+  it('reports a missing bundled CLI without requiring one for a command override', async () => {
+    await expect(checkNode({ entry: `${fileURLToPath(import.meta.url)}/missing-cli.js` })).rejects.toThrow(/bundled CLI is missing/);
+    await expect(checkNode('codedna')).resolves.toBeUndefined();
   });
 
   it('maps test blockers to actions and keeps raw stack traces out of notifications', () => {
