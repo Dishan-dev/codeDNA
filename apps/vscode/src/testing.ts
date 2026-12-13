@@ -3,7 +3,7 @@ import { isAiSuspicion, isParameterizedPage, qaCheckSummary, qaPlanFor, qaStatus
 import { LocalRuns } from './api.js';
 import { failurePlace, liveFlowCounts, replayFile, type PartItem } from './model.js';
 import type { AppServer } from './start-app.js';
-import { TestStartError } from './start-errors.js';
+import { needsTestAccount, TestStartError } from './start-errors.js';
 
 /**
  * The flows in VS Code's Testing panel: one test per flow, with its cases under it, a ▶ beside
@@ -228,8 +228,8 @@ export class FlowTests implements vscode.Disposable {
           if (status.state !== 'running') {
             if (status.state === 'failed') throw new Error(status.error ?? 'The run stopped unexpectedly.');
             if (status.state === 'done') {
-              const login = status.checks.find((check) => qaStatusOf(check) === 'warning' && /needs you to sign in|needs sign-in|asked you to sign in/i.test(check.detail ?? ''));
-              if (login) this.hooks.help(new TestStartError('login', 'Some flows need a test account before they can continue.'), folder);
+              const login = status.checks.some(needsTestAccount);
+              if (login) this.hooks.help(new TestStartError('login', 'Some flows need sign-in. Open Testing to set up a test account for user journeys.'), folder);
               if (live) {
                 const { found, actions, links } = liveFlowCounts(status.checks, features);
                 output(`Found controls for ${found} of ${runnable.length} flows. Attempted ${actions} button or form ${actions === 1 ? 'check' : 'checks'} and ${links} link ${links === 1 ? 'check' : 'checks'}.`);

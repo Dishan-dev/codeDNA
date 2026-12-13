@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeRepository, buildRepoBundle, featureSlug as coreSlug } from '@codedna/core';
-import type { QaReport } from '@codedna/shared';
+import type { QaCheck, QaReport } from '@codedna/shared';
 import { loadFixture } from '../../../packages/core/fixtures/load.js';
 import { approveTestCopy, cliCommand, failurePlace, featureSlug, flowSteps, flowTitle, flowTree, healthSummary, isMain, liveFlowCounts, problemsFrom, replayFile, serverUrlFrom, shellQuote } from './model.js';
 import { supportsNode } from './cli.js';
-import { testHelp as helpForTest, TestStartError } from './start-errors.js';
+import { needsTestAccount, testHelp as helpForTest, TestStartError, wordingFallback } from './start-errors.js';
 
 const shop = analyzeRepository(loadFixture('shop-app'));
 
@@ -186,6 +186,15 @@ describe('running codedna', () => {
     expect(helpForTest(new Error('Nothing is answering at localhost')).action).toBe('Open App URL setting');
     expect(helpForTest(new TestStartError('port', 'CodeDNA could not find the app port.')).action).toBe('Open App URL setting');
     expect(helpForTest(new Error('Unexpected error\n    at worker.js:5:7'))).toMatchObject({ message: 'CodeDNA could not complete the test.', action: 'Show output' });
+    expect(helpForTest(new Error('Cannot import an app dependency'))).toMatchObject({ help: 'output' });
+    expect(helpForTest(wordingFallback('Gemini returned 429'))).toMatchObject({ message: 'The AI provider reached its limit. Using plain wording for now.', action: 'Open AI settings' });
+  });
+
+  it('offers the test account based on a confirmed sign-in requirement', () => {
+    const check: QaCheck = { id: 'flow:f:reach', title: 'Your orders', status: 'warning', steps: [{ kind: 'open', label: 'Open your orders', status: 'warning', http: { method: 'GET', url: 'http://localhost:3000/orders', status: 401 } }] };
+    expect(needsTestAccount(check)).toBe(true);
+    expect(needsTestAccount({ ...check, source: 'ai' })).toBe(false);
+    expect(needsTestAccount({ ...check, steps: [], detail: 'The page changed.' })).toBe(false);
   });
 
   it('remembers a test copy only after consent and asks again for a different app or origin', async () => {
