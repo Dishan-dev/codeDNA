@@ -60,7 +60,7 @@ async function finishIdeas(page: Page, lesson: Lesson, { keyboard = false } = {}
   const ids = lesson.concepts.filter((id) => bundle().plan.concepts[id]);
   for (const [index] of ids.entries()) {
     await expect(page.getByText(`Idea ${index + 1} of ${ids.length}`)).toBeVisible();
-    const done = index === ids.length - 1 ? 'Next: Recap' : 'Next idea';
+    const done = index === ids.length - 1 ? lesson.predictions?.length ? 'Next: Try' : 'Next: Recap' : 'Next idea';
     const any = page.getByRole('button', { name: new RegExp(`^(${done}|Show me in my app)$`) }).first();
     for (let guard = 0; guard < 4; guard++) {
       await expect(any).toBeVisible();
@@ -69,6 +69,25 @@ async function finishIdeas(page: Page, lesson: Lesson, { keyboard = false } = {}
       await press(name);
     }
     await press(done);
+  }
+}
+
+async function finishPredictions(page: Page, lesson: Lesson, replay = false) {
+  for (const question of lesson.predictions ?? []) {
+    const answer = question.options.find((option) => option.id === question.answerId)!;
+    const wrong = question.options.find((option) => option.id !== question.answerId)!;
+    const guess = replay ? wrong : answer;
+    const options = page.getByRole('radiogroup', { name: 'Your prediction' });
+    await expect(options.getByText('Correct', { exact: true })).toHaveCount(0);
+    await options.getByRole('radio').filter({ hasText: guess.label }).click();
+    await page.getByRole('button', { name: 'Check my guess' }).click();
+    await expect(options.getByRole('radio').filter({ hasText: answer.label })).toContainText('Correct');
+    if (replay) {
+      await expect(page.getByText(question.hint, { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Play this flow' }).click();
+      await expect(page.getByRole('region', { name: /^Story:/ })).toBeVisible();
+    }
+    await page.getByRole('button', { name: /^(Next prediction|Next: Recap)$/ }).click();
   }
 }
 
@@ -82,7 +101,12 @@ test('learner opens a starter repo, plays a story, opens a concept and finishes 
   await expect(page.getByText(bundle().plan.summary.sentence)).toBeVisible();
   await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: /^Learn( \d+\/\d+)?$/ }).click();
   // Tips show in the inspector, with the lesson they are about.
-  await page.getByRole('tablist', { name: 'Parts of the app' }).getByRole('tab', { name: /Home page/ }).click();
+  const starter = bundle();
+  const favorites = lessonTitled('Save to favorites');
+  const part = starter.learningPath!.parts.find((entry) => entry.featureIds.includes(favorites.featureId))!;
+  await expect(page.getByRole('heading', { name: 'Start here' })).toBeVisible();
+  await expect(page.getByRole('link', { name: starter.learningPath!.startHere[0], exact: true })).toBeVisible();
+  await page.getByRole('tablist', { name: 'Parts of the app' }).getByRole('tab', { name: new RegExp('^' + part.title) }).click();
   await page.getByRole('button', { name: /^Lesson \d+: Save to favorites/ }).click();
   await expect(page.getByRole('complementary', { name: 'Lesson details' }).getByText('“Save to favorites” changes data without a sign-in check')).toBeVisible();
 
@@ -114,6 +138,7 @@ test('learner opens a starter repo, plays a story, opens a concept and finishes 
   await playToEnd(page);
   await page.getByRole('button', { name: 'Next: Understand' }).click();
   await finishIdeas(page, lesson);
+  await finishPredictions(page, lesson, true);
   await expect(page.getByRole('heading', { name: 'Lesson complete' })).toBeVisible();
 
   // The path counts the finished lesson.
@@ -148,6 +173,7 @@ test('keyboard only: move through a story and finish the ideas', async ({ page }
   await page.getByRole('button', { name: 'Next: Understand' }).focus();
   await page.keyboard.press('Enter');
   await finishIdeas(page, lesson, { keyboard: true });
+  await finishPredictions(page, lesson);
   await expect(page.getByRole('heading', { name: 'Lesson complete' })).toBeVisible();
 });
 

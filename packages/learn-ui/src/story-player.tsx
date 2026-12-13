@@ -24,6 +24,8 @@ export interface StoryPlayerProps {
   onProgress?: (position: number, total: number) => void;
   onConceptOpen?: (id: ConceptId) => void;
   autoPlay?: boolean;
+  /** Already known branch answers, for practice replays. */
+  initialChoices?: Choices;
   /** Show a short concept note inside the player. Turn off when the host opens a full concept card. */
   inlineConcepts?: boolean;
   /** What QA testing showed for each step: tested paths green, broken red, the rest grey. */
@@ -80,7 +82,7 @@ export function useReducedMotion(): boolean {
  * that travels between them; below it, one plain caption per step and the real code beside it.
  * At a fork the story stops so the learner picks the path. Keyboard: ← → to move, space to play.
  */
-export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProgress, onConceptOpen, autoPlay = false, inlineConcepts = true, coverage, stepExtra }: StoryPlayerProps) {
+export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProgress, onConceptOpen, autoPlay = false, initialChoices, inlineConcepts = true, coverage, stepExtra }: StoryPlayerProps) {
   const [example, setExample] = useState(false);
   useEffect(() => {
     try {
@@ -100,8 +102,8 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
     });
   };
   const [showCoverage, setShowCoverage] = useState(true);
-  const [choices, setChoices] = useState<Choices>(() => defaultChoices(feature));
-  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
+  const [choices, setChoices] = useState<Choices>(() => ({ ...defaultChoices(feature), ...initialChoices }));
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(() => new Set(Object.keys(initialChoices ?? {})));
   const steps = useMemo(() => visibleSteps(feature, choices), [feature, choices]);
   const places = useMemo(() => placesOf(steps), [steps]);
   const zones = useMemo(() => zonesOf(placesOf(feature.steps)), [feature]);
@@ -187,8 +189,8 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
     setIndex(Math.max(0, visibleSteps(feature, nextChoices).findIndex((item) => item.id === target.id)));
   };
   const replay = () => {
-    setChoices(defaultChoices(feature));
-    setAnswered(new Set());
+    setChoices({ ...defaultChoices(feature), ...initialChoices });
+    setAnswered(new Set(Object.keys(initialChoices ?? {})));
     setIndex(0);
     setPlaying(true);
   };
