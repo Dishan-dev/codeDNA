@@ -3,7 +3,8 @@ export type { AnalysisWorkerErrorCode, RunAnalysisOptions } from './run-analysis
 export { DEFAULT_LOCAL_LIMITS, readLocalSnapshot } from './local-snapshot.js';
 export type { LocalSnapshot, LocalSnapshotLimits } from './local-snapshot.js';
 export { explain, explainProblem, explainProviderFrom, packetKey, queueFor } from './explain.js';
-export { createRewordQueue, defaultQueueOptions, isRateLimited, matchResults } from './ai/queue.js';
+export { createRewordQueue, defaultQueueOptions, isRateLimited } from './ai/queue.js';
+export { validateRewordResults } from './ai/validate.js';
 export type { QueueOptions, RewordQueue } from './ai/queue.js';
 export type { ExplainOptions } from './explain.js';
 export { AiDeclinedError, ANTHROPIC_DEFAULT_MODEL, anthropicProvider, geminiProvider, OLLAMA_DEFAULT_MODEL, ollamaProvider, REWORD_PROMPT_VERSION, REWORD_SYSTEM, rewordJsonSchema, rewordPrompt, selectProvider } from './ai/provider.js';

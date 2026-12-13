@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AiProvider, RewordPacket, RewordSchema } from './provider.js';
-import { createRewordQueue, defaultQueueOptions, matchResults, type QueueOptions } from './queue.js';
+import { createRewordQueue, defaultQueueOptions, type QueueOptions } from './queue.js';
 
 const schema: RewordSchema = { fields: { text: { description: 'Plain words.' } } };
 const packet = (id: string): RewordPacket => ({ id, facts: { file: `${id}.ts` }, ask: 'Say what it does.' });
@@ -30,7 +30,8 @@ function fakeProvider(answer: (packets: readonly RewordPacket[], call: number) =
   return { provider, calls };
 }
 
-const echo = (packets: readonly RewordPacket[]) => ({ results: packets.map((item) => ({ id: item.id, text: `About ${item.id}` })) });
+/** Answers each packet by the id it was sent with, naming the file in its facts. */
+const echo = (packets: readonly RewordPacket[]) => ({ results: packets.map((item) => ({ id: item.id, text: `About ${String(item.facts.file).replace('.ts', '')}` })) });
 
 function options(time: ReturnType<typeof fakeTime>, extra: Partial<QueueOptions> = {}): QueueOptions {
   return { rpm: 10, batchSize: 3, batchWindowMs: 5, maxRetries: 2, backoffMs: 1_000, timeoutMs: 1_000, cooldownMs: 60_000, now: time.now, sleep: time.sleep, random: () => 0, ...extra };
@@ -43,7 +44,9 @@ describe('the reword queue', () => {
     const queue = createRewordQueue(provider, options(time));
     const results = await Promise.all(['a', 'b', 'c', 'd'].map((id) => queue.reword(packet(id), schema)));
     expect(results).toEqual(['a', 'b', 'c', 'd'].map((id) => ({ id, fields: { text: `About ${id}` } })));
-    expect(calls.map((batch) => batch.map((item) => item.id))).toEqual([['a', 'b', 'c'], ['d']]);
+    expect(calls.map((batch) => batch.map((item) => item.facts.file))).toEqual([['a.ts', 'b.ts', 'c.ts'], ['d.ts']]);
+    // The request carries short ids; answers still come back to the right packet.
+    expect(calls[0]!.map((item) => item.id)).toEqual(['p1', 'p2', 'p3']);
   });
 
   it('stays under the per-minute limit by waiting', async () => {
@@ -86,14 +89,6 @@ describe('the reword queue', () => {
     expect(await Promise.all([queue.reword(packet('a'), schema), queue.reword(packet('b'), schema)])).toEqual([
       { id: 'a', problem: 'Couldn’t reach the AI service.' },
       { id: 'b', problem: 'Couldn’t reach the AI service.' },
-    ]);
-  });
-
-  it('matches answers back by id, and notices a missing one', () => {
-    expect(matchResults({ results: [{ id: 'b', text: 'B' }, { id: 'a', text: 'A' }] }, [packet('a'), packet('b'), packet('c')], schema)).toEqual([
-      { id: 'a', fields: { text: 'A' } },
-      { id: 'b', fields: { text: 'B' } },
-      { id: 'c', problem: 'The AI gave no answer for this one.' },
     ]);
   });
 

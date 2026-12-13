@@ -1,4 +1,5 @@
 import type { AiProvider, RewordPacket, RewordResult, RewordSchema } from './provider.js';
+import { validateRewordResults } from './validate.js';
 
 /**
  * Keeps a free-tier key safe: packets wait a moment and go out together in one request, requests
@@ -51,17 +52,6 @@ export function isRateLimited(error: unknown): boolean {
   return !!error && typeof error === 'object' && (error as { status?: unknown }).status === 429;
 }
 
-/** Matches a reply's results back to the packets by id; a packet without an answer gets a problem. */
-export function matchResults(raw: unknown, packets: readonly RewordPacket[], schema: RewordSchema): RewordResult[] {
-  const results = raw && typeof raw === 'object' && Array.isArray((raw as { results?: unknown }).results) ? ((raw as { results: unknown[] }).results as Record<string, unknown>[]) : [];
-  return packets.map((packet) => {
-    const found = results.find((item) => item && typeof item === 'object' && item.id === packet.id) ?? (packets.length === 1 && results.length === 1 ? results[0] : undefined);
-    if (!found) return { id: packet.id, problem: 'The AI gave no answer for this one.' };
-    const fields: Record<string, string> = {};
-    for (const name of Object.keys(schema.fields)) if (typeof found[name] === 'string') fields[name] = found[name] as string;
-    return { id: packet.id, fields };
-  });
-}
 
 interface Waiting {
   packet: RewordPacket;
@@ -103,9 +93,10 @@ export function createRewordQueue(provider: AiProvider, options: QueueOptions, d
   }
 
   async function send(batch: Waiting[]): Promise<void> {
-    const packets = batch.map((item) => item.packet);
+    // Short ids in the request (p1, p2, …): models copy them back reliably; long keys get garbled.
+    const packets = batch.map((item, index) => ({ ...item.packet, id: `p${index + 1}` }));
     const schema = batch[0]!.schema;
-    const finish = (results: RewordResult[]) => batch.forEach((item, index) => item.resolve(results[index]!));
+    const finish = (results: RewordResult[]) => batch.forEach((item, index) => item.resolve({ ...results[index]!, id: item.packet.id }));
     const fail = (problem: string) => finish(packets.map((packet) => ({ id: packet.id, problem })));
     for (let attempt = 0; ; attempt += 1) {
       if (now() < coolUntil) return fail(QUOTA);
@@ -113,7 +104,7 @@ export function createRewordQueue(provider: AiProvider, options: QueueOptions, d
       count += 1;
       try {
         const reply = await provider.reword(packets, schema, { timeoutMs: options.timeoutMs });
-        return finish(matchResults(reply.raw, packets, schema));
+        return finish(validateRewordResults(reply.raw, packets, schema));
       } catch (error) {
         if (isRateLimited(error) && attempt < options.maxRetries) {
           await sleep(options.backoffMs * 2 ** attempt * (1 + random() * 0.25));
