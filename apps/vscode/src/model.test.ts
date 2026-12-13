@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { analyzeRepository, buildRepoBundle, featureSlug as coreSlug } from '@codedna/core';
 import type { QaReport } from '@codedna/shared';
 import { loadFixture } from '../../../packages/core/fixtures/load.js';
-import { cliCommand, DEFAULT_COMMAND, failurePlace, featureSlug, flowTree, healthSummary, isMain, problemsFrom, serverUrlFrom, shellQuote } from './model.js';
+import { approveTestCopy, cliCommand, failurePlace, featureSlug, flowSteps, flowTitle, flowTree, healthSummary, isMain, liveFlowCounts, problemsFrom, replayFile, serverUrlFrom, shellQuote } from './model.js';
+import { supportsNode } from './cli.js';
+import { testHelp as helpForTest, TestStartError } from './start-errors.js';
 
 const shop = analyzeRepository(loadFixture('shop-app'));
 
@@ -37,7 +39,7 @@ describe('the sidebar list', () => {
     const part = flowTree(shop.features, report).find((item) => item.flows.some((flow) => flow.feature.id === second!.feature.id))!;
     expect(part.flows[0]?.health).toBe('broken');
     expect(healthSummary(flowTree(shop.features, report))).toMatch(/1 broken · 1 reachable$/);
-    expect(healthSummary(flowTree(shop.features))).toMatch(/flows? · not tested yet$/);
+    expect(healthSummary(flowTree(shop.features))).toMatch(/flows? found · not tested yet$/);
   });
 
   it('marks checkout as working when its happy-path check passes', () => {
@@ -46,10 +48,62 @@ describe('the sidebar list', () => {
     expect(flowTree([order], report)[0]?.flows[0]?.health).toBe('works');
   });
 
+  it('names labelled actions using the page and the handler', () => {
+    const order = shop.features.find((item) => item.title === 'Place order')!;
+    const trigger = order.steps[0]!;
+    const next = { ...order, title: 'Up next:', page: '/learn', steps: [{ ...trigger, title: 'You click “Up next”' }] };
+    expect(flowTitle(next)).toBe('Go to the next lesson');
+    expect(flowTitle({ ...next, title: 'Contact:', codeName: 'handleSaveContact', steps: [{ ...trigger, title: 'You click “Contact”' }] })).toBe('Save contact');
+    expect(flowTitle({ ...order, title: 'Order ·', codeName: 'handler', steps: [] })).toBe('Order');
+  });
+
+  it('turns conditions and named calls into plain steps and merges consecutive repeats', () => {
+    const order = shop.features.find((item) => item.title === 'Place order')!;
+    const step = order.steps[0]!;
+    const test = { ...step, id: 'guard', title: 'Checks !url', stage: 'check' as const };
+    const stop = { ...step, id: 'stop', title: 'Stops early', stage: 'client' as const };
+    const call = { ...step, id: 'call', title: 'Runs live.start, passed in from outside', stage: 'client' as const };
+    const flow = {
+      ...order,
+      steps: [test, stop, call, { ...call, id: 'repeat' }],
+      branches: [{ id: 'branch', stepId: test.id, condition: 'if (!url)', outcomes: [{ id: 'yes', label: 'Yes', nextStepId: stop.id }] }],
+    };
+    expect(flowSteps(flow).map(({ label, step }) => [label, step.id])).toEqual([
+      ['If the URL is missing → stops early', 'guard'], ['Stops early', 'stop'], ['Start', 'call'],
+    ]);
+  });
+
   it('includes navigation and secondary buttons in the Testing panel', () => {
     const everyControl = flowTree(shop.features, undefined, true).flatMap((part) => part.flows);
     expect(everyControl.some(({ feature }) => feature.entryKind === 'link')).toBe(true);
     expect(everyControl.some(({ feature }) => feature.entryKind === 'event-handler' && feature.importance === 'detail')).toBe(true);
+  });
+
+  it('shows flaky results and AI suspicions as warnings and only links local replay archives', () => {
+    const order = shop.features.find((item) => item.title === 'Place order')!;
+    const trace = 'run-20261213-120000/save-1-happy-path.zip';
+    const check = { id: `flow:${order.id}:happy-path`, title: 'Place order', status: 'flaky', source: 'confirmed', featureId: order.id, trace } as const;
+    const report = { suites: [{ runner: 'flows', checks: [check] }] } as QaReport;
+    expect(flowTree([order], report)[0]?.flows[0]).toMatchObject({ health: 'flaky', trace });
+    expect(problemsFrom([order], report)[0]).toMatchObject({ severity: 'warning', message: expect.stringContaining('Flaky') });
+    const ai = { suites: [{ runner: 'flows', checks: [{ ...check, status: 'failed', source: 'ai' }] }] } as QaReport;
+    expect(flowTree([order], ai)[0]?.flows[0]?.health).toBe('ai');
+    expect(problemsFrom([order], ai)[0]).toMatchObject({ severity: 'warning', message: expect.stringContaining('AI suspicion') });
+    expect(replayFile(trace)).toBe(`.codedna/qa/${trace}`);
+    expect(replayFile('run-20261213-120000/../../other.zip')).toBeUndefined();
+    expect(replayFile('https://example.test/archive.zip')).toBeUndefined();
+  });
+
+  it('reports zero actions when the browser opened a page but found the wrong controls', () => {
+    const order = shop.features.find((item) => item.title === 'Place order')!;
+    const link = shop.features.find((item) => item.entryKind === 'link')!;
+    const features = new Map(shop.features.map((feature) => [feature.id, feature]));
+    const missing = { id: 'missing', title: 'Checkout', status: 'warning', featureId: order.id, steps: [{ kind: 'open', label: 'Open checkout', status: 'passed' }, { kind: 'find', label: 'Find order button', status: 'warning' }, { kind: 'press', label: 'Press order button', status: 'skipped' }] } as const;
+    expect(liveFlowCounts([{ ...missing, steps: [...missing.steps] }], features)).toEqual({ found: 0, actions: 0, links: 0 });
+    expect(liveFlowCounts([
+      { ...missing, featureId: order.id, steps: [{ kind: 'find', label: 'Find order button', status: 'passed' }, { kind: 'press', label: 'Press order button', status: 'failed' }] },
+      { ...missing, featureId: link.id, steps: [{ kind: 'find', label: 'Find link', status: 'passed' }, { kind: 'press', label: 'Follow link', status: 'passed' }] },
+    ], features)).toEqual({ found: 2, actions: 1, links: 1 });
   });
 });
 
@@ -85,7 +139,7 @@ describe('failures in the code', () => {
     const problems = problemsFrom(shop.features, report);
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatchObject({ severity: 'error', path: serverStep.code.path, featureId: order.id });
-    expect(problems[0]!.message).toBe('Broken: journey “Place order” on /checkout. The server answered 500.');
+    expect(problems[0]!.message).toBe('Broken · journey “Place order” on /checkout. The server answered 500.');
     expect(problemsFrom(shop.features, undefined)).toEqual([]);
   });
 });
@@ -101,9 +155,37 @@ describe('running codedna', () => {
     expect(shellQuote("/home/me/it's mine", 'linux')).toBe(`'/home/me/it'\\''s mine'`);
   });
 
-  it('uses the published package unless a command is set', () => {
-    expect(cliCommand(undefined)).toBe(DEFAULT_COMMAND);
-    expect(cliCommand('  ')).toBe(DEFAULT_COMMAND);
-    expect(cliCommand('codedna')).toBe('codedna');
+  it('uses the bundled CLI unless a command is set', () => {
+    const entry = 'dist/cli/dist/cli.js';
+    expect(cliCommand(undefined, entry)).toEqual({ entry });
+    expect(cliCommand('  ', entry)).toEqual({ entry });
+    expect(cliCommand(' codedna ', entry)).toBe('codedna');
+    expect(supportsNode('v20.19.0')).toBe(true);
+    expect(supportsNode('v22.12.0')).toBe(false);
+    expect(supportsNode('v22.13.0')).toBe(true);
+    expect(supportsNode('v24.0.0')).toBe(true);
+  });
+
+  it('maps test blockers to actions and keeps raw stack traces out of notifications', () => {
+    expect(helpForTest(new Error('No browser found that CodeDNA could start.')).action).toBe('Install Chromium');
+    expect(helpForTest(new Error('This page needs you to sign in')).action).toBe('Open test account settings');
+    expect(helpForTest(new Error('spawn node ENOENT')).action).toBe('Get Node.js');
+    expect(helpForTest(new Error('Nothing is answering at localhost')).action).toBe('Open App URL setting');
+    expect(helpForTest(new TestStartError('port', 'CodeDNA could not find the app port.')).action).toBe('Open App URL setting');
+    expect(helpForTest(new Error('Unexpected error\n    at worker.js:5:7'))).toMatchObject({ message: 'CodeDNA could not complete the test.', action: 'Show output' });
+  });
+
+  it('remembers a test copy only after consent and asks again for a different app or origin', async () => {
+    const saved = new Map<string, boolean>();
+    const state = { get: (key: string) => saved.get(key), update: async (key: string, value: boolean) => { saved.set(key, value); } };
+    let prompts = 0;
+    const ask = async (approved: boolean) => { prompts++; return approved; };
+    await expect(approveTestCopy(state, 'app-a', 'http://localhost:3000', () => ask(false))).resolves.toBe(false);
+    expect(saved.size).toBe(0);
+    await expect(approveTestCopy(state, 'app-a', 'http://localhost:3000', () => ask(true))).resolves.toBe(true);
+    await expect(approveTestCopy(state, 'app-a', 'http://localhost:3000/orders', () => ask(false))).resolves.toBe(true);
+    await expect(approveTestCopy(state, 'app-b', 'http://localhost:3000', () => ask(false))).resolves.toBe(false);
+    await expect(approveTestCopy(state, 'app-a', 'http://localhost:3001', () => ask(false))).resolves.toBe(false);
+    expect(prompts).toBe(4);
   });
 });

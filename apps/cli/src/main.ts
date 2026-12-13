@@ -5,7 +5,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { buildLearningPlan, buildRepoBundle, githubRepoId, repoKey } from '@codedna/core';
 import { AnalysisWorkerError, readLocalSnapshot, runAnalysis } from '@codedna/node';
 import { QA_WORKFLOW_PATH, qaTargetOf, qaTotals, qaVerdict, qaWorkflowYaml, type RepoAnalysis, type RepoBundle } from '@codedna/shared';
-import { createAiHelper, createExploreDecider } from './ai.js';
+import { aiStatusOf, createAiHelper, createExploreDecider } from './ai.js';
+import { exportPlaywrightSpecs } from './export-tests.js';
 import { RUNNERS, checkOwnership, formatMarkdown, formatReport, newRunId, pruneRuns, reportPath, runQa, saveReport } from './qa/index.js';
 import { readAccount } from './qa/journeys-runner.js';
 import { createLiveQa, createProjectStore, type LiveQa } from './qa/live.js';
@@ -60,6 +61,8 @@ const HELP = `CodeDNA — see what any app does, and whether it works.
       --url <address>       Your app, e.g. https://my-app.vercel.app (found by itself on localhost).
       --for-real            Also fill in forms with test data and press their buttons. Use a test
                             copy of your app: it asks once before sending anything.
+      --deep                Add mobile, recovery, input, and accessibility checks.
+  codedna export-tests     Write standalone Playwright specs into tests/codedna/.
   codedna help --advanced   Everything else: analyze, ci, --json, --plan, --header, --only, --ai…
 
 Your code is read on this computer only and nothing is uploaded.`;
@@ -68,8 +71,9 @@ const ADVANCED_HELP = `CodeDNA — everything it can do.
 
 Usage:
   codedna [folder] [--port <number>] [--no-open] [--no-test]
-  codedna test [folder] [--url <address>] [--for-real] [--ai] [--only tests,walk,journeys,flows,explore] [--yes]
+  codedna test [folder] [--url <address>] [--for-real] [--deep] [--ai] [--only tests,walk,journeys,flows,explore] [--yes]
   codedna analyze [folder] [--json | --plan] [--out <file>]
+  codedna export-tests [folder] [--url <address>] [--deep]
   codedna ci [folder] [--force]
 
   (no command)  Read the app in [folder] (default: this folder) and open it in your browser at
@@ -80,6 +84,8 @@ Usage:
                 Results go to .codedna/qa-report.json and show inside each flow on the page.
                 (“codedna qa” still works.)
   analyze       Print a summary of the app’s features instead.
+  export-tests  Write discovered flows to tests/codedna/ as standalone Playwright specs.
+                Use --url for the fallback app address and --deep for additional cases.
   ci            Add a GitHub Actions workflow (${QA_WORKFLOW_PATH}) that tests every flow
                 of your deployed site after each deploy and every night.
   --url <a>     With test: your app, e.g. http://localhost:3000 or https://my-app.vercel.app.
@@ -90,9 +96,11 @@ Usage:
                 press, step by step with screenshots. This sends data to that app, so use a
                 test copy. Deleting, paying and signing out are always skipped. A deployed
                 site must publish /.well-known/codedna.txt containing “codedna: allow-testing”.
-  --ai          With test and --for-real: also let AI (Claude) pick extra steps on each page to
-                hunt for bugs the fixed cases miss. Needs ANTHROPIC_API_KEY. It is sent each
-                page's visible text and the names of its controls, never your code.
+  --deep        With test: check an iPhone 13 viewport, direct links, and accessibility. With
+                --for-real, also simulate failed requests and test interruptions and input limits.
+  --ai          With test and --for-real: let AI follow ordinary user flows across pages.
+                Needs ANTHROPIC_API_KEY or GEMINI_API_KEY. It receives paths, eligible control labels, and recent
+                step results. Set explore.maxPages and explore.maxSteps in codedna.config.json.
   --only <r>    With test: run only some checks: “tests”, “walk” (pages), “journeys” (user
                 journeys end to end), “flows” (each feature’s cases), or a list like
                 journeys,flows. Journeys sign in with a test account when a page asks: set
@@ -111,20 +119,23 @@ Usage:
   --port <n>    Port for the local page (default 3737, or the next free one).
   --no-open     Don’t open the browser.
 
-AI helper (optional, off by default): set ANTHROPIC_API_KEY before running “codedna” to get
-friendlier explanations, feedback on your own explanations and “ask about this line” in the
-page. Each request shows exactly what will be sent and asks first. CODEDNA_AI=off turns it off.
+AI helper (optional, off by default): set ANTHROPIC_API_KEY or GEMINI_API_KEY before running
+“codedna” to get friendlier explanations, feedback on your own explanations and “ask about this
+line” in the page. Each request shows exactly what will be sent and asks first. With both keys
+set, CODEDNA_AI_PROVIDER=gemini picks Gemini; CODEDNA_GEMINI_MODEL picks its model (default
+gemini-3.6-flash). CODEDNA_AI=off turns it off.
 
 Your code is read on this computer only and nothing is uploaded. Only “codedna test” (and the Test
 buttons on the local page) runs anything from your project or acts in your app.`;
 
 interface Options {
-  command: 'learn' | 'analyze' | 'qa' | 'ci';
+  command: 'learn' | 'analyze' | 'qa' | 'ci' | 'export-tests';
   /** With no command: test the running app straight away (on unless --no-test). */
   test: boolean;
   url?: string;
   target?: 'local' | 'deployed';
   interact: boolean;
+  deep?: boolean;
   ai: boolean;
   only?: string[];
   headers: Record<string, string>;
@@ -149,13 +160,14 @@ function parse(argv: readonly string[]): Options | string {
   if (args[0] === 'test') {
     args.shift();
     options.command = 'qa';
-  } else if (args[0] === 'analyze' || args[0] === 'learn' || args[0] === 'qa' || args[0] === 'ci') options.command = args.shift() as Options['command'];
+  } else if (args[0] === 'analyze' || args[0] === 'learn' || args[0] === 'qa' || args[0] === 'ci' || args[0] === 'export-tests') options.command = args.shift() as Options['command'];
   while (args.length) {
     const arg = args.shift()!;
     if (arg === '--json') options.json = true;
     else if (arg === '--plan') options.plan = true;
     else if (arg === '--no-open') options.open = false;
     else if (arg === '--for-real' || arg === '--interact') options.interact = true;
+    else if (arg === '--deep') options.deep = true;
     else if (arg === '--no-test') options.test = false;
     else if (arg === '--ai') options.ai = true;
     else if (arg === '--yes' || arg === '-y') options.yes = true;
@@ -209,11 +221,13 @@ function parse(argv: readonly string[]): Options | string {
     else options.folder = arg;
   }
   if (options.command === 'learn' && (options.json || options.plan || options.out)) return '“--json”, “--plan” and “--out” go with “codedna analyze”.';
-  if (options.command !== 'qa' && options.ai) return '“--ai” goes with “codedna test”. The AI helper on the page turns on by itself when ANTHROPIC_API_KEY is set.';
-  if (options.command !== 'qa' && (options.url || options.interact || options.only || options.yes || options.github || options.markdown || Object.keys(options.headers).length)) return '“--url”, “--for-real”, “--only”, “--header”, “--github”, “--markdown” and “--yes” go with “codedna test”.';
+  if (options.command !== 'qa' && options.ai) return '“--ai” goes with “codedna test”. The AI helper on the page turns on by itself when ANTHROPIC_API_KEY or GEMINI_API_KEY is set.';
+  if (options.command !== 'qa' && options.command !== 'export-tests' && (options.deep || options.url)) return '“--deep” and “--url” go with “codedna test” or “codedna export-tests”.';
+  if (options.command !== 'qa' && (options.interact || options.only || options.yes || options.github || options.markdown || Object.keys(options.headers).length)) return '“--for-real”, “--only”, “--header”, “--github”, “--markdown” and “--yes” go with “codedna test”.';
   if (options.command !== 'learn' && !options.test) return '“--no-test” goes with plain “codedna”.';
   if (options.command !== 'ci' && options.force) return '“--force” goes with “codedna ci”.';
   if ((options.command === 'qa' || options.command === 'ci') && (options.json || options.plan)) return '“--json” and “--plan” go with “codedna analyze”.';
+  if (options.command === 'export-tests' && (options.json || options.plan || options.out)) return '“--json”, “--plan” and “--out” go with “codedna analyze”.';
   if (options.ai && !options.interact) return '“--ai” clicks and types in your app, so it needs --for-real.';
   return options;
 }
@@ -280,6 +294,7 @@ async function qa(root: string, bundle: RepoBundle, options: Options, io: Io): P
   const outcome = await runQa({
     runners,
     version: VERSION,
+    allowHooks: true,
     context: {
       root,
       bundle,
@@ -287,6 +302,7 @@ async function qa(root: string, bundle: RepoBundle, options: Options, io: Io): P
       ...(options.url ? { appUrl: options.url, target: options.target ?? 'local' } : {}),
       ...(Object.keys(options.headers).length ? { headers: options.headers } : {}),
       interact: options.interact,
+      ...(options.deep ? { deep: true } : {}),
       ...(account ? { account } : {}),
       ...(ai && !('problem' in ai) ? { ai } : {}),
       timeoutMs: options.timeout * 1000,
@@ -430,6 +446,18 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
     // With --github the report carries that repo's id, so it loads on the repo's page in CodeDNA.
     const bundle = buildRepoBundle(options.github ? githubRepoId(options.github.owner, options.github.repo) : `local-${repoKey(name)}`, analysis, 'local', name);
     if (options.command === 'qa') return await qa(root, bundle, options, io);
+    if (options.command === 'export-tests') {
+      const result = await exportPlaywrightSpecs(root, bundle, { ...(options.url ? { appUrl: options.url } : {}), ...(options.deep ? { deep: true } : {}) });
+      if (!result.created && !result.kept) {
+        io.err('CodeDNA found no flows with a concrete, exportable page and a known starting control.');
+        return 1;
+      }
+      io.out(`Wrote ${result.created} Playwright spec${result.created === 1 ? '' : 's'} to tests/codedna/.`);
+      if (result.kept) io.out(`Kept ${result.kept} existing spec${result.kept === 1 ? '' : 's'}.`);
+      if (result.omitted) io.out(`Omitted ${result.omitted} flow${result.omitted === 1 ? '' : 's'} without an exportable page or a known starting control.`);
+      if (result.fixmes) io.out(`Marked ${result.fixmes} case${result.fixmes === 1 ? '' : 's'} for project-specific setup or assertions.`);
+      return 0;
+    }
     if (!analysis.supported) io.out(analysis.limitations[0] ?? 'CodeDNA can’t read this project yet.');
     const ui = await (io.loadUi ?? (() => loadWebUi()))();
     const live = io.liveQa ? io.liveQa(root, bundle) : createLiveQa({ root, bundle, version: VERSION });
@@ -440,7 +468,8 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
     io.out(`${bundle.plan.path.length} lesson${bundle.plan.path.length === 1 ? '' : 's'} ready for ${name}.`);
     io.out(`Open ${url}`);
     io.out('Your code stays on this computer. Press Ctrl+C to stop.');
-    io.out((io.env ?? process.env).ANTHROPIC_API_KEY || (io.env ?? process.env).ANTHROPIC_AUTH_TOKEN ? 'AI helper available: the page asks before sending anything.' : 'AI helper is off (set ANTHROPIC_API_KEY to turn it on). Everything else works without it.');
+    const aiNow = aiStatusOf(io.env ?? process.env);
+    io.out(aiNow.enabled ? `AI helper available (${aiNow.provider}, ${aiNow.model}): the page asks before sending anything.` : 'AI helper is off (set ANTHROPIC_API_KEY or GEMINI_API_KEY to turn it on). Everything else works without it.');
     if (options.open) (io.open ?? openBrowser)(url);
     if (options.test && analysis.supported && bundle.features.length) await testStraightAway(live, io, Number(new URL(server.url).port));
     return 0;

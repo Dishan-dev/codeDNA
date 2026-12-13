@@ -45,6 +45,27 @@ describe('analyzeRepository', () => {
     expect(result.limitations).toEqual(['Lessons are built for Next.js App Router apps. Other code is shown, but features may be missing.']);
   });
 
+  it('attaches React Router form flows to their literal browser routes', () => {
+    const result = analyzeRepository(snap({
+      'src/router.tsx': `import { createBrowserRouter as makeRouter } from 'react-router-dom';
+        import { Contact } from './contact'; import { Layout } from './layout';
+        export const router = makeRouter([{ path: '/public', element: <Layout />, children: [
+          { path: 'contact', Component: Contact }, { path: 'topics/:id', element: <Contact /> },
+        ] }], { basename: '/preview' });`,
+      'src/layout.tsx': 'export function Layout() { return <main />; }',
+      'src/contact.tsx': `export function Contact() {
+        function send(event) { event.preventDefault(); return fetch('/api/contact', { method: 'POST' }); }
+        return <form onSubmit={send}><button>Send message</button></form>;
+      }`,
+    }));
+    expect(result.framework).toMatchObject({ id: 'react', label: 'React Router' });
+    expect(result.routes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'page', route: '/preview/public/contact', file: 'src/contact.tsx', layouts: ['src/layout.tsx'] }),
+      expect.objectContaining({ kind: 'page', route: '/preview/public/topics/[id]', dynamic: true }),
+    ]));
+    expect(result.features).toEqual(expect.arrayContaining([expect.objectContaining({ page: '/preview/public/contact' })]));
+  });
+
   it('explains when nothing can be read', () => {
     const result = analyzeRepository(snap({ 'main.py': 'print(1)', 'README.md': '# hi' }));
     expect(result.supported).toBe(false);

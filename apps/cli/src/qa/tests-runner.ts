@@ -132,12 +132,11 @@ export interface CommandResult {
 }
 
 /** Run a command in the project and collect its output, with a time limit and a way to stop it. */
-export function runCommand(command: string, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal): Promise<CommandResult> {
+export function runCommand(command: string, args: string[], cwd: string, timeoutMs: number, signal?: AbortSignal, script?: { shell: true; env: Record<string, string> }): Promise<CommandResult> {
   return new Promise((resolve) => {
-    // Windows starts package managers through their .cmd shims, which need a shell, so the command
-    // goes as one line. It is only fixed words ("pnpm test"), never text from the project.
-    const options = { cwd, env: { ...process.env, CI: '1', FORCE_COLOR: '0' }, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'] };
-    const child = process.platform === 'win32' ? spawn([command, ...args].join(' '), { ...options, shell: true }) : spawn(command, args, options);
+    // Windows starts package managers through their .cmd shims. Configured hooks also use a shell.
+    const options = { cwd, env: { ...process.env, CI: '1', FORCE_COLOR: '0', ...script?.env }, stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'], windowsHide: true };
+    const child = script?.shell || process.platform === 'win32' ? spawn([command, ...args].join(' '), { ...options, shell: true }) : spawn(command, args, options);
     let output = '';
     let timedOut = false;
     let stopped = false;

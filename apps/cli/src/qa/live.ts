@@ -17,15 +17,17 @@ const MAX_LOG = 80;
 /** Checks a run request from the page: the shape, the address, and that the features exist. */
 export function readRunRequest(value: unknown, bundle: RepoBundle): QaRunRequest | string {
   if (!value || typeof value !== 'object') return 'Send { url, mode }.';
-  const { url, mode, featureIds, kind, journeyIds, showBrowser } = value as Partial<QaRunRequest>;
+  const { url, mode, featureIds, kind, journeyIds, showBrowser, discoverPages, deep } = value as Partial<QaRunRequest>;
   if (typeof url !== 'string' || url.length > 2_000) return 'Give the address of the app to test.';
   if (mode !== 'look' && mode !== 'full') return 'Choose “look” or “full”.';
   if (kind !== undefined && kind !== 'flows' && kind !== 'journeys') return 'Choose “flows” or “journeys”.';
   if (showBrowser !== undefined && typeof showBrowser !== 'boolean') return 'Choose whether to show the browser.';
-  if (showBrowser && kind === 'journeys') return 'The visible browser option is available for single-feature flows.';
+  if (discoverPages !== undefined && typeof discoverPages !== 'boolean') return 'Choose whether CodeDNA should look for flow pages.';
+  if (deep !== undefined && typeof deep !== 'boolean') return 'Choose whether to run deeper checks.';
+  if ((showBrowser || discoverPages) && kind === 'journeys') return 'Live browser options are available for single-feature flows.';
   if (featureIds !== undefined && (!Array.isArray(featureIds) || featureIds.length > 500 || featureIds.some((id) => typeof id !== 'string' || !bundle.features.some((feature) => feature.id === id)))) return 'Some of those features aren’t in this project.';
   if (journeyIds !== undefined && (!Array.isArray(journeyIds) || journeyIds.length > 500 || journeyIds.some((id) => typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id)))) return 'Those journeys aren’t valid.';
-  return { url, mode, ...(kind ? { kind } : {}), ...(featureIds ? { featureIds } : {}), ...(journeyIds ? { journeyIds } : {}), ...(showBrowser ? { showBrowser } : {}) };
+  return { url, mode, ...(kind ? { kind } : {}), ...(featureIds ? { featureIds } : {}), ...(journeyIds ? { journeyIds } : {}), ...(showBrowser ? { showBrowser } : {}), ...(discoverPages ? { discoverPages } : {}), ...(deep ? { deep } : {}) };
 }
 
 /**
@@ -49,7 +51,7 @@ export function createLiveQa({ root, bundle, version, timeoutMs = 600_000 }: { r
       if (typeof request === 'string') return request;
       const target = qaTargetOf(request.url);
       if ('problem' in target) return target.problem;
-      if (request.showBrowser && target.kind !== 'local') return 'Live browser flow checks need a localhost address.';
+      if ((request.showBrowser || request.discoverPages) && target.kind !== 'local') return 'Live browser flow checks need a localhost address.';
       if (request.mode === 'full' && target.kind === 'deployed') {
         const owner = await checkOwnership(target.origin);
         if (owner !== true) return owner;
@@ -57,7 +59,7 @@ export function createLiveQa({ root, bundle, version, timeoutMs = 600_000 }: { r
       controller = new AbortController();
       const runId = newRunId();
       const journeys = request.kind === 'journeys';
-      run = { state: 'running', runId, appUrl: target.url, mode: request.mode, kind: journeys ? 'journeys' : 'flows', ...(request.featureIds ? { featureIds: request.featureIds } : {}), ...(request.journeyIds ? { journeyIds: request.journeyIds } : {}), checks: [], log: [], startedAt: new Date().toISOString() };
+      run = { state: 'running', runId, appUrl: target.url, mode: request.mode, kind: journeys ? 'journeys' : 'flows', ...(request.deep ? { deep: true } : {}), ...(request.featureIds ? { featureIds: request.featureIds } : {}), ...(request.journeyIds ? { journeyIds: request.journeyIds } : {}), checks: [], log: [], startedAt: new Date().toISOString() };
       const current = run;
       const account = journeys ? await readAccount(root) : undefined;
       const context: QaContext = {
@@ -67,6 +69,8 @@ export function createLiveQa({ root, bundle, version, timeoutMs = 600_000 }: { r
         target: target.kind,
         interact: request.mode === 'full',
         ...(request.showBrowser ? { showBrowser: true } : {}),
+        ...(request.discoverPages ? { discoverPages: true } : {}),
+        ...(request.deep ? { deep: true } : {}),
         ...(request.featureIds ? { featureIds: request.featureIds } : {}),
         ...(request.journeyIds ? { journeyIds: request.journeyIds } : {}),
         ...(account ? { account } : {}),

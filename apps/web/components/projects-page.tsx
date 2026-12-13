@@ -60,7 +60,7 @@ function ProjectCard({ project }: { project: ProjectRecord }) {
       </div>
       <dl className="mt-4 grid grid-cols-2 gap-2">
         <Stat label="Risky flows" value={String(project.risks)} tone={project.risks ? 'warning' : 'ink'} />
-        <Stat label="QA run" value={project.qa ? (project.qa.failed ? `${project.qa.failed} failed` : 'Passed') : '—'} tone={project.qa ? (project.qa.failed ? 'danger' : 'ink') : 'muted'} />
+        <Stat label="QA run" value={project.qa ? (project.qa.failed ? `${project.qa.failed} failed` : project.qa.flaky ? `${project.qa.flaky} flaky` : project.qa.warning ? 'To look at' : project.qa.passed ? 'Passed' : 'Skipped') : '—'} tone={project.qa ? (project.qa.failed ? 'danger' : 'ink') : 'muted'} />
       </dl>
       {project.source === 'local' ? <p className="mt-3 text-[12px] leading-relaxed text-muted">Served from your computer: run “codedna” in its folder to open it.</p> : null}
       <div className="mt-5 flex items-center gap-2 pt-1">

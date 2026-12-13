@@ -96,5 +96,6 @@ export * from './qa-target.js';
 export * from './qa-ci.js';
 export * from './qa-journey.js';
 export * from './qa-export.js';
+export * from './qa-spec.js';
 export * from './qa-lessons.js';
 export * from './ai.js';

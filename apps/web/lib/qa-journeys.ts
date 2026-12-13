@@ -17,6 +17,7 @@ import {
   type QaLiveRun,
   type QaReport,
   type QaStatus,
+  qaStatusOf,
   type QaStepKind,
   type QaStepResult,
   type RepoBundle,
@@ -139,7 +140,7 @@ export function journeyViews(
     const state: FlowState = now
       ? 'running'
       : check
-        ? check.status
+        ? qaStatusOf(check)
         : 'untested';
     return {
       journey,
@@ -157,6 +158,7 @@ export function firstNodeOf(view: JourneyView): NodeView | undefined {
   return (
     nodes.find((node) => node.state === 'running') ??
     nodes.find((node) => node.state === 'failed') ??
+    nodes.find((node) => node.state === 'flaky') ??
     nodes.find((node) => node.state === 'warning') ??
     [...nodes]
       .reverse()
@@ -294,6 +296,7 @@ export function journeyCounts(
   const counts: Record<FlowState, number> = {
     passed: 0,
     failed: 0,
+    flaky: 0,
     warning: 0,
     skipped: 0,
     untested: 0,

@@ -44,6 +44,10 @@ export interface QaRunRequest {
   mode: QaMode;
   /** Open a visible browser for a local flow run. */
   showBrowser?: boolean;
+  /** Find real start pages for parameterized flows from links in the local app. */
+  discoverPages?: boolean;
+  /** Include mobile, recovery, validation, and accessibility checks. */
+  deep?: boolean;
   /** Only these features; all when absent. */
   featureIds?: string[];
   /** `journeys` runs user journeys end to end; `flows` (the default) runs each feature's cases. */
@@ -61,6 +65,7 @@ export interface QaLiveRun {
   featureIds?: string[];
   kind?: 'flows' | 'journeys';
   journeyIds?: string[];
+  deep?: boolean;
   /** What is being tried right now: a flow's case, or a journey's point (with its points so far). */
   current?: { featureId?: string; caseKind?: QaCaseKind; journeyId?: string; nodeId?: string; steps?: QaStepResult[] };
   /** Flow checks finished so far in this run. */

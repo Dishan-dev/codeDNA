@@ -43,7 +43,7 @@ export interface FlowListItem {
   health: Health;
   line: { color: string; code: string } | undefined;
 }
-const ORDER: Record<Health, number> = { broken: 0, look: 1, testing: 2, works: 3, untested: 4 };
+const ORDER: Record<Health, number> = { broken: 0, flaky: 1, look: 2, testing: 3, works: 4, untested: 5 };
 
 /** Every main flow, by part of the app, broken ones first: the same order as Home. */
 export function useFlowList(): { title: string; flows: FlowListItem[] }[] {

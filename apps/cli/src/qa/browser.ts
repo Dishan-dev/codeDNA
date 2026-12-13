@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, LaunchOptions, Locator, Page } from 'playwright-core';
+import type { Browser, BrowserContext, BrowserContextOptions, LaunchOptions, Locator, Page } from 'playwright-core';
 import { QA_OWNER_LINE, QA_OWNER_PATH, ownerFileAllows, qaTargetOf, type QaTrigger } from '@codedna/shared';
 import type { QaContext } from './types.js';
 
@@ -20,8 +20,8 @@ export const pause = (context: QaContext) => (context.target === 'deployed' ? ne
  * even when a page tries to on its own — except, while `allowSend()` says so, the app's own
  * sign-in with the learner's test account.
  */
-export async function openSession(browser: Browser, context: QaContext, viewport = { width: 1280, height: 800 }, allowSend: () => boolean = () => false): Promise<BrowserContext> {
-  const session = await browser.newContext({ viewport });
+export async function openSession(browser: Browser, context: QaContext, options?: BrowserContextOptions, allowSend: () => boolean = () => false): Promise<BrowserContext> {
+  const session = await browser.newContext({ viewport: { width: 1280, height: 800 }, ...options });
   const origin = context.appUrl ? new URL(context.appUrl).origin : undefined;
   await session.route('**/*', async (route) => {
     const request = route.request();

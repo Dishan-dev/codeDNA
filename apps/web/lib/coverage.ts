@@ -1,5 +1,5 @@
 import { defaultChoices, visibleSteps, type StepCoverage } from '@codedna/learn-ui';
-import type { Feature, QaReport } from '@codedna/shared';
+import { qaStatusOf, type Feature, type QaReport } from '@codedna/shared';
 
 const RANK: Record<StepCoverage, number> = { untested: 0, passed: 1, warning: 2, failed: 3 };
 
@@ -20,7 +20,8 @@ export function storyCoverage(feature: Feature, report: Pick<QaReport, 'suites'>
     if (check.caseKind === 'happy-path' && check.status === 'passed') for (const step of usual) mark(step.id, 'passed');
     for (const step of check.steps ?? []) {
       if (!step.featureStepId || step.status === 'skipped') continue;
-      mark(step.featureStepId, step.status === 'failed' ? 'failed' : step.status === 'warning' ? 'warning' : 'passed');
+      const status = qaStatusOf({ ...step, ...(check.source ? { source: check.source } : {}) });
+      mark(step.featureStepId, status === 'failed' ? 'failed' : status === 'warning' || status === 'flaky' ? 'warning' : 'passed');
     }
   }
   return coverage;

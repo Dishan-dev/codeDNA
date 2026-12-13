@@ -22,7 +22,7 @@ import { ButtonLink, Card, focus } from './ui';
 
 export { HEALTH, HealthLight, healthOf, type Health } from './health';
 const LINES: Lens = { kind: 'lines' };
-const ORDER: Record<Health, number> = { broken: 0, look: 1, testing: 2, works: 3, untested: 4 };
+const ORDER: Record<Health, number> = { broken: 0, flaky: 1, look: 2, testing: 3, works: 4, untested: 5 };
 
 
 interface FlowItem {

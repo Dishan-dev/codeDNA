@@ -17,7 +17,7 @@ export interface ProjectStatus {
   /** High and medium findings from the code scan. */
   risks: number;
   /** The last QA run, when there is one. */
-  qa?: { passed: number; failed: number; warning: number; skipped: number; at: string };
+  qa?: { passed: number; failed: number; flaky?: number; warning: number; skipped: number; at: string };
 }
 
 export interface ProjectRecord extends ProjectStatus {

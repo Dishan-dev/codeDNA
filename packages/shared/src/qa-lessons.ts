@@ -1,6 +1,6 @@
 import type { CodeRef, ConceptId, Feature } from './analysis.js';
 import type { ChoiceOption } from './learning.js';
-import type { QaCheck, QaReport } from './qa.js';
+import { isAiSuspicion, type QaCheck, type QaReport } from './qa.js';
 import { ruleText } from './qa-plan.js';
 
 /**
@@ -139,6 +139,7 @@ const TITLES: Record<Kind, (what: string) => string> = {
 const order = (text: string) => [...text].reduce((total, char) => (total * 31 + char.charCodeAt(0)) >>> 0, 7);
 
 export function bugLessonFor(check: QaCheck & { runner?: string }, feature?: Feature): BugLesson | undefined {
+  if (isAiSuspicion(check, check.runner)) return undefined;
   if (check.status !== 'failed' && check.status !== 'warning') return undefined;
   const kind = kindOf(check);
   if (!kind) return undefined;

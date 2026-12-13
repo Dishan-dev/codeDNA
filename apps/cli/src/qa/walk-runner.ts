@@ -1,7 +1,8 @@
-import type { Browser } from 'playwright-core';
+import type { Page } from 'playwright-core';
 import type { Feature, QaCheck, QaStatus, QaSuite } from '@codedna/shared';
 import { worstStatus } from '@codedna/shared';
-import { closeOnAbort, explainNavigationError, launchBrowser, openSession, pageStatusOf, pause, watchPage } from './browser.js';
+import { closeOnAbort, explainNavigationError, launchBrowser, pageStatusOf, pause, watchPage } from './browser.js';
+import { browserCheck } from './case-runner.js';
 import { readManifestPages } from './inputs.js';
 import type { QaContext, QaRunner } from './types.js';
 
@@ -30,10 +31,7 @@ export async function walkPages(context: Pick<QaContext, 'bundle' | 'root' | 'ta
   return [...traced.map((path) => ({ path, traced: true })), ...extra.map((path) => ({ path, traced: false }))].slice(0, MAX_PAGES);
 }
 
-async function checkPage(browser: Browser, context: QaContext, path: string): Promise<QaCheck> {
-  // Opening a page never needs to send anything, so the walk always looks only.
-  const session = await openSession(browser, { ...context, interact: false });
-  const page = await session.newPage();
+async function checkPage(page: Page, context: QaContext, path: string): Promise<QaCheck> {
   const seen = watchPage(page);
   const started = Date.now();
   try {
@@ -48,11 +46,14 @@ async function checkPage(browser: Browser, context: QaContext, path: string): Pr
     else if (seen.pageErrors.length || seen.serverErrors.length) [outcome, detail] = ['failed', 'The page crashed or a server request failed while it loaded.'];
     else if (seen.consoleErrors.length || seen.failedRequests.length) [outcome, detail] = ['warning', 'The page opened, but logged errors while loading.'];
     const evidence = [...seen.pageErrors, ...seen.serverErrors, ...seen.failedRequests, ...seen.consoleErrors].slice(0, 8);
-    return { id: `walk:${path}:opens`, title: `${path} opens without errors`, status: outcome, page: path, detail, ...(evidence.length ? { evidence } : {}), durationMs: Date.now() - started };
+    return {
+      id: `walk:${path}:opens`, title: `${path} opens without errors`, status: outcome, page: path, detail,
+      ...(outcome === 'failed' ? { steps: [{ kind: 'open', label: `Open ${path}`, status: outcome, detail, http: { method: 'GET', url: page.url(), status } }] } : {}),
+      ...(evidence.length ? { evidence } : {}), durationMs: Date.now() - started,
+    };
   } catch (error) {
-    return { id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'failed', page: path, detail: explainNavigationError((error as Error).message, new URL(path, context.appUrl).toString()), durationMs: Date.now() - started };
-  } finally {
-    await session.close().catch(() => undefined);
+    const detail = explainNavigationError((error as Error).message, new URL(path, context.appUrl).toString());
+    return { id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'failed', page: path, detail, steps: [{ kind: 'open', label: `Open ${path}`, status: 'failed', detail }], durationMs: Date.now() - started };
   }
 }
 
@@ -68,7 +69,7 @@ export const walkRunner: QaRunner = {
   plan: async (context) => {
     const pages = await walkPages(context);
     const extra = pages.filter((page) => !page.traced).length;
-    return [{ text: `Open ${pages.length} page${pages.length === 1 ? '' : 's'} of ${context.appUrl} in a hidden browser and look for errors, sending nothing (${pages.slice(0, 4).map((page) => page.path).join(', ')}${pages.length > 4 ? '…' : ''})${extra ? `, ${extra} of them listed by Next.js but not traced` : ''}`, runsProjectCode: false }];
+    return [{ text: `Open ${pages.length} page${pages.length === 1 ? '' : 's'} of ${context.appUrl} in a hidden browser and look for errors, sending nothing (${pages.slice(0, 4).map((page) => page.path).join(', ')}${pages.length > 4 ? '…' : ''})${extra ? `, ${extra} of them listed by Next.js but not traced` : ''}${context.deep ? '. Check each loaded page for serious accessibility issues.' : ''}`, runsProjectCode: false }];
   },
   run: async (context): Promise<QaSuite> => {
     const startedAt = new Date();
@@ -77,18 +78,25 @@ export const walkRunner: QaRunner = {
     const checks: QaCheck[] = [];
     const deadline = Date.now() + context.timeoutMs;
     try {
-      for (const { path, traced } of await walkPages(context)) {
+      for (const [index, { path, traced }] of (await walkPages(context)).entries()) {
+        const base = { id: `walk:${path}:opens`, title: `${path} opens without errors`, page: path, source: 'confirmed' as const };
         if (context.signal?.aborted || Date.now() > deadline) {
-          checks.push({ id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'skipped', page: path, detail: context.signal?.aborted ? 'Skipped: the run was stopped.' : 'Skipped: ran out of time.' });
+          checks.push({ ...base, status: 'skipped', detail: context.signal?.aborted ? 'Skipped: the run was stopped.' : 'Skipped: ran out of time.' });
           continue;
         }
         context.log(`  Opening ${path}${traced ? '' : ' (from the Next.js manifest)'}…`);
-        const opened = await checkPage(browser, context, path).catch((error: Error) => error);
+        // The walk always looks only, including during a full run.
+        const opened = await browserCheck(browser, { ...context, interact: false }, {
+          base, file: `walk-${index + 1}`, canRetry: () => Date.now() < deadline,
+          run: async ({ page }) => {
+            const result = await checkPage(page, context, path);
+            if (result.status !== 'failed') await context.scanAccessibility?.(page);
+            return result;
+          },
+        });
         const check: QaCheck = context.signal?.aborted
-          ? { id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'skipped', page: path, detail: 'Skipped: the run was stopped while this page was opening.' }
-          : opened instanceof Error
-            ? { id: `walk:${path}:opens`, title: `${path} opens without errors`, status: 'failed', page: path, detail: `CodeDNA couldn’t open it: ${opened.message}` }
-            : opened;
+          ? { ...base, status: 'skipped', detail: 'Skipped: the run was stopped while this page was opening.' }
+          : opened;
         checks.push(traced ? check : { ...check, title: `${check.title} (not traced)` });
         await pause(context);
       }

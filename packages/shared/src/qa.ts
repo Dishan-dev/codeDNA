@@ -9,10 +9,15 @@ import type { StableId } from './index.js';
  */
 export const QA_REPORT_VERSION = 1 as const;
 
-export type QaStatus = 'passed' | 'failed' | 'warning' | 'skipped';
+export type QaStatus = 'passed' | 'failed' | 'flaky' | 'warning' | 'skipped';
+export type QaSource = 'confirmed' | 'ai';
 
 /** The kinds of test case a flow is put through. */
-export type QaCaseKind = 'reach' | 'happy-path' | 'empty' | 'too-long' | 'emoji-unicode' | 'wrong-format' | 'boundary' | 'double-submit' | 'duplicate' | 'signed-out' | 'explore';
+export type QaCaseKind =
+  | 'reach' | 'happy-path' | 'empty' | 'too-long' | 'emoji-unicode' | 'wrong-format' | 'boundary'
+  | 'double-submit' | 'duplicate' | 'signed-out' | 'explore'
+  | 'mobile-reach' | 'mobile-happy-path' | 'server-error' | 'server-timeout' | 'offline'
+  | 'refresh-midway' | 'back-after-submit' | 'deep-link' | 'whitespace-only' | 'negative-zero-decimal';
 
 /** One step of a flow as the browser did it, in the order a person would. */
 export type QaStepKind = 'open' | 'find' | 'fill' | 'press' | 'request' | 'server' | 'result';
@@ -27,6 +32,11 @@ export interface QaStepResult {
   /** `skipped` means the flow stopped before this step. */
   status: QaStatus;
   detail?: string;
+  /** What the person saw and where to look for the cause. */
+  reason?: string;
+  fixHint?: string;
+  /** Original diagnostic lines, for the expandable evidence. */
+  evidence?: string[];
   /** The traced step in the code this matches, so a failure points at the code. */
   featureStepId?: StableId;
   /** For journeys: the point on the journey map, e.g. `2.request`. */
@@ -56,6 +66,10 @@ export interface QaCheck {
   id: string;
   title: string;
   status: QaStatus;
+  /** Older reports predate this field. */
+  source?: QaSource;
+  /** What happened in the one fresh session after a failure. */
+  retryStatus?: QaStatus;
   /** For flow checks: which case this was. */
   caseKind?: QaCaseKind;
   /** For flow checks: each step, so the one that failed is easy to see. */
@@ -66,6 +80,8 @@ export interface QaCheck {
   inputs?: Record<string, string>;
   /** A screenshot after the last step, relative to the project's `.codedna/qa/` folder. */
   screenshot?: string;
+  /** Playwright archive of the failing attempt, relative to `.codedna/qa/`. */
+  trace?: string;
   /** The traced feature this check is about, when there is one. */
   featureId?: StableId;
   /** For journey checks: which journey. */
@@ -100,8 +116,13 @@ export interface QaReport {
   appUrl?: string;
   /** `look`: pages opened and links followed, nothing sent. `full`: forms filled with test data. */
   mode?: 'look' | 'full';
+  /** Additional mobile, resilience, and accessibility checks were enabled. */
+  deep?: boolean;
   /** Names the run's folder of screenshots, `.codedna/qa/<runId>/`. */
   runId?: string;
+  /** Inputs and the browser's Date were fixed using these values. */
+  runSeed?: number;
+  clock?: string;
   createdAt: string;
   tool: { name: 'codedna'; version: string };
   suites: QaSuite[];
@@ -110,17 +131,31 @@ export interface QaReport {
 export interface QaTotals {
   passed: number;
   failed: number;
+  flaky: number;
   warning: number;
   skipped: number;
   total: number;
 }
 
+export function isAiSuspicion(check: Pick<QaCheck, 'source' | 'status'>, runner?: string): boolean {
+  return (check.source === 'ai' || runner === 'explore') && (check.status === 'failed' || check.status === 'warning' || check.status === 'flaky');
+}
+
+/** AI findings are advisory, including when loading older explorer reports. */
+export function qaStatusOf(check: Pick<QaCheck, 'source' | 'status'>, runner?: string): QaStatus {
+  return isAiSuspicion(check, runner) ? 'warning' : check.status;
+}
+
+export function qaCheckSummary(check: QaCheck): string | undefined {
+  return check.status === 'failed' ? check.steps?.find((step) => step.status === 'failed' && step.reason)?.reason ?? check.detail : check.detail;
+}
+
 /** Counts across every suite. */
 export function qaTotals(report: Pick<QaReport, 'suites'>): QaTotals {
-  const totals: QaTotals = { passed: 0, failed: 0, warning: 0, skipped: 0, total: 0 };
+  const totals: QaTotals = { passed: 0, failed: 0, flaky: 0, warning: 0, skipped: 0, total: 0 };
   for (const suite of report.suites)
     for (const check of suite.checks) {
-      totals[check.status]++;
+      totals[qaStatusOf(check, suite.runner)]++;
       totals.total++;
     }
   return totals;
@@ -133,14 +168,15 @@ export function qaTotals(report: Pick<QaReport, 'suites'>): QaTotals {
 export type QaVerdict = 'failed' | 'warning' | 'passed' | 'nothing-ran';
 export function qaVerdict(totals: QaTotals): QaVerdict {
   if (totals.failed) return 'failed';
-  if (totals.warning) return 'warning';
+  if (totals.flaky || totals.warning) return 'warning';
   if (totals.passed) return 'passed';
   return 'nothing-ran';
 }
 
-/** The worst status in a list: failed beats warning beats passed; all skipped is skipped. */
+/** Confirmed failures come first, followed by flaky checks, warnings, and passes. */
 export function worstStatus(statuses: readonly QaStatus[]): QaStatus {
   if (statuses.includes('failed')) return 'failed';
+  if (statuses.includes('flaky')) return 'flaky';
   if (statuses.includes('warning')) return 'warning';
   if (statuses.includes('passed')) return 'passed';
   return 'skipped';
@@ -152,7 +188,7 @@ export function validateQaReport(value: unknown): { report: QaReport } | { probl
   const report = value as Partial<QaReport>;
   if (report.version !== QA_REPORT_VERSION) return { problem: report.version ? `This report is from a different CodeDNA version (${String(report.version)}).` : 'This isn’t a CodeDNA QA report.' };
   if (typeof report.repoId !== 'string' || !Array.isArray(report.suites)) return { problem: 'This QA report is incomplete.' };
-  const statuses = new Set<QaStatus>(['passed', 'failed', 'warning', 'skipped']);
+  const statuses = new Set<QaStatus>(['passed', 'failed', 'flaky', 'warning', 'skipped']);
   for (const suite of report.suites) {
     if (!suite || typeof suite.runner !== 'string' || !Array.isArray(suite.checks) || !statuses.has(suite.status)) return { problem: 'This QA report has a damaged section.' };
     for (const check of suite.checks) if (!check || typeof check.id !== 'string' || typeof check.title !== 'string' || !statuses.has(check.status)) return { problem: 'This QA report has a damaged check.' };

@@ -109,13 +109,13 @@ export async function fetchGithubQaResults(input: { repo: unknown; runId: unknow
   const shots: Record<string, string> = {};
   let room = MAX_ANSWER_CHARS - text.length;
   // A check's own screenshot, and for journeys the one taken at the point that broke.
-  const bad = (status: string) => status === 'failed' || status === 'warning';
+  const bad = (status: string) => status === 'failed' || status === 'flaky' || status === 'warning';
   const wanted = result.report.suites
     .flatMap((suite) => suite.checks)
     .filter((check) => bad(check.status))
     .flatMap((check) => [check.screenshot ? { path: check.screenshot, status: check.status } : undefined, ...(check.steps ?? []).filter((step) => step.screenshot && bad(step.status)).map((step) => ({ path: step.screenshot!, status: step.status }))])
     .filter((item): item is { path: string; status: QaStatus } => !!item)
-    .sort((a, b) => (a.status === b.status ? 0 : a.status === 'failed' ? -1 : 1));
+    .sort((a, b) => Number(b.status === 'failed') - Number(a.status === 'failed') || Number(b.status === 'flaky') - Number(a.status === 'flaky'));
   for (const { path } of wanted) {
     if (shots[path]) continue;
     const type = MIME[path.split('.').pop()?.toLowerCase() ?? ''];
