@@ -2,8 +2,9 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { Icon, continueTarget, pathStates, type IconName } from '@codedna/learn-ui';
-import type { Feature, LearningArea, Lesson } from '@codedna/shared';
+import { readPartWording, type Feature, type LearningArea, type Lesson } from '@codedna/shared';
 import { cn } from '@/lib/utils';
+import { AiWording, AiWordingMarker } from './ai-wording';
 import { BugLessonsSection } from './bug-lessons';
 import { learnPartsOf, lessonOrder, partHue, partIcon } from '@/lib/flows';
 import { DnaPath, type StrandEntry } from './dna-path';
@@ -186,6 +187,16 @@ function StartHere() {
   );
 }
 
+function PartFiles({ files }: { files: readonly string[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="relative mt-4 rounded-xl border border-line bg-surface p-3">
+      <summary className={cn('cursor-pointer rounded text-sm font-medium text-ink', focus)}>Files in reading order</summary>
+      {open ? <ReadingFiles files={files} /> : null}
+    </details>
+  );
+}
+
 /** A small ring for a part's progress, with its icon inside. */
 function PartRing({ value, total, icon, active }: { value: number; total: number; icon: IconName; active: boolean }) {
   const r = 15;
@@ -243,6 +254,16 @@ export function MyApp() {
   const part = visibleParts[index]!;
   const nextPart = visibleParts[index + 1];
   const multi = part.areas.length > 1 || part.areas[0]!.title !== part.title;
+  const summary = multi ? `${plural(part.areas.length, 'area')}: ${part.areas.map((area) => area.title).join(', ')}.` : part.areas[0]!.summary;
+  const partIntro = (text?: string) => {
+    const wording = text ? readPartWording(text) : undefined;
+    return (
+      <>
+        <h2 className="mt-1 text-[28px] font-semibold leading-tight tracking-tight text-ink">{wording?.title ?? part.title}</h2>
+        <p className="mt-2 max-w-2xl text-[14.5px] leading-relaxed text-muted">{wording?.summary ?? summary}{wording ? <AiWordingMarker /> : null}</p>
+      </>
+    );
+  };
   const entries: StrandEntry[] = [];
   const order: { lesson: Lesson; area: LearningArea }[] = [];
   for (const area of part.areas.filter((item) => item.lessonIds.length)) {
@@ -418,8 +439,7 @@ export function MyApp() {
           <div className="pointer-events-none absolute -top-24 left-1/2 h-64 w-[80%] -translate-x-1/2 rounded-full bg-[rgb(var(--part)/0.16)] blur-3xl" aria-hidden="true" />
           <div className="relative flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0">
-              <h2 className="mt-1 text-[28px] font-semibold leading-tight tracking-tight text-ink">{part.title}</h2>
-              <p className="mt-2 max-w-2xl text-[14.5px] leading-relaxed text-muted">{multi ? `${plural(part.areas.length, 'area')}: ${part.areas.map((area) => area.title).join(', ')}.` : part.areas[0]!.summary}</p>
+              {part.id ? <AiWording ask={{ kind: 'part-wording', partId: part.id }} render={partIntro} /> : partIntro()}
             </div>
             <div className="flex items-center gap-3">
               {part.lessonIds.length ? <span className="text-[13px] tabular-nums text-muted">{`${partDone}/${part.lessonIds.length} done`}</span> : null}
@@ -432,12 +452,7 @@ export function MyApp() {
             </div>
           </div>
 
-          {part.files?.length ? (
-            <details className="relative mt-4 rounded-xl border border-line bg-surface p-3">
-              <summary className={cn('cursor-pointer rounded text-sm font-medium text-ink', focus)}>Files in reading order</summary>
-              <ReadingFiles files={part.files} />
-            </details>
-          ) : null}
+          {part.files?.length ? <PartFiles files={part.files} /> : null}
 
           {order.length ? (
             <div className="relative mt-4">

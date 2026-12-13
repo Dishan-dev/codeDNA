@@ -1,4 +1,5 @@
 import type { Feature, FileRole } from './analysis.js';
+import type { LearningPart, RepoBundle } from './learning.js';
 import { knownCause } from './plain.js';
 import type { QaCheck, QaStepResult } from './qa.js';
 
@@ -8,10 +9,15 @@ import type { QaCheck, QaStepResult } from './qa.js';
  * and any answer naming something outside that list is thrown away for the template text.
  */
 
-export type ExplainKind = 'file-summary' | 'broken-cause';
+export type ExplainKind = 'file-summary' | 'broken-cause' | 'part-wording' | 'step-wording' | 'prediction-hint';
+
+export type LearningWordingAsk =
+  | { kind: 'part-wording'; partId: string }
+  | { kind: 'step-wording'; featureId: string; stepId: string }
+  | { kind: 'prediction-hint'; lessonId: string; predictionId: string };
 
 /** What the page asks for: a file's summary, or why a tested flow broke. */
-export type ExplainAsk = { kind: 'file-summary'; path: string } | { kind: 'broken-cause'; checkId: string };
+export type ExplainAsk = { kind: 'file-summary'; path: string } | { kind: 'broken-cause'; checkId: string } | LearningWordingAsk;
 
 export interface FactPacket {
   kind: ExplainKind;
@@ -44,12 +50,16 @@ export const EXPLAIN_SYSTEM = [
 
 const MAX_EXCERPT_LINES = 30;
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const identifier = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 480;
 
 export function readExplainAsk(value: unknown): ExplainAsk | string {
   if (!value || typeof value !== 'object') return 'Say what to explain.';
   const ask = value as Record<string, unknown>;
   if (ask.kind === 'file-summary' && typeof ask.path === 'string' && ask.path.length < 400) return { kind: 'file-summary', path: ask.path };
   if (ask.kind === 'broken-cause' && typeof ask.checkId === 'string' && ask.checkId.length < 400) return { kind: 'broken-cause', checkId: ask.checkId };
+  if (ask.kind === 'part-wording' && identifier(ask.partId)) return { kind: ask.kind, partId: ask.partId };
+  if (ask.kind === 'step-wording' && identifier(ask.featureId) && identifier(ask.stepId)) return { kind: ask.kind, featureId: ask.featureId, stepId: ask.stepId };
+  if (ask.kind === 'prediction-hint' && identifier(ask.lessonId) && identifier(ask.predictionId)) return { kind: ask.kind, lessonId: ask.lessonId, predictionId: ask.predictionId };
   return 'Unknown kind of explanation.';
 }
 
@@ -71,6 +81,8 @@ export function namesIn(text: string): string[] {
   for (const match of text.matchAll(/\b[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+\b/g)) found.add(match[0]);
   for (const match of text.matchAll(/\b([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+)(?=[^\w.]|\.(?:\s|$)|$)/g)) if (!/\.(?:tsx?|jsx?|mjs|cjs|json)$/.test(match[1]!)) found.add(match[1]!);
   for (const match of text.matchAll(/\b([A-Za-z_$][\w$]*)\(\)?/g)) if (text[match.index! + match[1]!.length] === '(') found.add(match[1]!);
+  for (const match of text.matchAll(/\b(?:field|function|file|route|key) (?:named |called )?["“']([A-Za-z_$][\w$-]*)["”']/gi)) found.add(match[1]!);
+  for (const match of text.matchAll(/\b(?:field|function|file|route|key) (?:named|called) ([A-Za-z_$][\w$-]*)\b/gi)) found.add(match[1]!);
   return [...found].filter((name) => !PLAIN_WORDS.has(name));
 }
 
@@ -189,12 +201,69 @@ export function brokenFacts(check: QaCheck, feature: Feature, template: string):
 
 /** What to write for a packet, in plain words. */
 export function explainAsk(packet: Pick<FactPacket, 'kind'>): string {
-  return packet.kind === 'file-summary'
-    ? 'In one plain sentence, say what this file does in the app.'
-    : 'In one or two plain sentences, say the most likely cause of this failure. Then write a line starting "Fix:" with one concrete thing to change. If the facts are not enough to tell, say the cause is not known.';
+  switch (packet.kind) {
+    case 'file-summary':
+      return 'In one plain sentence, say what this file does in the app.';
+    case 'broken-cause':
+      return 'In one or two plain sentences, say the most likely cause of this failure. Then write a line starting "Fix:" with one concrete thing to change. If the facts are not enough to tell, say the cause is not known.';
+    case 'part-wording':
+      return 'Write two lines in the text value. Put a short name (at most 60 characters) on the first line and exactly two plain sentences about this part on the second.';
+    case 'step-wording':
+      return 'In one plain sentence, describe what this traced step does. Keep the same action and level of certainty.';
+    case 'prediction-hint':
+      return 'Rewrite the hint as one friendly sentence that guides the learner to the evidence without giving the answer.';
+  }
 }
 
 /** The request for one packet: the fixed system prompt, and the facts with what to write. */
 export function explainPrompt(packet: FactPacket): { system: string; user: string } {
   return { system: EXPLAIN_SYSTEM, user: `Facts (JSON):\n${JSON.stringify(packet.facts, null, 1)}\n\n${explainAsk(packet)}` };
+}
+
+export function learningPartSummary(part: Pick<LearningPart, 'files'>, lessons: number): string {
+  return `This part brings together ${part.files.length} ${part.files.length === 1 ? 'file' : 'files'}. ${lessons ? 'Follow the lessons to see how they work together.' : 'Open the files to see how this part is built.'}`;
+}
+
+/** The name and summary are shown together or the part keeps its template. */
+export function readPartWording(text: string): { title: string; summary: string } | undefined {
+  const [title, summary, ...extra] = text.split(/\r?\n/).map((line) => line.trim());
+  if (!title || title.length > 60 || !summary || extra.length || /[?!.]$/.test(title) || typeof Intl.Segmenter !== 'function') return undefined;
+  const sentences = [...new Intl.Segmenter('en', { granularity: 'sentence' }).segment(summary)];
+  return sentences.length === 2 && /[.!?]$/.test(summary) ? { title, summary } : undefined;
+}
+
+/** The client's IDs only select facts from the analyzed bundle. Source and excerpts stay local. */
+export function learningWordingFacts(bundle: RepoBundle, ask: LearningWordingAsk): FactPacket | undefined {
+  if (ask.kind === 'part-wording') {
+    const part = bundle.learningPath?.parts.find((item) => item.id === ask.partId);
+    if (!part) return undefined;
+    const featureIds = new Set(part.featureIds);
+    const lessons = bundle.plan.path.filter((id) => featureIds.has(bundle.plan.lessons[id]?.featureId ?? '')).length;
+    const flows = bundle.features.filter((feature) => featureIds.has(feature.id) && feature.entryKind !== 'link').slice(0, 5);
+    const files = part.files.slice(0, 6);
+    const facts = { part: part.title, files, fileCount: part.files.length, lessons, flows: flows.map((flow) => clip(flow.title, 100)) };
+    return { kind: ask.kind, facts, names: files, template: `${part.title}\n${learningPartSummary(part, lessons)}` };
+  }
+  if (ask.kind === 'prediction-hint') {
+    const lesson = Object.hasOwn(bundle.plan.lessons, ask.lessonId) ? bundle.plan.lessons[ask.lessonId] : undefined;
+    const question = lesson?.predictions?.find((item) => item.id === ask.predictionId);
+    if (!question) return undefined;
+    return { kind: ask.kind, facts: { hint: question.hint }, names: [], template: question.hint };
+  }
+  const feature = bundle.features.find((item) => item.id === ask.featureId);
+  const step = feature?.steps.find((item) => item.id === ask.stepId);
+  if (!feature || !step || step.confidence === 'gap') return undefined;
+  const check = /^Checks (!?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)$/.exec(step.title)?.[1];
+  const action = check ? 'Checks a condition'
+    : /^Checks /.test(step.title) ? 'Checks a value or condition'
+    : step.title.startsWith('Stops early') ? 'Stops this part of the flow early'
+    : /[{}\x60()=]/.test(step.title) ? `Performs a traced ${step.stage} step`
+    : clip(step.title, 100);
+  const fields = namesOf([...(step.data?.in ?? []), ...(step.data?.out ?? [])]
+    .filter((item) => item.confidence !== 'gap' && /^[A-Za-z_$][\w$.-]{0,60}$/.test(item.name)).map((item) => item.name)).slice(0, 8);
+  const facts = {
+    action, file: step.code.path, line: step.code.highlightLine, stage: step.stage,
+    confidence: step.confidence, concepts: step.concepts, ...(check ? { condition: check } : {}), ...(fields.length ? { fields } : {}),
+  };
+  return { kind: ask.kind, facts, names: [step.code.path, ...codeNamesIn([action]), ...(check ? [check.replace(/^!/, '')] : []), ...fields], template: step.plain };
 }

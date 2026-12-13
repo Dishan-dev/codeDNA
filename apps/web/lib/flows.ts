@@ -1,4 +1,4 @@
-import type { Effect, EntryKind, Feature, LearningArea, RepoBundle, Step } from '@codedna/shared';
+import { learningPartSummary, type Effect, type EntryKind, type Feature, type LearningArea, type RepoBundle, type Step } from '@codedna/shared';
 import type { IconName } from '@codedna/learn-ui';
 
 /** The app's parts, in path order. Bundles saved before parts existed get one part for everything. */
@@ -27,7 +27,7 @@ export function learnPartsOf(bundle: RepoBundle): LearnPart[] {
   const lessonByFeature = new Map(bundle.plan.path.map((id) => [bundle.plan.lessons[id]?.featureId, id]));
   const parts = graphParts.map(({ id, title, files, featureIds }) => {
     const lessonIds = featureIds.flatMap((featureId) => lessonByFeature.get(featureId) ?? []);
-    const summary = `This part brings together ${files.length} ${files.length === 1 ? 'file' : 'files'}. ${lessonIds.length ? 'Follow the lessons to see how they work together.' : 'Open the files to see how this part is built.'}`;
+    const summary = learningPartSummary({ files }, lessonIds.length);
     return { id, title, files, featureIds, lessonIds, areas: [{ title, summary, lessonIds, featureIds }] };
   });
   const placed = new Set(parts.flatMap((part) => part.lessonIds));

@@ -220,7 +220,7 @@ export interface Progress {
 }
 
 export type LearnerEvent =
-  | { type: 'lesson.step.completed'; lessonId: LessonId; featureKey: string; contentHash: string; stage: LessonStage }
+  | { type: 'lesson.step.completed'; lessonId: LessonId; featureKey: string; contentHash: string; stage: LessonStage; completionStage?: 'try' }
   | { type: 'challenge.answered'; lessonId: LessonId; featureKey: string; challengeId: StableId; concepts: ConceptId[]; correct: boolean; review?: { contentHash: string; answeredAt: number } }
   | { type: 'review.graded'; lessonId: LessonId; challengeId: StableId; contentHash: string; rating: ReviewRating; reviewedAt: number }
   | { type: 'concept.viewed'; conceptId: ConceptId }

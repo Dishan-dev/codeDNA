@@ -8,6 +8,7 @@ import { flowTrip } from '@/lib/flow-model';
 import { lineColors } from '@/lib/network';
 import { cn } from '@/lib/utils';
 import { AiAskButton } from './ai-helper';
+import { StepWording } from './ai-wording';
 import { FlowExplorer, type Shown } from './flow-explorer';
 import { useReducedMotion } from './flow-strip';
 import { Glossed } from './glossary';
@@ -136,7 +137,7 @@ export function StoryPage({ slug }: { slug: string }) {
             </h2>
             {current.plain && current.plain !== current.title ? (
               <p className="mt-1.5 max-w-3xl text-[15.5px] leading-relaxed text-ink/80">
-                <Glossed text={current.plain} />
+                {full ? <StepWording featureId={feature.id} step={full} fallback={<Glossed text={current.plain} />} /> : <Glossed text={current.plain} />}
               </p>
             ) : null}
             {full?.concepts.length ? (

@@ -129,7 +129,7 @@ export function useAi(bundle: RepoBundle): AiState {
   const explain = useCallback(
     (value: ExplainAsk): Promise<ExplainResult | undefined> => {
       if (!wordingReady || !token) return Promise.resolve(undefined);
-      const key = `${bundle.id}@${bundle.revision ?? ''}:${JSON.stringify(value)}`;
+      const key = `${bundle.id}@${bundle.revision ?? ''}:${bundle.plan.snapshotId}:${JSON.stringify(value)}`;
       let answer = answers.get(key);
       if (!answer) {
         answer = fetch(`/api/local/explain/${encodeURIComponent(bundle.id)}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CodeDNA-Token': token }, body: JSON.stringify(value) })
@@ -143,7 +143,7 @@ export function useAi(bundle: RepoBundle): AiState {
       }
       return answer;
     },
-    [bundle.id, bundle.revision, token, wordingReady],
+    [bundle.id, bundle.revision, bundle.plan.snapshotId, token, wordingReady],
   );
 
   const { wording: wordingStatus, ...rest } = status;

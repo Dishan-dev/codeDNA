@@ -81,9 +81,12 @@ async function finishPredictions(page: Page, lesson: Lesson, replay = false) {
     await expect(options.getByText('Correct', { exact: true })).toHaveCount(0);
     await options.getByRole('radio').filter({ hasText: guess.label }).click();
     await page.getByRole('button', { name: 'Check my guess' }).click();
-    await expect(options.getByRole('radio').filter({ hasText: answer.label })).toContainText('Correct');
     if (replay) {
       await expect(page.getByText(question.hint, { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Reveal answer' }).click();
+    }
+    await expect(options.getByRole('radio').filter({ hasText: answer.label })).toContainText('Correct');
+    if (replay) {
       await page.getByRole('button', { name: 'Play this flow' }).click();
       await expect(page.getByRole('region', { name: /^Story:/ })).toBeVisible();
     }
@@ -105,7 +108,10 @@ test('learner opens a starter repo, plays a story, opens a concept and finishes 
   const favorites = lessonTitled('Save to favorites');
   const part = starter.learningPath!.parts.find((entry) => entry.featureIds.includes(favorites.featureId))!;
   await expect(page.getByRole('heading', { name: 'Start here' })).toBeVisible();
-  await expect(page.getByRole('link', { name: starter.learningPath!.startHere[0], exact: true })).toBeVisible();
+  const firstFile = starter.learningPath!.startHere.find((file) => !starter.fileRoles?.some((role) => role.path === file))!;
+  await page.getByRole('link', { name: firstFile, exact: true }).click();
+  await expect(page.getByRole('heading', { name: firstFile, exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Learn' }).click();
   await page.getByRole('tablist', { name: 'Parts of the app' }).getByRole('tab', { name: new RegExp('^' + part.title) }).click();
   await page.getByRole('button', { name: /^Lesson \d+: Save to favorites/ }).click();
   await expect(page.getByRole('complementary', { name: 'Lesson details' }).getByText('“Save to favorites” changes data without a sign-in check')).toBeVisible();
@@ -144,6 +150,9 @@ test('learner opens a starter repo, plays a story, opens a concept and finishes 
   // The path counts the finished lesson.
   await page.getByRole('button', { name: 'Back to the lessons' }).click();
   await expect(page.getByRole('img', { name: `Lessons done: 1 of ${bundle().plan.path.length}` })).toBeVisible();
+  const finishedPart = starter.learningPath!.parts.find((entry) => entry.featureIds.includes(lesson.featureId))!;
+  const partLessons = Object.values(starter.plan.lessons).filter((item) => finishedPart.featureIds.includes(item.featureId)).length;
+  await expect(page.getByRole('tab').filter({ hasText: finishedPart.title })).toContainText(`1/${partLessons} lessons`);
   await page.reload();
   await expect(page.getByRole('img', { name: `Lessons done: 1 of ${bundle().plan.path.length}` })).toBeVisible();
   const count = lesson.predictions!.length;
@@ -151,9 +160,10 @@ test('learner opens a starter repo, plays a story, opens a concept and finishes 
   await page.getByRole('button', { name: 'Review cards' }).click();
   await page.getByRole('button', { name: 'Show answer' }).click();
   await page.getByRole('group', { name: 'How well did you remember?' }).getByRole('button', { name: 'Good' }).click();
-  await expect(page.getByRole('heading', { name: '1 card to review' })).toBeVisible();
+  const remaining = `${count - 1} ${count === 2 ? 'card' : 'cards'} to review`;
+  await expect(page.getByRole('heading', { name: remaining })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', { name: '1 card to review' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: remaining })).toBeVisible();
 });
 
 test('keyboard only: move through a story and finish the ideas', async ({ page }) => {
@@ -238,14 +248,24 @@ test('accessibility: story and lesson screens have no serious or critical axe vi
 test('My App shows one part at a time as a strand, with the picked lesson in the inspector', async ({ page }) => {
   await page.goto('/r/snackshop/learn');
   const tabs = page.getByRole('tablist', { name: 'Parts of the app' });
-  await expect(tabs.getByRole('tab')).toHaveCount(3);
+  const starter = bundle();
+  const parts = starter.learningPath!.parts;
+  await expect(tabs.getByRole('tab')).toHaveCount(parts.length);
   const inspector = page.getByRole('complementary', { name: 'Lesson details' });
   // Each part's tab opens its own strand of lessons, under its own heading.
-  for (const area of bundle().plan.areas!.filter((item) => item.lessonIds.length)) {
-    await tabs.getByRole('tab', { name: new RegExp(area.title) }).click();
-    await expect(tabs.getByRole('tab', { name: new RegExp(area.title) })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.getByRole('heading', { level: 2, name: area.title, exact: true })).toBeVisible();
-    const title = bundle().plan.lessons[area.lessonIds[0]!]!.title;
+  for (const part of parts) {
+    const tab = tabs.getByRole('tab').filter({ hasText: part.title });
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('heading', { level: 2, name: part.title, exact: true })).toBeVisible();
+    const firstLesson = part.featureIds.flatMap((id) => Object.values(starter.plan.lessons).find((item) => item.featureId === id) ?? [])[0];
+    if (!firstLesson) {
+      await expect(page.getByText('This part has no lessons yet.')).toBeVisible();
+      await page.getByText('Files in reading order', { exact: true }).click();
+      await expect(page.getByRole('tabpanel').getByRole('link', { name: part.files[0]!, exact: true })).toBeVisible();
+      continue;
+    }
+    const title = firstLesson.title;
     const node = page.getByRole('tabpanel').getByRole('button', { name: new RegExp(`^Lesson \\d+: ${title}`) });
     await node.click();
     await expect(node).toHaveAttribute('aria-current', 'true');
@@ -689,7 +709,7 @@ test('on the hosted site, Test all flows runs the repo’s workflow on GitHub an
   await expect(run).toBeEnabled();
   await run.click();
   await expect(page.getByRole('link', { name: 'Open the run on GitHub ↗' })).toHaveAttribute('href', 'https://github.com/acme/shop/actions/runs/5');
-  await expect(page.getByText(/^Finished: 1 broke, 0 to look at, 0 passed/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/^Finished: 1 broke, 0 flaky, 0 to look at, 0 passed/)).toBeVisible({ timeout: 30_000 });
   expect(dispatched).toMatchObject({ ref: 'main', inputs: { url: 'https://shop.example.com', interact: 'false' } });
   expect(dispatched!.inputs.request).toMatch(/^#\w+$/);
   const list = page.getByRole('navigation', { name: 'Features to test' });
