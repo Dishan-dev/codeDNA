@@ -3,6 +3,8 @@ export type { AnalysisWorkerErrorCode, RunAnalysisOptions } from './run-analysis
 export { DEFAULT_LOCAL_LIMITS, readLocalSnapshot } from './local-snapshot.js';
 export type { LocalSnapshot, LocalSnapshotLimits } from './local-snapshot.js';
 export { explain, explainProblem, explainProviderFrom, packetKey } from './explain.js';
-export type { ExplainOptions, ExplainProvider } from './explain.js';
+export type { ExplainOptions } from './explain.js';
+export { AiDeclinedError, ANTHROPIC_DEFAULT_MODEL, anthropicProvider, geminiProvider, OLLAMA_DEFAULT_MODEL, ollamaProvider, REWORD_PROMPT_VERSION, REWORD_SYSTEM, rewordJsonSchema, rewordPrompt, selectProvider } from './ai/provider.js';
+export type { AiProvider, AiSettings, RewordPacket, RewordReply, RewordResult, RewordSchema } from './ai/provider.js';
 export { callGemini, chosenProvider, GEMINI_DEFAULT_MODEL, GeminiError, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem } from './gemini.js';
 export type { GeminiReply, GeminiRequest } from './gemini.js';
