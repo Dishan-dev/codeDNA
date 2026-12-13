@@ -2,7 +2,7 @@ export { AnalysisWorkerError, runAnalysis } from './run-analysis.js';
 export type { AnalysisWorkerErrorCode, RunAnalysisOptions } from './run-analysis.js';
 export { DEFAULT_LOCAL_LIMITS, readLocalSnapshot } from './local-snapshot.js';
 export type { LocalSnapshot, LocalSnapshotLimits } from './local-snapshot.js';
-export { explain, explainProblem, explainProviderFrom, packetKey, queueFor } from './explain.js';
+export { commitOf, explain, explainProblem, explainProviderFrom, packetKey, queueFor, resetExplainCache } from './explain.js';
 export { createRewordQueue, defaultQueueOptions, isRateLimited } from './ai/queue.js';
 export { validateRewordResults } from './ai/validate.js';
 export type { QueueOptions, RewordQueue } from './ai/queue.js';

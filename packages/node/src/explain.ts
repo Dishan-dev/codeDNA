@@ -1,9 +1,10 @@
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import { checkAnswer, explainAsk, type ExplainResult, type FactPacket } from '@codedna/shared';
-import { AiDeclinedError, selectProvider, type AiProvider, type AiSettings, type RewordSchema } from './ai/provider.js';
+import { AiDeclinedError, REWORD_PROMPT_VERSION, selectProvider, type AiProvider, type AiSettings, type RewordSchema } from './ai/provider.js';
 import { createRewordQueue, defaultQueueOptions, type RewordQueue } from './ai/queue.js';
 import { geminiProblem } from './gemini.js';
 
@@ -22,10 +23,12 @@ export interface ExplainOptions {
   cachePath?: string;
   /** Most model calls for this repo; templates after that. */
   limit: number;
+  /** The project's git commit (or content revision), so answers are kept per version of the code. */
+  commit?: string;
 }
 
 interface CacheFile {
-  version: 1;
+  version: 2;
   calls: number;
   entries: Record<string, { text: string; model: string; at: string }>;
 }
@@ -39,24 +42,64 @@ export function explainProviderFrom(values: Record<string, string | undefined>, 
   return 'problem' in chosen ? chosen : { provider: chosen.provider, label: chosen.provider.label };
 }
 
-/** The cache key: the packet's facts, its kind and the model. Changed code means changed facts. */
-export function packetKey(packet: FactPacket, model: string): string {
-  return createHash('sha256').update(JSON.stringify([packet.kind, model, packet.facts])).digest('hex').slice(0, 32);
+/**
+ * The cache key: the commit, the prompt version and a hash of the packet (its kind, facts and the
+ * model). A new commit, a changed prompt or changed facts each mean a new answer.
+ */
+export function packetKey(packet: FactPacket, model: string, commit = ''): string {
+  const packetHash = createHash('sha256').update(JSON.stringify([packet.kind, model, packet.facts])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([commit, REWORD_PROMPT_VERSION, packetHash])).digest('hex').slice(0, 32);
 }
 
-async function readCache(path: string | undefined): Promise<CacheFile> {
-  const empty: CacheFile = { version: 1, calls: 0, entries: {} };
-  if (!path) return empty;
+/** The git commit a folder is at, or undefined outside git. Never throws. */
+export function commitOf(root: string): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFile('git', ['rev-parse', 'HEAD'], { cwd: root, timeout: 5_000, windowsHide: true }, (error, stdout) => resolve(!error && /^[0-9a-f]{40,64}\s*$/.test(stdout) ? stdout.trim() : undefined));
+  });
+}
+
+/**
+ * Each cache file is read once and kept in memory; writes go out one after another, so answers
+ * that arrive together (one batch) never overwrite each other.
+ */
+const stores = new Map<string, { cache: Promise<CacheFile>; writing: Promise<void> }>();
+const memory = new Map<string, CacheFile>();
+
+function storeFor(path: string | undefined) {
+  if (!path) {
+    // No file: keep answers for this process only.
+    let cache = memory.get('');
+    if (!cache) memory.set('', (cache = { version: 2, calls: 0, entries: {} }));
+    return { cache: Promise.resolve(cache), save: async () => undefined };
+  }
+  let store = stores.get(path);
+  if (!store) stores.set(path, (store = { cache: readCache(path), writing: Promise.resolve() }));
+  const current = store;
+  return {
+    cache: current.cache,
+    save: () => (current.writing = current.writing.then(async () => writeCache(path, await current.cache)).catch(() => undefined)),
+  };
+}
+
+/** Forget cache files read so far (tests, or a project folder that changed under us). */
+export function resetExplainCache(): void {
+  stores.clear();
+  memory.clear();
+  inflight.clear();
+}
+
+async function readCache(path: string): Promise<CacheFile> {
+  const empty: CacheFile = { version: 2, calls: 0, entries: {} };
   try {
     const value = JSON.parse(await readFile(path, 'utf8')) as CacheFile;
-    return value && value.version === 1 && typeof value.calls === 'number' && value.entries && typeof value.entries === 'object' ? value : empty;
+    // Version 1 files used other keys; starting fresh is cheaper than keeping answers no key reaches.
+    return value && value.version === 2 && typeof value.calls === 'number' && value.entries && typeof value.entries === 'object' ? value : empty;
   } catch {
     return empty;
   }
 }
 
-async function writeCache(path: string | undefined, cache: CacheFile): Promise<void> {
-  if (!path) return;
+async function writeCache(path: string, cache: CacheFile): Promise<void> {
   const keys = Object.keys(cache.entries);
   // Oldest out first when the cache grows past its size.
   if (keys.length > MAX_ENTRIES) for (const key of keys.sort((a, b) => cache.entries[a]!.at.localeCompare(cache.entries[b]!.at)).slice(0, keys.length - MAX_ENTRIES)) delete cache.entries[key];
@@ -90,28 +133,37 @@ function tidy(text: string): string {
  * Explain one packet. Cached answers cost nothing; a new one is only asked for when the cache
  * misses and the repo is under its limit, and only shown when it passes the output check.
  */
-export async function explain(packet: FactPacket, options: ExplainOptions): Promise<ExplainResult> {
+/** Packets being asked for right now: a second ask for the same packet waits for the first. */
+const inflight = new Map<string, Promise<ExplainResult>>();
+
+export function explain(packet: FactPacket, options: ExplainOptions): Promise<ExplainResult> {
+  const key = packetKey(packet, options.provider.model, options.commit);
+  const flight = `${options.cachePath ?? ''}|${key}`;
+  let answer = inflight.get(flight);
+  if (!answer) {
+    answer = explainOnce(packet, options, key).finally(() => inflight.delete(flight));
+    inflight.set(flight, answer);
+  }
+  return answer;
+}
+
+async function explainOnce(packet: FactPacket, options: ExplainOptions, key: string): Promise<ExplainResult> {
   const { provider } = options;
-  const key = packetKey(packet, provider.model);
-  const cache = await readCache(options.cachePath);
+  const store = storeFor(options.cachePath);
+  const cache = await store.cache;
   const hit = cache.entries[key];
   if (hit) return { text: hit.text, source: 'cache', model: hit.model, facts: packet.facts };
   if (cache.calls >= options.limit) return { source: 'template', text: packet.template, reason: `This project reached its limit of ${options.limit} AI answers, so CodeDNA's own wording is shown.` };
 
   cache.calls += 1;
+  void store.save();
   const result = await (options.queue ?? queueFor(provider)).reword({ id: key, facts: packet.facts, ask: explainAsk(packet) }, TEXT_SCHEMA);
-  if ('problem' in result) {
-    await writeCache(options.cachePath, cache).catch(() => undefined);
-    return { source: 'template', text: packet.template, reason: result.problem };
-  }
+  if ('problem' in result) return { source: 'template', text: packet.template, reason: result.problem };
   const text = tidy(result.fields.text ?? '');
   const check = text ? checkAnswer(text, packet) : ({ ok: false, unknown: [] } as const);
-  if (!check.ok) {
-    await writeCache(options.cachePath, cache).catch(() => undefined);
-    return { source: 'template', text: packet.template, reason: text ? `The AI answer named ${check.unknown.slice(0, 3).join(', ')}, which CodeDNA didn't find, so it was not shown.` : 'The AI gave no answer.' };
-  }
+  if (!check.ok) return { source: 'template', text: packet.template, reason: text ? `The AI answer named ${check.unknown.slice(0, 3).join(', ')}, which CodeDNA didn't find, so it was not shown.` : 'The AI gave no answer.' };
   cache.entries[key] = { text, model: provider.model, at: new Date().toISOString() };
-  await writeCache(options.cachePath, cache).catch(() => undefined);
+  await store.save();
   return { text, source: 'ai', model: provider.model, facts: packet.facts };
 }
 

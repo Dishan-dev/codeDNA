@@ -461,7 +461,7 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
     if (!analysis.supported) io.out(analysis.limitations[0] ?? 'CodeDNA can’t read this project yet.');
     const ui = await (io.loadUi ?? (() => loadWebUi()))();
     const live = io.liveQa ? io.liveQa(root, bundle) : createLiveQa({ root, bundle, version: VERSION });
-    const server = await startLocalServer({ bundle, ui, port: options.port, qaReportPath: reportPath(root), qaDir: join(root, '.codedna', 'qa'), qa: live, project: createProjectStore(root, bundle), ai: createAiHelper(bundle, io.env ?? process.env, undefined, { cachePath: join(root, '.codedna', 'ai-cache.json'), reportPath: reportPath(root) }) });
+    const server = await startLocalServer({ bundle, ui, port: options.port, qaReportPath: reportPath(root), qaDir: join(root, '.codedna', 'qa'), qa: live, project: createProjectStore(root, bundle), ai: createAiHelper(bundle, io.env ?? process.env, undefined, { cachePath: join(root, '.codedna', 'ai-cache.json'), reportPath: reportPath(root), root }) });
     io.onServer?.(server);
     const url = `${server.url}/r/${bundle.id}`;
     io.out('');

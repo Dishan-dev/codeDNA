@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { checkAnswer, type FactPacket } from '@codedna/shared';
 import { anthropicProvider, geminiProvider, ollamaProvider, type AiProvider } from './ai/provider.js';
-import { explain, explainProviderFrom } from './explain.js';
+import { explain, explainProviderFrom, packetKey, resetExplainCache } from './explain.js';
 
 const packet: FactPacket = {
   kind: 'file-summary',
@@ -27,7 +27,10 @@ const cacheFile = () => {
   dirs.push(dir);
   return join(dir, '.codedna', 'ai-cache.json');
 };
-afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+afterEach(() => {
+  dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
+  resetExplainCache();
+});
 
 describe('explain()', () => {
   it('asks once, then answers from the cache for the same facts', async () => {
@@ -42,8 +45,33 @@ describe('explain()', () => {
     const body = calls[0] as { system: string; messages: { content: string }[]; output_config: unknown };
     expect(body.messages[0]!.content).toContain('"file": "app/actions/orders.ts"');
     expect(body.output_config).toMatchObject({ effort: 'low', format: { type: 'json_schema' } });
-    expect(JSON.parse(readFileSync(cachePath, 'utf8'))).toMatchObject({ version: 1, calls: 1 });
+    expect(JSON.parse(readFileSync(cachePath, 'utf8'))).toMatchObject({ version: 2, calls: 1 });
     expect(readFileSync(join(cachePath, '..', '.gitignore'), 'utf8')).toBe('*\n');
+  });
+
+  it('keys answers by commit, prompt version and packet, and asks again for a new commit', async () => {
+    expect(packetKey(packet, 'm', 'aaa')).not.toBe(packetKey(packet, 'm', 'bbb'));
+    expect(packetKey(packet, 'm', 'aaa')).toBe(packetKey({ ...packet, facts: { ...packet.facts } }, 'm', 'aaa'));
+    const { provider, calls } = fakeAnthropic('It saves orders.');
+    const cachePath = cacheFile();
+    await explain(packet, { provider, cachePath, limit: 10, commit: 'aaa' });
+    await explain(packet, { provider, cachePath, limit: 10, commit: 'aaa' });
+    await explain(packet, { provider, cachePath, limit: 10, commit: 'bbb' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('asks once when the same packet is wanted twice at the same moment, and keeps every answer of a batch', async () => {
+    const { provider, calls } = fakeAnthropic('It saves orders.');
+    const cachePath = cacheFile();
+    const other = { ...packet, facts: { ...packet.facts, file: 'app/actions/orders.ts', extra: 1 } };
+    const [one, two, three] = await Promise.all([explain(packet, { provider, cachePath, limit: 10 }), explain(packet, { provider, cachePath, limit: 10 }), explain(other, { provider, cachePath, limit: 10 })]);
+    expect([one.source, two.source]).toEqual(['ai', 'ai']);
+    expect(three.source).toBe('template'); // the fake only answers p1, so the second packet of the batch has no answer
+    expect(calls).toHaveLength(1);
+    resetExplainCache();
+    // Read back from disk: the answer was written, and nothing was lost to a race.
+    expect(await explain(packet, { provider, cachePath, limit: 10 })).toMatchObject({ source: 'cache' });
+    expect(JSON.parse(readFileSync(cachePath, 'utf8'))).toMatchObject({ version: 2, calls: 2 });
   });
 
   it('throws away an answer that names something the engine didn’t find', async () => {

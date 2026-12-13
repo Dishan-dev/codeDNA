@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
-import { callGemini, chosenProvider, explain, explainProviderFrom, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem, type GeminiReply } from '@codedna/node';
+import { callGemini, chosenProvider, commitOf, explain, explainProviderFrom, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem, type GeminiReply } from '@codedna/node';
 import { AI_MODEL, aiPromptFor, brokenFacts, fileFacts, readAiAsk, readExplainAsk, validateQaReport, type ExplainResult, type QaReport, type RepoBundle } from '@codedna/shared';
 import type { ExploreDecider, ExploreDecision } from './qa/explore-runner.js';
 
@@ -34,6 +34,8 @@ export interface ExplainPlace {
   cachePath: string;
   /** `<project>/.codedna/qa-report.json`. */
   reportPath: string;
+  /** The project folder, to read its git commit for the cache key. */
+  root?: string;
 }
 
 const DEFAULT_LIMIT = 200;
@@ -101,6 +103,9 @@ export function createAiHelper(bundle: RepoBundle, env: Env = process.env, clien
   let api = client;
   // One provider (and so one rate-limited queue) for the whole session.
   let wording: ReturnType<typeof explainProviderFrom> | undefined;
+  // Answers are kept per commit; outside git, per content revision.
+  let commit: Promise<string> | undefined;
+  const commitNow = () => (commit ??= (place?.root ? commitOf(place.root) : Promise.resolve(undefined)).then((found) => found ?? bundle.revision ?? 'none'));
   const limit = Math.max(0, Math.min(5_000, Number(env.CODEDNA_AI_LIMIT) || DEFAULT_LIMIT));
   return {
     status: () => ({ ...aiStatusOf(env), wording: wordingOf(env) }),
@@ -119,7 +124,7 @@ export function createAiHelper(bundle: RepoBundle, env: Env = process.env, clien
       if (!packet) return { problem: 'CodeDNA has no facts for that here.' };
       const chosen = (wording ??= explainProviderFrom(env, {}, { ...(api ? { anthropic: api } : {}), ...(geminiFetch ? { fetch: geminiFetch } : {}) }));
       if ('problem' in chosen) return { source: 'template', text: packet.template, reason: chosen.problem };
-      return explain(packet, { provider: chosen.provider, limit, ...(place ? { cachePath: place.cachePath } : {}) });
+      return explain(packet, { provider: chosen.provider, limit, commit: await commitNow(), ...(place ? { cachePath: place.cachePath } : {}) });
     },
     ask: async (value) => {
       const status = aiStatusOf(env);
