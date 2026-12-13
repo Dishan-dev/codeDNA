@@ -3,6 +3,7 @@ import { analyzeRepository, buildLearningPlan } from '@codedna/core';
 import type { LearnerEvent, Progress } from '@codedna/shared';
 import { loadFixture } from '../../core/fixtures/load.js';
 import { applyEvent, continueTarget, dayString, emptyProgress, pathStates, reconcile, touchStreak, XP } from './progress.js';
+import { dueReviews } from './reviews.js';
 import { branchAt, conditionText, defaultChoices, outcomesOf, placesOf, placeText, visibleSteps, zonesOf } from './story.js';
 
 const analysis = analyzeRepository(loadFixture('shop-app'));
@@ -68,6 +69,28 @@ describe('progress', () => {
     const progress = run([answer, answer]);
     expect(progress.xp).toBe(XP.correct);
     expect(progress.lessons[lessonId]!.score).toBe(1);
+  });
+
+  it('schedules a prediction once, keeps the schedule after JSON storage, and ignores stale grades', () => {
+    const question = lesson.predictions![0]!;
+    const now = Date.UTC(2026, 10, 3, 12);
+    const answer: LearnerEvent = {
+      type: 'challenge.answered', lessonId, featureKey: lesson.featureKey, challengeId: question.id,
+      concepts: question.concepts, correct: false, review: { contentHash: lesson.contentHash, answeredAt: now },
+    };
+    const grade: LearnerEvent = { type: 'review.graded', lessonId, challengeId: question.id, contentHash: lesson.contentHash, rating: 'good', reviewedAt: now };
+    const started = run([answer]);
+    expect(dueReviews(plan, started, now)).toMatchObject([{ question: { id: question.id }, due: now }]);
+    const stored: Progress = JSON.parse(JSON.stringify(run([grade], started)));
+    const scheduled = stored.lessons[lessonId]!.reviews![question.id]!.card;
+    expect(scheduled.reps).toBe(1);
+    expect(scheduled.due).toBeGreaterThan(now);
+    expect(dueReviews(plan, stored, now)).toEqual([]);
+    expect(dueReviews(plan, stored, scheduled.due)).toHaveLength(1);
+    expect(run([grade, { ...grade, contentHash: 'old', reviewedAt: scheduled.due }], stored)).toBe(stored);
+    expect(run([answer], stored).lessons[lessonId]!.reviews![question.id]!.card).toEqual(scheduled);
+    const updated = { ...plan, lessons: { ...plan.lessons, [lessonId]: { ...lesson, contentHash: 'new' } } };
+    expect(dueReviews(updated, stored, scheduled.due)).toEqual([]);
   });
 
   it('masters a concept when a passing test covers it', () => {

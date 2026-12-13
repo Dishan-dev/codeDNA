@@ -146,6 +146,14 @@ test('learner opens a starter repo, plays a story, opens a concept and finishes 
   await expect(page.getByRole('img', { name: `Lessons done: 1 of ${bundle().plan.path.length}` })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('img', { name: `Lessons done: 1 of ${bundle().plan.path.length}` })).toBeVisible();
+  const count = lesson.predictions!.length;
+  await expect(page.getByRole('heading', { name: `${count} cards to review` })).toBeVisible();
+  await page.getByRole('button', { name: 'Review cards' }).click();
+  await page.getByRole('button', { name: 'Show answer' }).click();
+  await page.getByRole('group', { name: 'How well did you remember?' }).getByRole('button', { name: 'Good' }).click();
+  await expect(page.getByRole('heading', { name: '1 card to review' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '1 card to review' })).toBeVisible();
 });
 
 test('keyboard only: move through a story and finish the ideas', async ({ page }) => {

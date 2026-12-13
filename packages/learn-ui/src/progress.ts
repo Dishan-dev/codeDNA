@@ -1,4 +1,5 @@
 import { LESSON_STAGES, type ConceptId, type ConceptMastery, type LearnerEvent, type LearningPlan, type LessonProgress, type LessonStage, type Progress } from '@codedna/shared';
+import { gradeReview, newReview } from './reviews.js';
 
 /** XP rewards. Small, steady numbers: progress should feel earned, not inflated. */
 export const XP = { stage: 10, correct: 20, lessonComplete: 50, testWritten: 10, testPassed: 30 } as const;
@@ -60,7 +61,12 @@ export function applyEvent(progress: Progress, event: LearnerEvent, today: strin
     }
 
     case 'challenge.answered': {
-      const entry = lessonEntry(next, event.lessonId, event.featureKey);
+      let entry = lessonEntry(next, event.lessonId, event.featureKey, event.review?.contentHash);
+      const savedReview = entry.reviews?.[event.challengeId];
+      if (event.review && savedReview?.contentHash !== event.review.contentHash && Number.isFinite(event.review.answeredAt)) {
+        entry = { ...entry, reviews: { ...entry.reviews, [event.challengeId]: newReview(event.review.contentHash, event.review.answeredAt) } };
+        next = { ...next, lessons: { ...next.lessons, [event.lessonId]: entry } };
+      }
       // Only the first answer to a challenge counts, so retrying can't farm XP.
       if (event.challengeId in entry.answered) return next;
       const concepts = { ...next.concepts };
@@ -80,6 +86,15 @@ export function applyEvent(progress: Progress, event: LearnerEvent, today: strin
         conceptEvidence: evidence,
         lessons: { ...next.lessons, [event.lessonId]: { ...entry, score: entry.score + (event.correct ? 1 : 0), answered: { ...entry.answered, [event.challengeId]: event.correct } } },
       };
+    }
+
+    case 'review.graded': {
+      const entry = next.lessons[event.lessonId];
+      const review = entry?.reviews?.[event.challengeId];
+      if (!entry || !review || review.contentHash !== event.contentHash) return progress;
+      const updated = gradeReview(review, event.rating, event.reviewedAt);
+      if (updated === review) return progress;
+      return { ...next, lessons: { ...next.lessons, [event.lessonId]: { ...entry, reviews: { ...entry.reviews, [event.challengeId]: updated } } } };
     }
 
     case 'test.written':

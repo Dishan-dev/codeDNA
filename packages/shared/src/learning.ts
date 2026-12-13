@@ -174,6 +174,25 @@ export type LessonStage = 'watch' | 'understand' | 'try' | 'test' | 'recap';
 export const LESSON_STAGES: readonly LessonStage[] = ['watch', 'understand', 'try', 'test', 'recap'];
 export type ConceptMastery = 'new' | 'seen' | 'practised' | 'mastered';
 
+export type ReviewRating = 'again' | 'hard' | 'good' | 'easy';
+
+/** FSRS state with timestamps in milliseconds so it survives browser storage and JSON. */
+export interface ReviewSchedule {
+  contentHash: string;
+  card: {
+    due: number;
+    stability: number;
+    difficulty: number;
+    elapsed_days: number;
+    scheduled_days: number;
+    learning_steps: number;
+    reps: number;
+    lapses: number;
+    state: 0 | 1 | 2 | 3;
+    last_review?: number;
+  };
+}
+
 export interface LessonProgress {
   featureKey: string;
   /** Content hash of the lesson when progress was last saved. */
@@ -182,6 +201,7 @@ export interface LessonProgress {
   completed: boolean;
   score: number;
   answered: Record<StableId, boolean>;
+  reviews?: Record<StableId, ReviewSchedule>;
   /** Set when the feature changed since this progress was saved. */
   updated?: boolean;
 }
@@ -201,7 +221,8 @@ export interface Progress {
 
 export type LearnerEvent =
   | { type: 'lesson.step.completed'; lessonId: LessonId; featureKey: string; contentHash: string; stage: LessonStage }
-  | { type: 'challenge.answered'; lessonId: LessonId; featureKey: string; challengeId: StableId; concepts: ConceptId[]; correct: boolean }
+  | { type: 'challenge.answered'; lessonId: LessonId; featureKey: string; challengeId: StableId; concepts: ConceptId[]; correct: boolean; review?: { contentHash: string; answeredAt: number } }
+  | { type: 'review.graded'; lessonId: LessonId; challengeId: StableId; contentHash: string; rating: ReviewRating; reviewedAt: number }
   | { type: 'concept.viewed'; conceptId: ConceptId }
   | { type: 'test.written'; lessonId: LessonId; scenarioId: StableId }
   | { type: 'test.passed'; lessonId: LessonId; scenarioId: StableId; concepts: ConceptId[] };

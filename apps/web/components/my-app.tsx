@@ -10,6 +10,7 @@ import { DnaPath, type StrandEntry } from './dna-path';
 import { useReducedMotion } from './flow-strip';
 import { LessonInspector } from './lesson-inspector';
 import { useRepo } from './repo-shell';
+import { ReviewCards } from './review-cards';
 import { SmallThings, plural } from './small-things';
 import { ButtonLink, Card, Eyebrow, Pill, ProgressRing, focus } from './ui';
 
@@ -350,6 +351,7 @@ export function MyApp() {
           </div>
 
           <div className="mt-4 empty:hidden"><StartHere /></div>
+          <div className="mt-4 empty:hidden"><ReviewCards /></div>
 
           <p className="mb-3 mt-8 text-[12px] font-semibold uppercase tracking-wider text-muted">Parts of the app</p>
           <div role="tablist" aria-label="Parts of the app" aria-orientation="vertical" onKeyDown={onKey} className="relative flex gap-2 overflow-x-auto pb-1 xl:flex-col xl:gap-1.5 xl:overflow-visible xl:pb-0">
