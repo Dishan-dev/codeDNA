@@ -22,6 +22,7 @@ describe('QA wording', () => {
     const facts = { status: 500 };
     expect(validFailureWording('The server returned HTTP 500 during the request.', facts)).toBe(true);
     expect(validFailureWording('The server returned HTTP 200.', facts)).toBe(false);
+    expect(validFailureWording('The form submission went through.', facts)).toBe(false);
     expect(validFailureWording('The test passed.', facts)).toBe(false);
     expect(validFailureWording('The request failed because the database is down.', facts)).toBe(false);
     expect(validFailureWording('Fix: change the handler.', facts)).toBe(false);
@@ -46,5 +47,11 @@ describe('checkAnswer (grounding)', () => {
 
   it('does not treat a [param] route as matching a different route', () => {
     expect(checkAnswer('It opens /notes/42/edit.', packet)).toMatchObject({ ok: false });
+  });
+
+  it('rejects invented member expressions, renamed identifiers, and schema labels as facts', () => {
+    expect(checkAnswer('It reads session.productId.', packet)).toMatchObject({ ok: false, unknown: ['session.productId'] });
+    expect(checkAnswer('The function `PlaceOrder` saves it.', packet)).toMatchObject({ ok: false });
+    expect(checkAnswer('It calls file().', packet)).toMatchObject({ ok: false, unknown: ['file'] });
   });
 });

@@ -1,10 +1,10 @@
 import type { CodeRef, Feature } from './analysis.js';
+import { explainPrompt, redactFactPacket, stepWordingFacts, type FactPacket } from './explain.js';
 import type { LearningPlan } from './learning.js';
+import { ruleText } from './qa-plan.js';
 
 /**
- * The optional AI helper. It is off by default and runs only through the local CLI with the
- * learner's own Anthropic API key. The page and the CLI build the prompt with this same function,
- * so the consent dialog shows exactly the text that leaves the machine, nothing more.
+ * The local AI tutor uses the same traced facts for its consent preview and provider request.
  */
 export type AiAsk =
   /** A friendlier explanation of one story step. */
@@ -17,20 +17,14 @@ export type AiAsk =
 export interface AiPrompt {
   system: string;
   user: string;
-  /** The code that is sent, for the consent dialog. */
-  code: CodeRef[];
+  packet: FactPacket;
 }
+
+export type AiAskResult = { text: string; source?: 'ai' | 'cache' | 'template'; reason?: string; reference?: { file: string; line: number } } | { problem: string };
 
 export const AI_MAX_TEXT = 2_000;
 /** The model the helper uses. */
 export const AI_MODEL = 'claude-opus-5-5';
-
-const SYSTEM = [
-  'You are CodeDNA’s helper for beginners learning how a real web app works from its own code.',
-  'Write in plain, friendly English for someone who has just started programming. Short sentences. No jargon without a one-line explanation.',
-  'Only talk about the code you are given. If something isn’t visible in it, say you can’t see it rather than guessing.',
-  'Keep answers under 160 words unless asked for more. Use at most one short code snippet, and only from the code given.',
-].join(' ');
 
 /** Checks an ask from the page: shape and sizes. Returns a reason when it's not usable. */
 export function readAiAsk(value: unknown): AiAsk | string {
@@ -55,9 +49,7 @@ export function readAiAsk(value: unknown): AiAsk | string {
   }
 }
 
-const block = (code: CodeRef) => `File: ${code.path} (lines ${code.startLine}–${code.endLine})\n\`\`\`\n${code.excerpt ?? ''}\n\`\`\``;
-
-/** Every excerpt CodeDNA already shows for a file, smallest first: only these can be sent. */
+/** Source ranges already shown for a file. Used to locate a traced fact around the requested line. */
 export function excerptsOf(bundle: { features: readonly Feature[]; plan: Pick<LearningPlan, 'conceptUses'> }, path: string): CodeRef[] {
   const refs: CodeRef[] = [];
   for (const feature of bundle.features) {
@@ -69,19 +61,30 @@ export function excerptsOf(bundle: { features: readonly Feature[]; plan: Pick<Le
   return refs.filter((ref) => ref.excerpt).sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine));
 }
 
-/** The exact prompt for an ask, built only from what the bundle already shows. */
-export function aiPromptFor(bundle: { features: readonly Feature[]; plan: Pick<LearningPlan, 'conceptUses'> }, ask: AiAsk): AiPrompt | { problem: string } {
+type TutorBundle = { features: readonly Feature[]; plan: Pick<LearningPlan, 'conceptUses'> };
+const location = (code: CodeRef) => ({ file: code.path, line: code.highlightLine });
+const onLine = (code: CodeRef, line: number) => code.highlightLine <= line && line <= (code.highlightEndLine ?? code.highlightLine);
+
+function tutorFacts(bundle: TutorBundle, ask: AiAsk): FactPacket | { problem: string } {
   if (ask.kind === 'ask-line') {
-    // The widest excerpt that contains the line, so the answer has some context.
-    const around = excerptsOf(bundle, ask.path).filter((ref) => ref.startLine <= ask.line && ref.endLine >= ask.line);
-    const code = around[around.length - 1];
-    if (!code) return { problem: 'CodeDNA doesn’t show that line, so it can’t be asked about.' };
-    const line = code.excerpt!.split('\n')[ask.line - code.startLine] ?? '';
-    return {
-      system: SYSTEM,
-      user: `${block(code)}\n\nExplain line ${ask.line} for a beginner:\n${line.trim()}\n\nWhat does it do, and why is it there?${ask.question ? `\n\nTheir question: ${ask.question}` : ''}`,
-      code: [code],
-    };
+    const covers = (code: CodeRef) => code.path === ask.path && code.startLine <= ask.line && ask.line <= code.endLine;
+    const step = bundle.features.flatMap((feature) => feature.steps.filter((item) => covers(item.code)))
+      .sort((a, b) => Number(onLine(b.code, ask.line)) - Number(onLine(a.code, ask.line)) || Math.abs(a.code.highlightLine - ask.line) - Math.abs(b.code.highlightLine - ask.line))[0];
+    const rule = bundle.features.flatMap((feature) => feature.rules ?? []).find((item) => covers(item.code) && onLine(item.code, ask.line));
+    const concept = bundle.plan.conceptUses.find((item) => covers(item.code) && onLine(item.code, ask.line));
+    let evidence: Pick<FactPacket, 'facts' | 'names' | 'template'> | undefined;
+    if (step && onLine(step.code, ask.line)) evidence = stepWordingFacts(step);
+    else if (rule) evidence = { facts: { ...location(rule.code), rule: ruleText(rule) }, names: [rule.code.path, ...(rule.field ? [rule.field] : [])], template: `This rule says ${ruleText(rule)}.` };
+    else if (concept) evidence = { facts: { ...location(concept.code), concept: concept.conceptId }, names: [concept.code.path], template: `CodeDNA traced an example of ${concept.conceptId.replaceAll('-', ' ')} here.` };
+    else if (step) {
+      const nearby = stepWordingFacts(step);
+      evidence = { ...nearby, facts: { ...nearby.facts, nearby: true }, template: `CodeDNA could only trace a nearby step at line ${step.code.highlightLine}. ${nearby.template}` };
+    }
+    if (!evidence) {
+      if (!excerptsOf(bundle, ask.path).some(covers)) return { problem: 'CodeDNA doesn’t show that line, so it can’t be asked about.' };
+      return { kind: ask.kind, facts: { file: ask.path, requestedLine: ask.line, confidence: 'gap' }, names: [ask.path], template: 'CodeDNA could not trace a step on this line.' };
+    }
+    return { kind: ask.kind, ...evidence, facts: { ...evidence.facts, requestedLine: ask.line }, ...(ask.question ? { context: ask.question } : {}) };
   }
   const feature = bundle.features.find((item) => item.id === ask.featureId);
   if (!feature) return { problem: 'That feature isn’t in this project.' };
@@ -89,37 +92,28 @@ export function aiPromptFor(bundle: { features: readonly Feature[]; plan: Pick<L
     const index = feature.steps.findIndex((step) => step.id === ask.stepId);
     const step = feature.steps[index];
     if (!step) return { problem: 'That step isn’t in this feature.' };
-    const before = feature.steps[index - 1];
-    return {
-      system: SYSTEM,
-      user: [
-        `The app feature is “${feature.title}”${feature.page ? ` on the page ${feature.page}` : ''}.`,
-        `This is step ${index + 1} of ${feature.steps.length}: “${step.title}”.`,
-        `CodeDNA’s short caption: ${step.plain}`,
-        before ? `The step before was: “${before.title}”.` : 'This is the first step.',
-        '',
-        block(step.code),
-        '',
-        `Explain this step again in a friendlier way, with an everyday comparison. Point at line ${step.code.highlightLine}.`,
-      ].join('\n'),
-      code: [step.code],
-    };
+    const traced = stepWordingFacts(step);
+    const effects = feature.effects.filter((effect) => effect.stepId === step.id && effect.confidence !== 'gap').map((effect) => ({ kind: effect.kind, effect: effect.label.slice(0, 100) }));
+    return { ...traced, kind: ask.kind, facts: { flow: feature.title.slice(0, 120), ...traced.facts, ...(step.when?.length ? { conditional: true } : {}), ...(effects.length ? { effects } : {}) } };
   }
-  // explain-back: the learner's words and the traced steps (titles only, plus the entry code).
-  const steps = feature.steps.filter((step) => step.confidence !== 'gap').slice(0, 24).map((step, index) => `${index + 1}. ${step.title}`);
+  const traced = feature.steps.flatMap((step, index) => step.confidence === 'gap' ? [] : [{ step, number: index + 1 }]).slice(0, 16);
+  const steps = traced.map(({ step, number }) => ({ number, action: stepWordingFacts(step).facts.action, stage: step.stage, ...location(step.code), ...(step.when?.length ? { conditional: true } : {}) }));
+  const fallback = traced.filter(({ step }) => !step.when?.length).slice(0, 4);
   return {
-    system: SYSTEM,
-    user: [
-      `A learner described the feature “${feature.title}” in their own words. Here is what the code really does, step by step:`,
-      ...steps,
-      '',
-      block(feature.entry),
-      '',
-      'Their description:',
-      `"""${ask.text.trim()}"""`,
-      '',
-      'Reply with: one thing they got right, the most important thing they missed or got wrong (point at a step number), and one question that would make them look at the code again. Be warm and specific.',
-    ].join('\n'),
-    code: [feature.entry],
+    kind: ask.kind,
+    facts: { flow: feature.title.slice(0, 120), steps, partial: feature.partial || feature.steps.some((step) => step.confidence === 'gap') },
+    names: [],
+    context: ask.text.trim(),
+    template: fallback.length
+      ? `Compare your explanation with these traced steps.\n\n${fallback.map(({ step, number }) => `Step ${number}. ${step.title}`).join('\n')}`
+      : 'CodeDNA could not trace enough steps to check your explanation.',
   };
+}
+
+/** The consent preview and the CLI provider use the same redacted facts and learner context. */
+export function aiPromptFor(bundle: TutorBundle, ask: AiAsk): AiPrompt | { problem: string } {
+  const found = tutorFacts(bundle, ask);
+  if ('problem' in found) return found;
+  const packet = redactFactPacket(found);
+  return { ...explainPrompt(packet), packet };
 }

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import { checkAnswer, explainAsk, readFlowTitleWording, readPartWording, validFailureWording, type ExplainResult, type FactPacket } from '@codedna/shared';
+import { checkAnswer, explainAsk, readFlowTitleWording, readPartWording, redactFactPacket, redactSecrets, validFailureWording, type ExplainResult, type FactPacket } from '@codedna/shared';
 import { AiDeclinedError, REWORD_PROMPT_VERSION, selectProvider, type AiProvider, type AiSettings, type RewordSchema } from './ai/provider.js';
 import { createRewordQueue, defaultQueueOptions, type RewordQueue } from './ai/queue.js';
 import { geminiProblem } from './gemini.js';
@@ -47,7 +47,7 @@ export function explainProviderFrom(values: Record<string, string | undefined>, 
  * model). A new commit, a changed prompt or changed facts each mean a new answer.
  */
 export function packetKey(packet: FactPacket, model: string, commit = ''): string {
-  const packetHash = createHash('sha256').update(JSON.stringify([packet.kind, model, packet.facts])).digest('hex');
+  const packetHash = createHash('sha256').update(JSON.stringify([packet.kind, model, packet.facts, packet.context])).digest('hex');
   return createHash('sha256').update(JSON.stringify([commit, REWORD_PROMPT_VERSION, packetHash])).digest('hex').slice(0, 32);
 }
 
@@ -136,8 +136,9 @@ function tidy(text: string): string {
 /** Packets being asked for right now: a second ask for the same packet waits for the first. */
 const inflight = new Map<string, Promise<ExplainResult>>();
 
-export function explain(packet: FactPacket, options: ExplainOptions): Promise<ExplainResult> {
-  const key = packetKey(packet, options.provider.model, options.commit);
+export function explain(raw: FactPacket, options: ExplainOptions): Promise<ExplainResult> {
+  const packet = redactFactPacket(raw);
+  const key = packetKey(packet, `${options.provider.kind}:${options.provider.model}`, options.commit);
   const flight = `${options.cachePath ?? ''}|${key}`;
   let answer = inflight.get(flight);
   if (!answer) {
@@ -147,33 +148,44 @@ export function explain(packet: FactPacket, options: ExplainOptions): Promise<Ex
   return answer;
 }
 
+function wordingProblem(text: string, packet: FactPacket): string | undefined {
+  if (!text) return 'The AI gave no answer.';
+  if (redactSecrets(text) !== text || !checkAnswer(text, packet).ok) return 'The AI named something CodeDNA couldn’t find in the traced facts.';
+  if (packet.kind === 'part-wording' && !readPartWording(text)) return 'The part name and summary were incomplete.';
+  if (packet.kind === 'flow-title' && !readFlowTitleWording(text)) return 'The AI did not write a short action name.';
+  if (packet.kind === 'broken-cause' && !validFailureWording(text, packet.facts)) return 'The AI wording did not stay within the recorded observation.';
+  if (packet.kind === 'explain-back') {
+    const numbers = Array.isArray(packet.facts.steps) ? new Set(packet.facts.steps.map((step: { number?: unknown }) => step.number)) : new Set();
+    const cited = [...text.matchAll(/\bstep\s+#?(\d+)\b/gi)].map((match) => Number(match[1]));
+    if (!cited.length || cited.some((number) => !numbers.has(number))) return 'The AI feedback did not point to a traced step.';
+  }
+  if ((packet.facts.confidence === 'gap' || packet.facts.nearby === true) && !/\b(?:unknown|unclear|nearby|can(?:not|[’']t)|could(?: not|n[’']t))\b/i.test(text)) {
+    return 'The AI answer sounded more certain than the traced facts.';
+  }
+  return undefined;
+}
+
 async function explainOnce(packet: FactPacket, options: ExplainOptions, key: string): Promise<ExplainResult> {
   const { provider } = options;
+  if ((packet.kind === 'explain-back' && Array.isArray(packet.facts.steps) && !packet.facts.steps.length) ||
+      (packet.kind === 'ask-line' && !packet.facts.action && !packet.facts.rule && !packet.facts.concept)) {
+    return { source: 'template', text: packet.template, reason: 'There is no traced action to send for this question.' };
+  }
   const store = storeFor(options.cachePath);
   const cache = await store.cache;
   const hit = cache.entries[key];
-  if (hit) {
-    const grounded = checkAnswer(hit.text, packet).ok;
-    const validPart = packet.kind !== 'part-wording' || readPartWording(hit.text);
-    const validTitle = packet.kind !== 'flow-title' || readFlowTitleWording(hit.text);
-    const validFailure = packet.kind !== 'broken-cause' || validFailureWording(hit.text, packet.facts);
-    return grounded && validPart && validTitle && validFailure
-      ? { text: hit.text, source: 'cache', model: hit.model, facts: packet.facts }
-      : { source: 'template', text: packet.template, reason: 'The saved AI wording could not be checked.' };
-  }
+  if (hit && typeof hit.text === 'string' && !wordingProblem(hit.text, packet)) return { text: hit.text, source: 'cache', model: hit.model, facts: packet.facts };
   if (cache.calls >= options.limit) return { source: 'template', text: packet.template, reason: `This project reached its limit of ${options.limit} AI answers, so CodeDNA's own wording is shown.` };
 
   cache.calls += 1;
   void store.save();
-  const result = await (options.queue ?? queueFor(provider)).reword({ id: key, facts: packet.facts, ask: explainAsk(packet) }, TEXT_SCHEMA);
+  const result = await (options.queue ?? queueFor(provider)).reword({ id: key, ask: explainAsk(packet), facts: packet.facts, ...(packet.context !== undefined ? { context: packet.context } : {}) }, TEXT_SCHEMA);
   if ('problem' in result) return { source: 'template', text: packet.template, reason: result.problem };
   const raw = tidy(result.fields.text ?? '');
   const text = packet.kind === 'flow-title' ? readFlowTitleWording(raw) : raw;
   if (text === undefined) return { source: 'template', text: packet.template, reason: 'The AI did not write a short action name.' };
-  const check = text ? checkAnswer(text, packet) : ({ ok: false, unknown: [] } as const);
-  if (!check.ok) return { source: 'template', text: packet.template, reason: text ? `The AI answer named ${check.unknown.slice(0, 3).join(', ')}, which CodeDNA didn't find, so it was not shown.` : 'The AI gave no answer.' };
-  if (packet.kind === 'part-wording' && !readPartWording(text)) return { source: 'template', text: packet.template, reason: 'The part name and summary were incomplete.' };
-  if (packet.kind === 'broken-cause' && !validFailureWording(text, packet.facts)) return { source: 'template', text: packet.template, reason: 'The AI wording did not stay within the recorded observation.' };
+  const problem = wordingProblem(text, packet);
+  if (problem) return { source: 'template', text: packet.template, reason: problem };
   cache.entries[key] = { text, model: provider.model, at: new Date().toISOString() };
   await store.save();
   return { text, source: 'ai', model: provider.model, facts: packet.facts };

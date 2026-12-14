@@ -100,3 +100,4 @@ export * from './qa-export.js';
 export * from './qa-spec.js';
 export * from './qa-lessons.js';
 export * from './ai.js';
+export { redactSecrets } from './redact-secrets.js';

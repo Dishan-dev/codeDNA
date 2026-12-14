@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
-import { callGemini, chosenProvider, commitOf, explain, explainProviderFrom, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem, type GeminiReply } from '@codedna/node';
-import { AI_MODEL, aiPromptFor, brokenFacts, fileFacts, flowTitleFacts, learningWordingFacts, readAiAsk, readExplainAsk, validateQaReport, type ExplainResult, type QaReport, type RepoBundle } from '@codedna/shared';
+import { callGemini, chosenProvider, commitOf, explain, explainProviderFrom, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem, queueFor, type GeminiReply } from '@codedna/node';
+import { AI_MODEL, aiPromptFor, brokenFacts, fileFacts, flowTitleFacts, learningWordingFacts, readAiAsk, readExplainAsk, redactFactPacket, validateQaReport, type AiAskResult, type ExplainResult, type FactPacket, type QaReport, type RepoBundle } from '@codedna/shared';
 import type { ExploreDecider, ExploreDecision } from './qa/explore-runner.js';
 
 /**
@@ -23,7 +23,7 @@ export interface AiStatus {
 export interface AiHelper {
   status: () => AiStatus;
   /** Answers one ask from the page. Returns `{ problem }` with a plain reason when it can't. */
-  ask: (value: unknown) => Promise<{ text: string } | { problem: string }>;
+  ask: (value: unknown) => Promise<AiAskResult>;
   /** Rewords one packet of engine facts (a file card, a broken report); the template when it can't. */
   explain: (value: unknown) => Promise<ExplainResult | { problem: string }>;
 }
@@ -84,12 +84,6 @@ export function geminiReplyText(reply: GeminiReply): { text: string } | { proble
   return { text: reply.finishReason === 'MAX_TOKENS' ? `${reply.text}…` : reply.text };
 }
 
-/** AI wording for the status line: on with a provider, or off with the reason. */
-function wordingOf(env: Env): NonNullable<AiStatus['wording']> {
-  const chosen = explainProviderFrom(env);
-  return 'problem' in chosen ? { enabled: false, reason: chosen.problem } : { enabled: true, provider: chosen.label };
-}
-
 async function readReport(path: string): Promise<QaReport | undefined> {
   try {
     const checked = validateQaReport(JSON.parse(await readFile(path, 'utf8')));
@@ -100,15 +94,23 @@ async function readReport(path: string): Promise<QaReport | undefined> {
 }
 
 export function createAiHelper(bundle: RepoBundle, env: Env = process.env, client?: Pick<Anthropic, 'beta'>, place?: ExplainPlace, geminiFetch?: GeminiFetch): AiHelper {
-  let api = client;
-  // One provider (and so one rate-limited queue) for the whole session.
-  let wording: ReturnType<typeof explainProviderFrom> | undefined;
+  const wording = explainProviderFrom(env, {}, { ...(client ? { anthropic: client } : {}), ...(geminiFetch ? { fetch: geminiFetch } : {}) });
   // Answers are kept per commit; outside git, per content revision.
   let commit: Promise<string> | undefined;
   const commitNow = () => (commit ??= (place?.root ? commitOf(place.root) : Promise.resolve(undefined)).then((found) => found ?? bundle.revision ?? 'none'));
-  const limit = Math.max(0, Math.min(5_000, Number(env.CODEDNA_AI_LIMIT) || DEFAULT_LIMIT));
+  const configuredLimit = env.CODEDNA_AI_LIMIT?.trim() ? Number(env.CODEDNA_AI_LIMIT) : DEFAULT_LIMIT;
+  const limit = Number.isFinite(configuredLimit) ? Math.max(0, Math.min(5_000, Math.floor(configuredLimit))) : DEFAULT_LIMIT;
+  const wordingFor = async (packet: FactPacket): Promise<ExplainResult> => {
+    if ('problem' in wording) return { source: 'template', text: redactFactPacket(packet).template, reason: wording.problem };
+    const { provider } = wording;
+    return explain(packet, { provider, queue: queueFor(provider, env), limit, commit: await commitNow(), ...(place ? { cachePath: place.cachePath } : {}) });
+  };
   return {
-    status: () => ({ ...aiStatusOf(env), wording: wordingOf(env) }),
+    status: () => {
+      if ('problem' in wording) return { enabled: false, model: AI_MODEL, reason: wording.problem, wording: { enabled: false, reason: wording.problem } };
+      const labels = { gemini: 'Google Gemini', anthropic: 'Anthropic', ollama: 'Ollama' };
+      return { enabled: true, model: wording.provider.model, provider: labels[wording.provider.kind], wording: { enabled: true, provider: wording.label } };
+    },
     explain: async (value) => {
       const ask = readExplainAsk(value);
       if (typeof ask === 'string') return { problem: ask };
@@ -126,41 +128,21 @@ export function createAiHelper(bundle: RepoBundle, env: Env = process.env, clien
         if (feature) packet = flowTitleFacts(feature);
       } else packet = learningWordingFacts(bundle, ask);
       if (!packet) return { problem: 'CodeDNA has no facts for that here.' };
-      const chosen = (wording ??= explainProviderFrom(env, {}, { ...(api ? { anthropic: api } : {}), ...(geminiFetch ? { fetch: geminiFetch } : {}) }));
-      if ('problem' in chosen) return { source: 'template', text: packet.template, reason: chosen.problem };
-      return explain(packet, { provider: chosen.provider, limit, commit: await commitNow(), ...(place ? { cachePath: place.cachePath } : {}) });
+      return wordingFor(packet);
     },
     ask: async (value) => {
-      const status = aiStatusOf(env);
-      if (!status.enabled) return { problem: status.reason! };
       const ask = readAiAsk(value);
       if (typeof ask === 'string') return { problem: ask };
       const prompt = aiPromptFor(bundle, ask);
       if ('problem' in prompt) return prompt;
-      if (status.provider === 'Google Gemini') {
-        try {
-          const reply = await callGemini({ apiKey: geminiKeyFrom(env)!, model: status.model, system: prompt.system, user: prompt.user, maxOutputTokens: 8000, ...(geminiFetch ? { fetch: geminiFetch } : {}) });
-          return geminiReplyText(reply);
-        } catch (error) {
-          return { problem: aiProblem(error) };
-        }
-      }
-      api ??= new Anthropic();
-      try {
-        const message = await api.beta.messages.create({
-          model: AI_MODEL,
-          max_tokens: 8000,
-          betas: ['server-side-fallback-2026-07-01'],
-          fallbacks: 'default',
-          // Beginner explanations are short; low effort keeps them quick.
-          output_config: { effort: 'low' },
-          system: prompt.system,
-          messages: [{ role: 'user', content: prompt.user }],
-        });
-        return replyText(message);
-      } catch (error) {
-        return { problem: aiProblem(error) };
-      }
+      const answer = await wordingFor(prompt.packet);
+      if (answer.source === 'template') return { text: answer.text, source: answer.source, reason: answer.reason };
+      const cited = answer.text.match(/\bstep\s+#?(\d+)\b/i)?.[1];
+      const facts = Array.isArray(answer.facts.steps)
+        ? (answer.facts.steps as Record<string, unknown>[]).find((step) => step.number === Number(cited))
+        : answer.facts;
+      const reference = typeof facts?.file === 'string' && typeof facts.line === 'number' ? { file: facts.file, line: facts.line } : undefined;
+      return { text: answer.text, source: answer.source, ...(reference ? { reference } : {}) };
     },
   };
 }
