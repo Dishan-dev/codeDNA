@@ -35,6 +35,20 @@ export function qaTargetOf(value: string): QaTarget {
   return { kind: 'deployed', url: clean, origin: url.origin };
 }
 
+/** Validate the deployment address entered on the hosted testing page. */
+export function qaDeployedTargetOf(value: string): QaTarget {
+  if (!value.trim()) return { problem: 'Enter your deployed site’s HTTPS URL.' };
+  const target = qaTargetOf(value);
+  if ('problem' in target) return target;
+  const { protocol, hostname: host } = new URL(target.origin);
+  const hostname = host.replace(/\.$/, '');
+  if (target.kind === 'local' || PRIVATE.test(hostname) || /^(?:127\.|169\.254\.|0\.|.+\.localhost$)/i.test(hostname)) {
+    return { problem: 'Use a deployed site. For a local app, run CodeDNA in VS Code or the CLI.' };
+  }
+  if (protocol !== 'https:') return { problem: 'A deployed site must use HTTPS.' };
+  return target;
+}
+
 /** How a run treats the app: `look` opens pages and follows links only; `full` also sends test data. */
 export type QaMode = 'look' | 'full';
 

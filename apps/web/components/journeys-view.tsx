@@ -639,30 +639,13 @@ function JourneyEditor({
 }
 
 /** The test account journeys sign in with: saved on this computer only, the password never shown again. */
-function TestAccount({
-  state,
-  local,
-}: {
-  state: JourneysState;
-  local: boolean;
-}) {
+function TestAccount({ state }: { state: JourneysState }) {
   const emailId = useId();
   const passwordId = useId();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [changing, setChanging] = useState(false);
   const [problem, setProblem] = useState<string>();
-  if (!local)
-    return (
-      <p className="text-[13px] leading-relaxed text-muted">
-        <span className="font-medium text-ink">Test account:</span> journeys
-        that need signing in use the repo secrets{' '}
-        <code className="font-mono text-ink">CODEDNA_QA_EMAIL</code> and{' '}
-        <code className="font-mono text-ink">CODEDNA_QA_PASSWORD</code>{' '}
-        (Settings → Secrets and variables → Actions). Use a test account, never
-        a real person’s.
-      </p>
-    );
   if (state.account && !changing)
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-muted">
@@ -879,9 +862,7 @@ export function JourneysView({
         ))}
       </div>
 
-      <Card className="p-4 sm:p-5">
-        <TestAccount state={state} local={local} />
-      </Card>
+      {local ? <Card className="p-4 sm:p-5"><TestAccount state={state} /></Card> : null}
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
         <nav

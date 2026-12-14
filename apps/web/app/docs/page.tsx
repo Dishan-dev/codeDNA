@@ -32,10 +32,9 @@ const sections: DocumentSection[] = [
     <p>CodeDNA works best with JavaScript and TypeScript projects using the Next.js App Router. Other JavaScript and TypeScript apps may produce incomplete maps or few lessons. Unsupported languages, runtime decisions, and database rules can leave gaps. Findings from static analysis are leads to investigate, not proof of a bug or a security audit.</p>
   </> },
   { id: 'testing', title: 'Check whether flows work', content: <>
-    <p>Reading a repository and testing a running app are different actions. Use <strong>Testing</strong> to inspect available runs, cases, screenshots, and failures.</p>
-    <ul><li><strong>On your computer:</strong> the CLI can run project tests and browser checks. Look-only mode avoids submitting application forms. A configured test account can still be used to sign in during journeys.</li><li><strong>Full tests:</strong> <code>--for-real</code> can submit data and change the target app. Use a test environment and an account intended for tests. Review the plan before approving.</li><li><strong>On the hosted site:</strong> testing starts a configured CodeDNA workflow in your repository’s GitHub Actions. CodeDNA’s hosted server does not run a browser against your app.</li></ul>
-    <p>For hosted tests, connect the GitHub App when available, or use a fine-grained token scoped to the intended repository with Actions read and write access. The workflow must already exist; the <DocLink href="https://github.com/Dishan-dev/codeDNA/tree/main/apps/cli">CLI guide</DocLink> explains <code>codedna ci</code>.</p>
-    <p>Reports and screenshots can contain test data and page content. Review them before sharing. Disconnecting GitHub clears CodeDNA’s saved connection in this browser; revoke access on GitHub to invalidate it.</p>
+    <p>Enter an approved deployment’s HTTPS URL on the <DocLink href="/testing">Testing page</DocLink>. Playwright visits up to three pages, checks navigation, and inspects buttons and form fields. Form data stays unsubmitted.</p>
+    <p>For a local checkout, use <strong>Test my app</strong> in the CodeDNA VS Code extension or run <code>npx codedna-cli test</code> in your project folder. Use a test copy and test account for full checks that submit data.</p>
+    <p>Open <strong>Repository QA reports</strong> on a project’s Testing page to review saved runs, screenshots, and code references.</p>
   </> },
   { id: 'ai', title: 'Optional AI', content: <>
     <p>The core maps and lessons work without AI. The local AI helper is off by default and requires your own provider setup. Its consent dialog shows the question and code context before sending it to your chosen provider (Anthropic or Google Gemini); you can choose to remember consent for that tab.</p>

@@ -7,12 +7,12 @@ export const QA_WORKFLOW_FILE = 'codedna-qa.yml';
 export const QA_ARTIFACT_NAME = 'codedna-qa';
 
 /**
- * The GitHub Actions workflow that runs CodeDNA QA automatically: after every successful deploy
+ * The GitHub Actions workflow that runs Playwright checks after every successful deploy
  * (Vercel, Netlify and others report deployments to GitHub), every night, and by hand. It runs
  * on GitHub's machines for the repo's owner — never on CodeDNA's servers.
  */
 export function qaWorkflowYaml(source: { repository: string; ref: string } = CODEDNA_SOURCE): string {
-  return `# CodeDNA QA: tries every user flow of your deployed site in a real browser.
+  return `# CodeDNA QA checks deployed user journeys and features with Playwright.
 # Made by “codedna ci”.
 #
 # It runs after each successful deployment (Vercel, Netlify and others report them to GitHub),
@@ -67,11 +67,18 @@ jobs:
     timeout-minutes: 30
     env:
       APP_URL: \${{ inputs.url || github.event.deployment_status.environment_url || github.event.deployment_status.target_url || vars.CODEDNA_QA_URL }}
-      INTERACT: \${{ inputs.interact || vars.CODEDNA_QA_INTERACT == 'true' }}
+      INTERACT: \${{ (github.event_name == 'workflow_dispatch' && inputs.interact) || (github.event_name != 'workflow_dispatch' && vars.CODEDNA_QA_INTERACT == 'true') }}
       BYPASS: \${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
       CODEDNA_QA_EMAIL: \${{ secrets.CODEDNA_QA_EMAIL }}
       CODEDNA_QA_PASSWORD: \${{ secrets.CODEDNA_QA_PASSWORD }}
     steps:
+      - name: Check the deployment URL
+        run: |
+          if [[ "$APP_URL" != https://* ]]; then
+            echo "::error::Set an HTTPS deployment URL in the workflow input or CODEDNA_QA_URL."
+            exit 1
+          fi
+
       - name: Check out your app
         uses: actions/checkout@v4
         with:
@@ -92,19 +99,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: pnpm
+          cache-dependency-path: codedna-tool/pnpm-lock.yaml
 
       - name: Build CodeDNA
         working-directory: codedna-tool
         run: pnpm install --frozen-lockfile --filter "codedna..." && pnpm --filter "codedna..." build
 
-      - name: Test every flow
+      - name: Install Playwright Chromium
+        working-directory: codedna-tool
+        run: pnpm --filter codedna exec playwright-core install --with-deps chromium
+
+      - name: Run Playwright journeys and feature checks
         run: |
-          if [ -z "$APP_URL" ]; then
-            echo "::notice::No site address. Set the CODEDNA_QA_URL variable, or run this by hand with one."
-            exit 0
-          fi
-          args=(qa app --url "$APP_URL" --only journeys,flows --yes --github "$GITHUB_REPOSITORY" --markdown codedna-qa.md)
-          if [ "$INTERACT" = "true" ]; then args+=(--interact); fi
+          args=(test app --url "$APP_URL" --only journeys,flows --yes --github "$GITHUB_REPOSITORY" --markdown codedna-qa.md)
+          if [ "$INTERACT" = "true" ]; then args+=(--for-real); fi
           if [ -n "$BYPASS" ]; then args+=(--header "x-vercel-protection-bypass: $BYPASS"); fi
           node codedna-tool/apps/cli/dist/cli.js "\${args[@]}"
 

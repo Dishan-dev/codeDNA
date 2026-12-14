@@ -36,7 +36,7 @@ export default function config(phase) {
     },
     // Server-only engine packages run as plain Node modules: the analysis worker is a separate
     // file that bundling would break, and the TypeScript compiler is too big to bundle.
-    serverExternalPackages: ['@codedna/core', '@codedna/github', '@codedna/node', 'typescript'],
+    serverExternalPackages: ['@codedna/core', '@codedna/github', '@codedna/node', 'playwright-core', 'typescript'],
     // pnpm links workspace packages from outside node_modules, which Next would otherwise bundle
     // anyway; load them from disk with native import(). Vercel disables require(ESM), even on
     // recent Node versions, so CommonJS externals crash these routes before a handler can run.
