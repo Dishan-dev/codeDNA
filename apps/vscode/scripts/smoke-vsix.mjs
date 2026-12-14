@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { access, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -21,6 +22,7 @@ const launchedAt = performance.now();
 let phase = 'extract the VSIX';
 let appLog = '';
 let log = '';
+let tutorProvider;
 
 async function get(url) {
   for (let attempt = 1; ; attempt++) {
@@ -94,7 +96,16 @@ export default function Page() {
   await new Promise((done) => reserved.close(done));
 
   phase = 'start the packaged CodeDNA map';
-  const local = spawn(process.execPath, [entry, app, '--port', String(port), '--no-open', '--no-test'], { cwd: app, env, windowsHide: true });
+  const tutorRequests = [];
+  tutorProvider = createHttpServer(async (request, response) => {
+    let body = '';
+    for await (const chunk of request) body += chunk;
+    tutorRequests.push(body);
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ message: { content: JSON.stringify({ results: [{ id: 'p1', text: 'You press the button to open the panel.' }] }) } }));
+  });
+  await new Promise((resolve) => tutorProvider.listen(0, '127.0.0.1', resolve));
+  const localEnv = { ...env, CODEDNA_AI: 'on', CODEDNA_AI_PROVIDER: 'ollama', CODEDNA_AI_LIMIT: '10', OLLAMA_HOST: `http://127.0.0.1:${tutorProvider.address().port}` };
+  const local = spawn(process.execPath, [entry, app, '--port', String(port), '--no-open', '--no-test'], { cwd: app, env: localEnv, windowsHide: true });
   children.push(local);
   local.stdout.on('data', (data) => { log += data.toString(); });
   local.stderr.on('data', (data) => { log += data.toString(); });
@@ -119,9 +130,23 @@ export default function Page() {
   const bundle = await (await get(base + '/bundle/' + id)).json();
   assert.ok(bundle.learningPath?.startHere.length, 'The packaged CLI must supply the graph learning path.');
   assert.equal((await get(page + '/learn')).status, 200);
-  phase = 'start the deeper look-only browser run';
+  phase = 'check the packaged tutor with a local mock provider';
   const session = await (await get(base + '/qa-session/' + id)).json();
   assert.equal(session.deep, true);
+  const tutor = () => globalThis.fetch(base + '/ai/' + id, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-codedna-token': session.token, connection: 'close' },
+    body: JSON.stringify({ kind: 'explain-step', featureId: button.id, stepId: button.steps[0].id }),
+    signal: timeout,
+  }).then((response) => response.json());
+  const tutorFirst = await tutor();
+  assert.equal(tutorFirst.source, 'ai', JSON.stringify(tutorFirst));
+  assert.deepEqual(tutorFirst.reference, { file: button.entry.path, line: button.entry.highlightLine });
+  assert.equal((await tutor()).source, 'cache');
+  assert.equal(tutorRequests.length, 1);
+  assert.ok(tutorRequests[0].includes('Open panel') && !tutorRequests[0].includes('console.log'));
+
+  phase = 'start the deeper look-only browser run';
   const endpoint = base + '/qa-run/' + id;
   const started = await globalThis.fetch(endpoint, {
     method: 'POST',
@@ -161,10 +186,14 @@ export default function Page() {
   const files = (await readdir(tourDir)).filter((file) => file.endsWith('.tour'));
   const tours = await Promise.all(files.map(async (file) => JSON.parse(await readFile(join(tourDir, file), 'utf8'))));
   assert.equal(tours.find((tour) => tour.title === feature.title)?.steps[0]?.file, feature.entry.path);
-  console.log('Verified the packaged CLI, mobile navigation, accessibility, and both exports in ' + ((performance.now() - launchedAt) / 1000).toFixed(1) + ' seconds.');
+  console.log('Verified the packaged tutor, CLI, mobile navigation, accessibility, and both exports in ' + ((performance.now() - launchedAt) / 1000).toFixed(1) + ' seconds.');
 } catch (error) {
   throw new Error('Could not ' + phase + '.\n' + appLog + '\n' + log.slice(-3_000), { cause: error });
 } finally {
+  if (tutorProvider?.listening) {
+    tutorProvider.closeAllConnections();
+    await new Promise((resolve) => tutorProvider.close(resolve));
+  }
   for (const child of children.reverse()) {
     if (child.exitCode !== null || child.signalCode !== null) continue;
     const stopped = once(child, 'exit').catch(() => undefined);

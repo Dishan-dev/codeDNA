@@ -1,13 +1,14 @@
 'use client';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { Icon } from '@codedna/learn-ui';
-import { AI_MAX_TEXT, aiPromptFor, type AiAsk, type AiPrompt, type Feature } from '@codedna/shared';
+import { AI_MAX_TEXT, aiPromptFor, type AiAsk, type AiAskResult, type AiPrompt, type Feature } from '@codedna/shared';
 import { useAi, type AiState } from '@/lib/ai';
 import { cn } from '@/lib/utils';
 import { useRepo } from './repo-shell';
 import { focus } from './ui';
 
-const CONSENT_KEY = 'codedna:ai-consent';
+const CONSENT_KEY = 'codedna:tutor-facts-consent';
 const consented = () => {
   try {
     return window.sessionStorage.getItem(CONSENT_KEY) === '1';
@@ -53,26 +54,21 @@ function HowToTurnOn({ ai }: { ai: AiState }) {
       <pre className="overflow-x-auto rounded-lg border border-line bg-code p-3 font-mono text-[12.5px]" tabIndex={0}>
         {'export ANTHROPIC_API_KEY=sk-ant-…   # or GEMINI_API_KEY=…\nnpx codedna-cli'}
       </pre>
-      <p className="text-[13px] text-muted">Every request shows exactly what will be sent and asks first. Everything else in CodeDNA works without AI.</p>
+      <p className="text-[13px] text-muted">Review the traced facts and your question before sending. Everything else in CodeDNA works without AI.</p>
     </div>
   );
 }
 
-/** The consent dialog: the exact text and code that would leave this computer. */
+/** Preview the facts and learner context that the local tutor sends. */
 function Consent({ prompt, model, provider, onSend, onCancel }: { prompt: AiPrompt; model?: string; provider?: string; onSend: (remember: boolean) => void; onCancel: () => void }) {
   const [remember, setRemember] = useState(false);
   return (
     <>
       <p className="mt-2 text-[14.5px] leading-relaxed text-ink/90">
-        {`This will be sent to ${provider ?? 'Anthropic'}${model ? ` (${model})` : ''} with your API key, straight from your computer. Nothing else is sent.`}
+        {`The traced facts and your message go to ${provider ?? 'your provider'}${model ? ` (${model})` : ''}.`}
       </p>
-      {prompt.code.length ? (
-        <p className="mt-3 text-[13px] font-medium text-ink">
-          {`Code included: ${prompt.code.map((code) => `${code.path} lines ${code.startLine}–${code.endLine}`).join(', ')}`}
-        </p>
-      ) : null}
       <details className="mt-3" open>
-        <summary className={cn('cursor-pointer text-[13px] font-medium text-accent', focus)}>The exact message</summary>
+        <summary className={cn('cursor-pointer text-[13px] font-medium text-accent', focus)}>Traced facts and your message</summary>
         <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-code p-3 font-mono text-[12px] leading-5" tabIndex={0}>
           {prompt.user}
         </pre>
@@ -92,18 +88,20 @@ function Consent({ prompt, model, provider, onSend, onCancel }: { prompt: AiProm
           Cancel
         </button>
         <button type="button" onClick={() => onSend(remember)} className={cn('min-h-[44px] rounded-xl bg-accent px-4 text-[14px] font-medium text-on-accent shadow-card hover:bg-accent/90', focus)}>
-          {provider === 'Google Gemini' ? 'Send to Gemini' : 'Send to Claude'}
+          Send to AI helper
         </button>
       </div>
     </>
   );
 }
 
-function Answer({ text, onClose }: { text: string; onClose: () => void }) {
+function Answer({ result, onClose }: { result: Exclude<AiAskResult, { problem: string }>; onClose: () => void }) {
+  const { base } = useRepo();
+  const { text, source, reason, reference } = result;
   return (
     <div className="mt-3 rounded-xl border border-accent/30 bg-accent-soft/40 p-4" aria-live="polite">
       <p className="flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-wider text-accent">
-        <Icon name="star" className="h-3.5 w-3.5" /> AI helper
+        <Icon name={source === 'template' ? 'code' : 'star'} className="h-3.5 w-3.5" /> {source === 'template' ? 'From the traced code' : 'AI helper'}
       </p>
       <div className="mt-1.5 space-y-2 text-[14.5px] leading-relaxed text-ink">
         {text.split(/\n{2,}/).map((part, index) => (
@@ -112,8 +110,9 @@ function Answer({ text, onClose }: { text: string; onClose: () => void }) {
           </p>
         ))}
       </div>
+      {reference ? <Link href={`${base}/file/${reference.file.split('/').map(encodeURIComponent).join('/')}`} className={cn('mt-2 block text-[12.5px] text-accent underline-offset-4 hover:underline', focus)}>{`${reference.file}, line ${reference.line}`}</Link> : null}
       <div className="mt-2 flex items-center justify-between gap-2">
-        <p className="text-[12px] text-muted">Written by AI: it can be wrong. Check it against the code.</p>
+        {source === 'template' && reason ? <p className="text-[12px] text-muted">{reason}</p> : null}
         <button type="button" onClick={onClose} className={cn('text-[12.5px] font-medium text-accent hover:underline', focus)}>
           Hide
         </button>
@@ -132,7 +131,7 @@ export function useAiAsk() {
   const [pending, setPending] = useState<{ ask: AiAsk; prompt: AiPrompt } | undefined>();
   const [help, setHelp] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState<string>();
+  const [answer, setAnswer] = useState<Exclude<AiAskResult, { problem: string }>>();
   const [problem, setProblem] = useState<string>();
 
   const send = async (ask: AiAsk) => {
@@ -140,7 +139,7 @@ export function useAiAsk() {
     setProblem(undefined);
     const result = await ai.ask(ask);
     setBusy(false);
-    if ('text' in result) setAnswer(result.text);
+    if ('text' in result) setAnswer(result);
     else setProblem(result.problem);
   };
   const start = (ask: AiAsk) => {
@@ -193,7 +192,7 @@ export function useAiAsk() {
           {problem}
         </p>
       ) : null}
-      {answer ? <Answer text={answer} onClose={() => setAnswer(undefined)} /> : null}
+      {answer ? <Answer result={answer} onClose={() => setAnswer(undefined)} /> : null}
     </>
   );
   return { ai, start, busy, view };

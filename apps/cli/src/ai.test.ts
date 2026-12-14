@@ -2,13 +2,21 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { resetExplainCache } from '@codedna/node';
 import { AI_MODEL, aiPromptFor, learningWordingFacts, type RepoBundle } from '@codedna/shared';
 import { aiStatusOf, createAiHelper, createExploreDecider, replyText } from './ai.js';
 import { vetDecision, type ExploreSnapshot } from './qa/explore-runner.js';
 
 const bundle = JSON.parse(readFileSync(join(fileURLToPath(new URL('.', import.meta.url)), '..', '..', 'web', 'public', 'starters', 'snackshop.json'), 'utf8')) as RepoBundle;
 const order = bundle.features.find((feature) => feature.title === 'Place order')!;
+const reworded = (text: string) => JSON.stringify({ results: [{ id: 'p1', text }] });
+
+beforeEach(() => resetExplainCache());
+
+function requestPacket(message: string): unknown {
+  return (JSON.parse(message.slice(message.indexOf('['), message.indexOf('\n\nFor each packet'))) as unknown[])[0];
+}
 
 /** Records requests and answers like the API would, so nothing leaves the machine in tests. */
 function fakeClient(reply: { text?: string; stop_reason?: string; usage?: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number } }) {
@@ -83,25 +91,31 @@ describe('the AI helper', () => {
     expect(aiStatusOf({ GEMINI_API_KEY: 'g', CODEDNA_AI: 'off' }).enabled).toBe(false);
   });
 
-  it('asks Gemini when only a Gemini key is set', async () => {
-    const { fetch, requests } = fakeGemini({ text: 'It checks you are signed in.' });
+  it('uses Gemini’s checked response and caches it with its traced source', async () => {
+    const { fetch, requests } = fakeGemini({ text: reworded('It checks you are signed in.') });
     const helper = createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fetch);
     const step = order.steps.find((item) => item.concepts.includes('authentication'))!;
-    expect(await helper.ask({ kind: 'explain-step', featureId: order.id, stepId: step.id })).toEqual({ text: 'It checks you are signed in.' });
-    const shown = aiPromptFor(bundle, { kind: 'explain-step', featureId: order.id, stepId: step.id }) as { system: string; user: string };
-    expect(requests[0]).toMatchObject({ systemInstruction: { parts: [{ text: shown.system }] }, contents: [{ role: 'user', parts: [{ text: shown.user }] }] });
-    expect(await createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fakeGemini({ status: 400 }).fetch).ask({ kind: 'explain-step', featureId: order.id, stepId: step.id })).toMatchObject({ problem: expect.stringContaining('Gemini') });
+    const ask = { kind: 'explain-step', featureId: order.id, stepId: step.id } as const;
+    expect(await helper.ask(ask)).toEqual({ text: 'It checks you are signed in.', source: 'ai', reference: { file: step.code.path, line: step.code.highlightLine } });
+    expect(await helper.ask(ask)).toMatchObject({ source: 'cache' });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ generationConfig: { responseMimeType: 'application/json' } });
+    resetExplainCache();
+    expect(await createAiHelper(bundle, { GEMINI_API_KEY: 'g' }, undefined, undefined, fakeGemini({ status: 400 }).fetch).ask(ask)).toMatchObject({ source: 'template', text: step.plain, reason: expect.stringContaining('Gemini') });
   });
 
-  it('sends exactly the prompt the consent dialog shows', async () => {
-    const { client, requests } = fakeClient({ text: 'It checks you are signed in, like a doorman.' });
+  it('sends the same traced facts and instructions shown before consent', async () => {
+    const { client, requests } = fakeClient({ text: reworded('It checks you are signed in, like a doorman.') });
     const helper = createAiHelper(bundle, { ANTHROPIC_API_KEY: 'k' }, client);
     const step = order.steps.find((item) => item.concepts.includes('authentication'))!;
     const answer = await helper.ask({ kind: 'explain-step', featureId: order.id, stepId: step.id });
-    expect(answer).toEqual({ text: 'It checks you are signed in, like a doorman.' });
+    expect(answer).toMatchObject({ text: 'It checks you are signed in, like a doorman.', source: 'ai' });
     const shown = aiPromptFor(bundle, { kind: 'explain-step', featureId: order.id, stepId: step.id });
-    expect('problem' in shown).toBe(false);
-    expect(requests[0]).toMatchObject({ model: AI_MODEL, system: (shown as { system: string }).system, messages: [{ role: 'user', content: (shown as { user: string }).user }], fallbacks: 'default' });
+    if ('problem' in shown) throw new Error(shown.problem);
+    expect(requests[0]).toMatchObject({ model: AI_MODEL, system: shown.system, fallbacks: 'default' });
+    const message = (requests[0]!.messages as { content: string }[])[0]!.content;
+    expect(requestPacket(message)).toMatchObject({ facts: shown.packet.facts });
+    expect(message).not.toContain('excerpt');
   });
 
   it('refuses asks it can’t build, and says when the model declined', async () => {
@@ -110,8 +124,27 @@ describe('the AI helper', () => {
     expect(await helper.ask({ kind: 'ask-line', path: 'nope.ts', line: 1 })).toEqual({ problem: 'CodeDNA doesn’t show that line, so it can’t be asked about.' });
     expect(await helper.ask({ kind: 'explain-back', featureId: order.id, text: '' })).toEqual({ problem: 'Write your explanation first.' });
     expect(requests).toHaveLength(0);
-    expect(await helper.ask({ kind: 'explain-back', featureId: order.id, text: 'It saves the order.' })).toEqual({ problem: 'The AI helper declined to answer this one.' });
-    expect(await createAiHelper(bundle, {}, client).ask({ kind: 'explain-back', featureId: order.id, text: 'x' })).toMatchObject({ problem: expect.stringContaining('ANTHROPIC_API_KEY') });
+    expect(await helper.ask({ kind: 'explain-back', featureId: order.id, text: 'It saves the order.' })).toMatchObject({ source: 'template', reason: 'The AI declined to answer this one.' });
+    expect(await createAiHelper(bundle, {}, client).ask({ kind: 'explain-back', featureId: order.id, text: 'x' })).toMatchObject({ source: 'template', reason: expect.stringContaining('ANTHROPIC_API_KEY') });
+  });
+
+  it('checks tutor feedback against the trace and keeps learner claims out of its evidence', async () => {
+    const env = { GEMINI_API_KEY: 'g' };
+    const credential = `github_pat_${'example_'.repeat(8)}`;
+    const ask = { kind: 'explain-back', featureId: order.id, text: `Does it use fakeHandler? ${credential}` } as const;
+    const accepted = fakeGemini({ text: reworded('Step 1 starts with the order form. What happens after you send it?') });
+    const helper = createAiHelper(bundle, env, undefined, undefined, accepted.fetch);
+    expect(await helper.ask(ask)).toMatchObject({ source: 'ai', reference: { file: order.steps[0]!.code.path, line: order.steps[0]!.code.highlightLine } });
+    const request = JSON.stringify(accepted.requests[0]);
+    expect(request).toContain('[hidden secret]');
+    expect(request).not.toContain(credential);
+    for (const [text, reason] of [['Step 99 saves the order.', 'traced step'], ['Step 1 calls fakeHandler().', 'traced facts']] as const) {
+      const rejected = fakeGemini({ text: reworded(text) });
+      // Use a different question so the accepted wording cannot be served from the cache.
+      const answer = await createAiHelper(bundle, env, undefined, undefined, rejected.fetch).ask({ ...ask, text: `${ask.text} Review the ${reason}.` });
+      expect(answer).toMatchObject({ source: 'template', reason: expect.stringContaining(reason) });
+      expect(rejected.requests).toHaveLength(1);
+    }
   });
 
   it('marks an answer cut short', () => {

@@ -118,15 +118,16 @@ describe('bug lessons', () => {
 
 describe('AI prompts', () => {
   const bundle = { features: [signup], plan: { conceptUses: [] } };
-  it('checks asks and builds prompts only from code CodeDNA already shows', () => {
+  it('builds a tutor packet from traced facts without sending the excerpt or a credential', () => {
     expect(readAiAsk({ kind: 'ask-line', path: 'app/actions.ts', line: 8 })).toEqual({ kind: 'ask-line', path: 'app/actions.ts', line: 8 });
     expect(readAiAsk({ kind: 'explain-back', featureId: 'f1', text: 'x'.repeat(3000) })).toContain('under');
-    const line = aiPromptFor(bundle, { kind: 'ask-line', path: 'app/actions.ts', line: 8, question: 'Why await?' });
-    expect('problem' in line).toBe(false);
-    expect((line as { user: string }).user).toContain('await prisma.user.create({ data });');
-    expect((line as { user: string }).user).toContain('Their question: Why await?');
+    const fakeToken = `github_pat_${'example_'.repeat(8)}`;
+    const line = aiPromptFor(bundle, { kind: 'ask-line', path: 'app/actions.ts', line: 8, question: `Why await? ${fakeToken}` });
+    expect(line).toMatchObject({ packet: { facts: { action: 'Saves a new user', file: 'app/actions.ts', line: 8, requestedLine: 8 }, context: 'Why await? [hidden secret]' } });
+    expect(JSON.stringify(line)).not.toContain('await prisma.user.create({ data });');
+    expect(JSON.stringify(line)).not.toContain(fakeToken);
     expect(aiPromptFor(bundle, { kind: 'ask-line', path: 'app/secret.ts', line: 1 })).toEqual({ problem: 'CodeDNA doesn’t show that line, so it can’t be asked about.' });
     const back = aiPromptFor(bundle, { kind: 'explain-back', featureId: 'f1', text: 'It saves the user.' });
-    expect((back as { user: string }).user).toContain('4. Saves a new user');
+    expect(back).toMatchObject({ packet: { facts: { steps: expect.arrayContaining([expect.objectContaining({ number: 4, action: 'Saves a new user' })]) }, context: 'It saves the user.' } });
   });
 });
