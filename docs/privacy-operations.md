@@ -21,7 +21,7 @@ Review the policy's purposes, legal bases, providers, international processing, 
 | Area | Actual behavior | Source |
 | --- | --- | --- |
 | Hosted imports | Public repository files are downloaded, analyzed, and included in a bundle. The bundle API requires no login. | `apps/web/lib/server/github-import.ts`, `apps/web/app/api/github/bundle/[id]/route.ts` |
-| Import cache | In-memory map plus JSON files in the host's temporary directory. No scheduled TTL deletion. The ten-minute reuse window is not a retention limit. | `apps/web/lib/server/github-import.ts` |
+| Import cache | Vercel Runtime Cache entries are set to expire after about one day. Single-server installs use memory and temporary files. The ten-minute reuse window controls repeated imports. | `apps/web/lib/server/github-import.ts`, `apps/web/lib/server/github-bundle-cache.ts` |
 | Rate limits | Forwarded IP address used as the visitor key; timestamps and keys remain in process memory with pruning on use. | `apps/web/app/api/github/import/route.ts`, `apps/web/lib/server/github-import.ts` |
 | Progress and recent projects | IndexedDB and local storage. Removing a project card does not remove its lessons, tokens, or server cache. | `apps/web/lib/progress-store.ts`, `apps/web/lib/projects.ts` |
 | GitHub sign-in | Ten-minute HttpOnly state cookie; server exchanges the authorization code and hands the user token to the browser. | `apps/web/app/api/github/auth/` |
