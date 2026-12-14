@@ -119,6 +119,48 @@ describe('explain()', () => {
     expect(await explain(packet, { provider: answering(200, { promptFeedback: { blockReason: 'SAFETY' } }), limit: 5 })).toMatchObject({ reason: 'The AI declined to answer this one.' });
   });
 
+  it('shows the traced explanation immediately when busy Gemini requests a long wait', async () => {
+    let calls = 0;
+    const mockFetch: typeof fetch = async () => {
+      calls += 1;
+      return new Response(null, { status: 503, headers: { 'Retry-After': '120' } });
+    };
+    const provider = geminiProvider('test-key', 'gemini-3.6-flash', mockFetch);
+    const result = await explain(packet, { provider, limit: 5 });
+    expect(result).toEqual({ source: 'template', text: packet.template, reason: 'Gemini is temporarily unavailable (503). Try again in a moment.' });
+    const other = { ...packet, facts: { ...packet.facts, usedInFlows: ['Edit order'] } };
+    expect(await explain(other, { provider, limit: 5 })).toMatchObject({ source: 'template', reason: result.source === 'template' && result.reason });
+    expect(calls).toBe(1);
+  });
+
+  it('falls back with a timeout message when a Gemini response body stalls', async () => {
+    const mockFetch: typeof fetch = async () => new Response(new ReadableStream({
+      start(controller) {
+        controller.error(new DOMException('The response exceeded its deadline', 'TimeoutError'));
+      },
+    }));
+    const provider = geminiProvider('test-key', 'gemini-3.6-flash', mockFetch);
+    expect(await explain(packet, { provider, limit: 5 })).toEqual({
+      source: 'template',
+      text: packet.template,
+      reason: 'Gemini took too long to answer. Try again in a moment.',
+    });
+  });
+
+  it.each([
+    ['ENOTFOUND', 'could not resolve the Gemini API address'],
+    ['SELF_SIGNED_CERT_IN_CHAIN', 'could not establish a secure connection to Gemini'],
+  ])('reports Gemini connection errors safely (%s)', async (code, message) => {
+    const mockFetch: typeof fetch = async () => {
+      const cause = Object.assign(new Error('private connection diagnostics'), { code });
+      throw new TypeError('fetch failed', { cause });
+    };
+    const provider = geminiProvider('test-key', 'gemini-3.6-flash', mockFetch);
+    const result = await explain(packet, { provider, limit: 5 });
+    expect(result).toMatchObject({ source: 'template', reason: expect.stringContaining(message) });
+    expect(JSON.stringify(result)).not.toContain('private connection diagnostics');
+  });
+
   it('picks the provider from the environment, off by default without a key', () => {
     expect(explainProviderFrom({ GEMINI_API_KEY: 'g' })).toMatchObject({ provider: { kind: 'gemini', model: 'gemini-3.6-flash' }, label: 'Google Gemini (gemini-3.6-flash)' });
     expect(explainProviderFrom({ GOOGLE_API_KEY: 'g', CODEDNA_GEMINI_MODEL: 'gemini-3.8-flash' }, {})).toMatchObject({ provider: { kind: 'gemini', model: 'gemini-3.8-flash' } });

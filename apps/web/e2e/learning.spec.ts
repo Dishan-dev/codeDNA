@@ -260,9 +260,13 @@ test('Learn opens a lesson directly and shows its traced explanation before the 
   const overview = page.getByRole('region', { name: 'What happens in this flow' });
   await expect(overview.getByRole('listitem').first()).toContainText('Step 1');
   await overview.getByRole('button', { name: 'Ask AI to explain this flow' }).click();
-  const settings = page.getByRole('dialog', { name: 'Turn on the AI helper' });
-  await expect(settings).toContainText('GEMINI_API_KEY');
-  await settings.getByRole('button', { name: 'Close', exact: true }).last().click();
+  const settings = page.getByRole('dialog', { name: 'Open a local CodeDNA session' });
+  await settings.getByRole('button', { name: 'PowerShell', exact: true }).click();
+  await expect(settings).toContainText('$env:GEMINI_API_KEY');
+  await expect(settings).toContainText('npx.cmd codedna-cli --no-test');
+  await settings.getByText('Running from the CodeDNA source checkout?').click();
+  await expect(settings.getByText(/pnpm\.cmd codedna.*--no-test/)).toBeVisible();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(overview.getByRole('listitem').first()).toBeVisible();
 });
 
