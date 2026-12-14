@@ -73,7 +73,7 @@ describe('QA reports', () => {
 
 describe('QA targets', () => {
   it('tells the learner’s own machine from a deployed site, and refuses unsafe addresses', async () => {
-    const { qaTargetOf, ownerFileAllows, qaWorkflowYaml } = await import('./index.js');
+    const { qaDeployedTargetOf, qaTargetOf, ownerFileAllows, qaWorkflowYaml } = await import('./index.js');
     expect(qaTargetOf('http://localhost:3000/')).toEqual({ kind: 'local', url: 'http://localhost:3000', origin: 'http://localhost:3000' });
     expect(qaTargetOf('https://my-app.vercel.app/shop/')).toEqual({ kind: 'deployed', url: 'https://my-app.vercel.app/shop', origin: 'https://my-app.vercel.app' });
     expect(qaTargetOf('http://192.168.1.20:8080')).toMatchObject({ kind: 'deployed' });
@@ -82,12 +82,20 @@ describe('QA targets', () => {
     expect(qaTargetOf('https://user:pw@example.com')).toHaveProperty('problem');
     expect(qaTargetOf('file:///etc/passwd')).toHaveProperty('problem');
     expect(qaTargetOf('not a url')).toHaveProperty('problem');
+    expect(qaDeployedTargetOf('https://my-app.vercel.app/shop/')).toEqual(qaTargetOf('https://my-app.vercel.app/shop/'));
+    for (const url of ['', 'http://localhost:3000', 'https://localhost.', 'https://127.0.0.2', 'https://192.168.0.20', 'http://example.com']) {
+      expect(qaDeployedTargetOf(url)).toHaveProperty('problem');
+    }
     expect(ownerFileAllows('# hello\n  CodeDNA: allow-testing  \n')).toBe(true);
     expect(ownerFileAllows('codedna: allow-testing-please')).toBe(false);
-    expect(qaWorkflowYaml()).toContain('repository: Dishan-dev/codeDNA');
+    const workflow = qaWorkflowYaml();
+    expect(workflow).toContain('repository: Dishan-dev/codeDNA');
+    expect(workflow).toContain('playwright-core install --with-deps chromium');
+    expect(workflow).toContain('--only journeys,flows');
+    expect(workflow).toContain("github.event_name != 'workflow_dispatch' && vars.CODEDNA_QA_INTERACT == 'true'");
     // The artifact holds the report and screenshots only, never the rest of .codedna (a saved test account).
-    expect(qaWorkflowYaml()).toContain('app/.codedna/qa-report.json');
-    expect(qaWorkflowYaml()).toContain('app/.codedna/qa/**/*.jpg');
-    expect(qaWorkflowYaml()).not.toMatch(/path: app\/.codedna\s*$/m);
+    expect(workflow).toContain('app/.codedna/qa-report.json');
+    expect(workflow).toContain('app/.codedna/qa/**/*.jpg');
+    expect(workflow).not.toMatch(/path: app\/.codedna\s*$/m);
   });
 });

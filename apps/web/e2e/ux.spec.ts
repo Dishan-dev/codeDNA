@@ -60,5 +60,5 @@ test('What to fix, before any test, says what to do next', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Quality' })).toBeVisible();
   await page.goBack();
   await page.getByRole('link', { name: 'Test your app' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Testing' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Test a deployed site' })).toBeVisible();
 });

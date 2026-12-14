@@ -19,7 +19,8 @@ import { journeyViews, useJourneys } from '@/lib/qa-journeys';
 import { cn } from '@/lib/utils';
 import { BugLessonCard } from './bug-lessons';
 import { JourneysView } from './journeys-view';
-import { ConfirmSend, QaRunPanel, useRunSettings, whyNoRun } from './qa-run-panel';
+import { DeployedUiCheck } from './deployed-ui-check';
+import { ConfirmSend, LoadQaReport, QaRunPanel, useRunSettings, whyNoRun } from './qa-run-panel';
 import { StationInfo } from './network-panel';
 import { useRepo } from './repo-shell';
 import { TransitMap, type Lens } from './transit-map';
@@ -378,7 +379,7 @@ function CaseDetail({
             </figcaption>
           </figure>
         ) : (
-          <p className="text-[12.5px] text-muted">{`A screenshot was saved as .codedna/qa/${check.screenshot} (in your project, or in the CI run’s codedna-qa download). Open the project with “codedna” to see it here; runs started with Test all flows show the screenshots of what broke.`}</p>
+          <p className="text-[12.5px] text-muted">{`A screenshot was saved as .codedna/qa/${check.screenshot} in your project or in the GitHub run’s codedna-qa download.`}</p>
         )
       ) : null}
     </div>
@@ -464,14 +465,33 @@ function TestsOnMap() {
 }
 
 /** Why one flow can't be tested from here right now, said next to its (disabled) button. */
-function runBlocked(live: { available: boolean; running: boolean }, target: Parameters<typeof whyNoRun>[1], source: string | undefined): string | undefined {
+function runBlocked(live: { available: boolean; running: boolean }, target: Parameters<typeof whyNoRun>[1]): string | undefined {
   if (live.available) return whyNoRun(live.running, target);
-  return source === 'github'
-    ? 'Testing one flow runs on your computer: open this project with “codedna”. Here, “Test all flows” above runs every flow on GitHub.'
-    : 'Testing runs on your computer: open this project with “codedna” to test it here.';
+  return 'Use the CodeDNA VS Code extension or CLI to test this flow from a local checkout.';
 }
 
 export function QaFlowsPage() {
+  const { bundle, qa } = useRepo();
+  const [reportsOpen, setReportsOpen] = useState<boolean>();
+  const showReports = reportsOpen ?? !!qa.report;
+  if (bundle.source === 'local') return <RepositoryQa />;
+  return (
+    <>
+      <PageHeader title="Test a deployed site" />
+      <div className="mt-6 max-w-3xl"><DeployedUiCheck /></div>
+      <details className="mt-5" open={showReports} onToggle={(event) => setReportsOpen(event.currentTarget.open)}>
+        <summary className="cursor-pointer rounded text-sm font-medium text-accent">Repository QA reports</summary>
+        <div className="mt-4">
+          <LoadQaReport />
+          {qa.origin === 'file' ? <button className="mt-2 text-[13px] text-accent hover:underline" type="button" onClick={qa.forget}>Forget the loaded report</button> : null}
+          {showReports ? <RepositoryQa reportOnly /> : null}
+        </div>
+      </details>
+    </>
+  );
+}
+
+function RepositoryQa({ reportOnly = false }: { reportOnly?: boolean }) {
   const { bundle, qa } = useRepo();
   const live = useLiveQa(bundle, qa.refresh);
   const settings = useRunSettings();
@@ -482,7 +502,7 @@ export function QaFlowsPage() {
   };
   const [asking, setAsking] = useState<RunAsk | undefined>();
   const [tab, setTabState] = useState<'journeys' | 'features'>('journeys');
-  // Remembered in this browser, so coming back (e.g. from GitHub's sign-in) keeps the same view.
+  // Keep the same report view when returning to Testing.
   useEffect(() => {
     try {
       if (window.localStorage.getItem('codedna:qa-tab') === 'features') setTabState('features');
@@ -555,14 +575,14 @@ export function QaFlowsPage() {
 
   return (
     <>
-      <PageHeader
+      {!reportOnly ? <PageHeader
         title="Testing"
       >
         Every user journey of the app, run live in a real browser the way a
         person would use it — and each feature on its own with empty, wrong,
         very long and doubled input. Where something breaks, the map shows the
         exact point: the button, the request and the server’s answer.
-      </PageHeader>
+      </PageHeader> : null}
 
       <Segmented
         className="mt-8"
@@ -578,7 +598,7 @@ export function QaFlowsPage() {
         <p className="mt-3 text-[13px] text-muted">{`Last run ${new Date(qa.report.createdAt).toLocaleString()}${qa.report.appUrl ? ` on ${qa.report.appUrl}` : ''}${qa.report.mode === 'look' ? ' (looked only)' : ''}.`}</p>
       ) : null}
 
-      <div className="mt-6">
+      {!reportOnly ? <div className="mt-6">
         <QaRunPanel
           live={live}
           settings={settings}
@@ -600,7 +620,7 @@ export function QaFlowsPage() {
             {runError}
           </p>
         ) : null}
-      </div>
+      </div> : null}
       <ConfirmSend
         open={!!asking}
         url={'url' in settings.target ? settings.target.url : settings.url}
@@ -812,7 +832,7 @@ export function QaFlowsPage() {
                         <button
                           type="button"
                           disabled={!live.available || live.running || 'problem' in settings.target}
-                          aria-describedby={runBlocked(live, settings.target, bundle.source) ? 'qa-flow-why' : undefined}
+                          aria-describedby={runBlocked(live, settings.target) ? 'qa-flow-why' : undefined}
                           onClick={() =>
                             requestRun({
                               kind: 'flows',
@@ -830,9 +850,9 @@ export function QaFlowsPage() {
                             : 'Look at this flow'}
                         </button>
                       ) : null}
-                      {!view.plan.unavailable && runBlocked(live, settings.target, bundle.source) ? (
+                      {!view.plan.unavailable && runBlocked(live, settings.target) ? (
                         <span id="qa-flow-why" className="basis-full text-right text-[12.5px] text-muted">
-                          {runBlocked(live, settings.target, bundle.source)}
+                          {runBlocked(live, settings.target)}
                         </span>
                       ) : null}
                     </div>
