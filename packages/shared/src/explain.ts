@@ -94,7 +94,7 @@ export function readExplainAsk(value: unknown): ExplainAsk | string {
 }
 
 /** Product and tech words that look like code names but are plain English in an answer. */
-const PLAIN_WORDS = new Set(['JavaScript', 'TypeScript', 'GitHub', 'GitLab', 'NextAuth', 'NextJS', 'PostgreSQL', 'MySQL', 'MongoDB', 'GraphQL', 'OpenAPI', 'YouTube', 'LinkedIn', 'PayPal', 'WordPress', 'iPhone', 'iPad', 'macOS', 'iOS', 'eBay', 'OAuth', 'Next.js', 'Node.js', 'Vue.js', 'e.g', 'i.e', 'JSON', 'HTML', 'CSS', 'HTTP', 'HTTPS', 'URL', 'API', 'SQL', 'ID', 'UI', 'OK']);
+const PLAIN_WORDS = new Set(['CodeDNA', 'JavaScript', 'TypeScript', 'GitHub', 'GitLab', 'NextAuth', 'NextJS', 'PostgreSQL', 'MySQL', 'MongoDB', 'GraphQL', 'OpenAPI', 'YouTube', 'LinkedIn', 'PayPal', 'WordPress', 'iPhone', 'iPad', 'macOS', 'iOS', 'eBay', 'OAuth', 'Next.js', 'Node.js', 'Vue.js', 'e.g', 'i.e', 'JSON', 'HTML', 'CSS', 'HTTP', 'HTTPS', 'URL', 'API', 'SQL', 'ID', 'UI', 'OK']);
 
 /**
  * Names a piece of text mentions that look like code: `code`, paths, routes, file names,
@@ -261,6 +261,8 @@ export function explainAsk(packet: Pick<FactPacket, 'kind'>): string {
       return 'Rewrite the template as one short task name that starts with a verb. Keep the same action. Use at most 72 characters and leave off ending punctuation.';
     case 'explain-step':
       return 'Explain the traced action in one or two beginner-friendly sentences. If its confidence is gap, say what CodeDNA could not follow.';
+    case 'explain-flow':
+      return 'In three to five short sentences, walk a beginner through the trigger, what the code checks or hands off, and the result where shown. Explain how the selected steps connect. Cite the key actions using “Step N” with the supplied numbers. Describe conditional steps as possibilities. If partial is true, say that CodeDNA could not trace the complete flow. Finish with one short thing to look for while watching the flow.';
     case 'ask-line':
       return 'Explain the traced fact nearest to the requested line. Use the learner’s question to focus the answer. If the fact is only nearby or has a gap, say what CodeDNA could not confirm about the requested line.';
     case 'explain-back':

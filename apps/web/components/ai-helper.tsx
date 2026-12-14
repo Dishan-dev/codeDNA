@@ -123,7 +123,7 @@ function Answer({ result, onClose }: { result: Exclude<AiAskResult, { problem: s
 
 /**
  * Asks the AI helper, with consent first. `makeAsk` runs at click time (so a text box's current
- * words are used). Renders nothing while the helper is switched off.
+ * words are used).
  */
 export function useAiAsk() {
   const { bundle } = useRepo();
@@ -199,12 +199,12 @@ export function useAiAsk() {
 }
 
 /** One "ask the AI" button with its consent, answer and problems below it. */
-export function AiAskButton({ label, makeAsk, className }: { label: string; makeAsk: () => AiAsk; className?: string }) {
+export function AiAskButton({ label, makeAsk, className, discoverable = false }: { label: string; makeAsk: () => AiAsk; className?: string; discoverable?: boolean }) {
   const { ai, start, busy, view } = useAiAsk();
-  if (!ai.on) return null;
+  if (!ai.on && !discoverable) return null;
   return (
     <div className={className}>
-      <button type="button" className={button} disabled={busy} onClick={() => start(makeAsk())}>
+      <button type="button" className={button} disabled={busy || ai.where === 'checking'} onClick={() => start(makeAsk())}>
         <Icon name="star" className="h-4 w-4" /> {label}
       </button>
       {view}
@@ -251,7 +251,7 @@ export function AiSettings() {
   const id = useId();
   const state =
     ai.where === 'ready'
-      ? `Ready on this computer${ai.model ? ` (${ai.provider ? `${ai.provider}, ` : ''}${ai.model})` : ''}. Each request shows what will be sent and asks first.`
+      ? `Ready on this computer${ai.model ? ` (${ai.provider ? `${ai.provider}, ` : ''}${ai.model})` : ''}. Review the traced facts before sending your first request.`
       : ai.where === 'checking'
         ? 'Checking…'
         : ai.where === 'hosted'
@@ -262,9 +262,9 @@ export function AiSettings() {
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p id={id} className="flex items-center gap-2 text-[15px] font-semibold text-ink">
-            <Icon name="star" className="h-4 w-4 text-accent" /> AI helper <span className="rounded-full bg-surface-2 px-2 py-0.5 text-[11.5px] font-medium text-muted">optional</span>
+            <Icon name="star" className="h-4 w-4 text-accent" /> More AI teaching tools
           </p>
-          <p className="mt-1 text-[13.5px] leading-relaxed text-muted">Friendlier explanations, feedback when you explain a feature back, and “ask about this line”. {state}</p>
+          <p className="mt-1 text-[13.5px] leading-relaxed text-muted">Show step explanations, feedback when you explain a flow back, and questions about individual lines. {state}</p>
         </div>
         <button
           type="button"

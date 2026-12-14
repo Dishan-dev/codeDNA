@@ -155,7 +155,11 @@ export function Home() {
         .map((part) => {
           const features = part.featureIds.map((id) => byId.get(id)).filter((feature): feature is Feature => !!feature);
           const main: FlowItem[] = uniqueFlows(features.filter(isMain))
-            .map(({ feature, count }) => ({ feature, count, health: healthOf(views.get(feature.id)?.state), locked: flowTrip(feature).needsSignIn, findings: findings.get(feature.id) ?? [] }))
+            .map(({ copies, count }) => {
+              const healthFor = (feature: Feature) => healthOf(views.get(feature.id)?.state);
+              const feature = copies.reduce((current, copy) => ORDER[healthFor(copy)] < ORDER[healthFor(current)] ? copy : current);
+              return { feature, count, health: healthFor(feature), locked: flowTrip(feature).needsSignIn, findings: findings.get(feature.id) ?? [] };
+            })
             .sort((a, b) => ORDER[a.health] - ORDER[b.health]);
           return { title: part.title, main, rest: features.filter((feature) => !isMain(feature)) };
         })

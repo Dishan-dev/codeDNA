@@ -67,24 +67,29 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
   useEffect(() => onClose(), [pathname, onClose]);
 
   const at = (path: string) => pathname.startsWith(`${base}${path}`);
-  const groups: { title: string; href?: string; items: NavItem[] }[] = [
+  const groups: { title: string; items: NavItem[] }[] = [
     {
       title: 'Your app',
       items: [
         { href: base, label: 'Home', icon: 'branch', active: pathname === base || at('/flow') || at('/story') || at('/file') || at('/map'), badge: flowsBroken ? `${flowsBroken} broken` : undefined, badgeTone: 'warning' },
-        { href: `${base}/access`, label: 'Who can do what', icon: 'lock', active: at('/access') },
-        { href: `${base}/qa`, label: 'Testing', icon: 'play', active: at('/qa') },
-        { href: `${base}/quality`, label: 'Quality', icon: 'check', active: at('/quality'), badge: risky ? String(risky) : undefined, badgeTone: 'warning' },
+        { href: `${base}/learn`, label: 'Learn', icon: 'book', active: at('/learn'), badge: bundle.plan.path.length ? `${done}/${bundle.plan.path.length}` : undefined, badgeTone: 'accent' },
       ],
     },
     {
-      title: 'More',
-      href: `${base}/more`,
+      title: 'Check the app',
       items: [
-        { href: `${base}/learn`, label: 'Learn', icon: 'book', active: at('/learn'), badge: bundle.plan.path.length ? `${done}/${bundle.plan.path.length}` : undefined, badgeTone: 'accent' },
+        { href: `${base}/qa`, label: 'Testing', icon: 'play', active: at('/qa') },
+        { href: `${base}/quality`, label: 'Quality', icon: 'check', active: at('/quality'), badge: risky ? String(risky) : undefined, badgeTone: 'warning' },
+        { href: `${base}/access`, label: 'Who can do what', icon: 'lock', active: at('/access') },
+      ],
+    },
+    {
+      title: 'Reference',
+      items: [
         { href: `${base}/code`, label: 'Code', icon: 'code', active: at('/code') },
         { href: `${base}/glossary`, label: 'Glossary', icon: 'lightbulb', active: at('/glossary') },
         { href: `${base}/developer`, label: 'Developer', icon: 'terminal', active: at('/developer') },
+        { href: `${base}/more`, label: 'AI settings', icon: 'star', active: at('/more') },
       ],
     },
   ];
@@ -148,14 +153,7 @@ function Sidebar({ bundle, base, status, flowsBroken, collapsed, onCollapse, ope
         <div className={cn('mt-4 flex-1 overflow-y-auto px-3 pb-4', !wide && 'lg:px-2')}>
           {groups.map((group) => (
             <div key={group.title} className="mb-5">
-              {group.href ? (
-                <Link href={group.href} aria-current={pathname === group.href ? 'page' : undefined} className={cn('mb-1.5 flex items-center justify-between rounded-md px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted hover:text-ink', pathname === group.href && 'text-ink', !wide && 'lg:sr-only', focus)}>
-                  {group.title}
-                  <span className="font-normal normal-case tracking-normal">See all</span>
-                </Link>
-              ) : (
-                <p className={cn('mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted', !wide && 'lg:sr-only')}>{group.title}</p>
-              )}
+              <p className={cn('mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted', !wide && 'lg:sr-only')}>{group.title}</p>
               {!wide ? <span className="mx-auto mb-2 hidden h-px w-8 bg-line lg:block" aria-hidden="true" /> : null}
               <ul className="relative space-y-0.5">
                 {/* The group is a line on a transit map: every page a station, the one you're on lit up. */}
