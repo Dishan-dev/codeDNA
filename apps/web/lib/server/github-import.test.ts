@@ -6,12 +6,13 @@ import { analyzeRepository } from '@codedna/core';
 import { AcquisitionError, type AcquisitionResult } from '@codedna/github';
 import type { RepositorySnapshot } from '@codedna/shared';
 import { loadFixture } from '../../../../packages/core/fixtures/load';
+import { createRuntimeBundleCache, type GitHubBundleCache } from './github-bundle-cache';
 import { createImporter, githubImportEnabled, toImportError, type ImportEvent } from './github-import';
 
 const dirs: string[] = [];
 afterEach(() => dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
-function setup(options: { env?: Record<string, string | undefined>; fail?: Error; cache?: boolean } = {}) {
+function setup(options: { env?: Record<string, string | undefined>; fail?: Error; cache?: boolean; sharedCache?: GitHubBundleCache } = {}) {
   let downloads = 0;
   let clock = 1_000_000;
   const cacheDir = options.cache === false ? undefined : mkdtempSync(join(tmpdir(), 'codedna-import-'));
@@ -26,6 +27,7 @@ function setup(options: { env?: Record<string, string | undefined>; fail?: Error
     analyze: async (snapshot) => analyzeRepository(snapshot),
     now: () => clock,
     cacheDir,
+    sharedCache: options.sharedCache,
     env: options.env ?? { NODE_ENV: 'development' },
   });
   return { importer, downloads: () => downloads, advance: (ms: number) => (clock += ms), cacheDir };
@@ -59,6 +61,29 @@ describe('GitHub import', () => {
     expect(downloads()).toBe(2);
     const restarted = createImporter({ cacheDir, env: { NODE_ENV: 'development' } });
     expect((await restarted.load('gh-acme-shop'))?.name).toBe('acme/shop');
+  });
+
+  it('opens a hosted import from a different instance with no local files or memory', async () => {
+    const values = new Map<string, unknown>();
+    const cache = {
+      get: async (key: string) => values.get(key) ?? null,
+      set: async (key: string, value: unknown) => void values.set(key, value),
+    };
+    const { importer } = setup({ cache: false, sharedCache: createRuntimeBundleCache(cache) });
+    const reader = createImporter({ cacheDir: undefined, sharedCache: createRuntimeBundleCache(cache) });
+    const { id } = await run(importer, 'https://github.com/acme/shop');
+
+    const bundle = await reader.load(id);
+    expect(bundle).toMatchObject({ id, source: 'github', name: 'acme/shop' });
+    expect(bundle?.plan.path).toHaveLength(4);
+    values.clear();
+    expect(await reader.load(id)).toBeUndefined();
+  });
+
+  it('reports a storage failure instead of completing an unreadable hosted import', async () => {
+    const sharedCache = createRuntimeBundleCache({ get: async () => null, set: async () => undefined });
+    const { importer } = setup({ cache: false, sharedCache });
+    await expect(run(importer, 'https://github.com/acme/shop')).rejects.toMatchObject({ code: 'bundle_cache_unavailable', status: 503 });
   });
 
   it('shares one download between identical imports running at the same time', async () => {

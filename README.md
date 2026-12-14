@@ -101,7 +101,7 @@ For hosted explanations, set `CODEDNA_HOSTED_AI=on` and add `GEMINI_API_KEY` as 
 
 ## Learn from a public GitHub repo
 
-Paste a link like `https://github.com/owner/repo` on the start page. The server downloads the repo at its current commit (its code is only read, never run), builds lessons and opens `/r/gh-<owner>-<repo>`. Imports are cached for 10 minutes per repo (and on disk in the system temp folder), limited to 5 per visitor every 10 minutes and 60 per hour overall, with at most 2 running at once.
+Paste a link like `https://github.com/owner/repo` on the start page. The server downloads the repo at its current commit (its code is only read, never run), builds lessons and opens `/r/gh-<owner>-<repo>`. Vercel imports store their lessons in the shared Runtime Cache for up to one day. Single-server installs use memory and the system temp folder. The importer reuses recent results for 10 minutes and allows 5 imports per visitor every 10 minutes and 60 per hour per instance, with at most 2 running at once.
 
 It is on with `pnpm dev` and with the CLI. On a public deployment it is **off** until you set:
 
