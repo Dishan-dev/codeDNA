@@ -6,7 +6,7 @@ import { PageHeader } from './ui';
 export function MorePage() {
   return (
     <>
-      <PageHeader title="AI settings">Choose how CodeDNA uses AI when you run it locally.</PageHeader>
+      <PageHeader title="AI settings">Choose how CodeDNA explains traced code.</PageHeader>
       <div className="mt-8 space-y-4">
         <AiSettings />
         <AiWordingSwitch />

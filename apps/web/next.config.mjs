@@ -18,6 +18,7 @@ export default function config(phase) {
     // Fixed at build time, so the edge middleware and the pages agree.
     env: { CODEDNA_DEVELOPER_MODE_ACTIVE: developerMode(phase) ? '1' : '0' },
     distDir: process.env.CODEDNA_DIST_DIR || (phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next'),
+    outputFileTracingIncludes: { '/api/ai/*': ['./public/starters/*.json'] },
     reactStrictMode: true,
     poweredByHeader: false,
     // Pages merged into Home keep working for links people already shared.

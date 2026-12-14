@@ -270,6 +270,31 @@ test('Learn opens a lesson directly and shows its traced explanation before the 
   await expect(overview.getByRole('listitem').first()).toBeVisible();
 });
 
+test('a hosted flow explanation uses the deployment tutor after consent', async ({ page }) => {
+  const starter = bundle();
+  const lesson = lessonTitled('Place order');
+  let asks = 0;
+  await page.route('**/api/ai/snackshop', (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true, provider: 'Google Gemini', model: 'gemini-3.1-flash-lite' } });
+    asks += 1;
+    expect(route.request().headers()['x-codedna-token']).toBeUndefined();
+    expect(route.request().postDataJSON()).toEqual({
+      ask: { kind: 'explain-flow', featureId: lesson.featureId }, consent: true,
+      snapshotId: starter.plan.snapshotId, revision: starter.revision ?? null,
+    });
+    return route.fulfill({ json: { source: 'ai', text: 'Step 1 starts with the order form.' } });
+  });
+  await page.goto(`/r/snackshop/learn/${lesson.id}`);
+  const overview = page.getByRole('region', { name: 'What happens in this flow' });
+  await overview.getByRole('button', { name: 'Ask AI to explain this flow' }).click();
+  const consent = page.getByRole('dialog', { name: 'Send this to the AI helper?' });
+  await expect(consent).toContainText('Google Gemini');
+  expect(asks).toBe(0);
+  await consent.getByRole('button', { name: 'Send to AI helper' }).click();
+  await expect(overview.getByText('Step 1 starts with the order form.')).toBeVisible();
+  expect(asks).toBe(1);
+});
+
 test('a local flow explanation waits for consent and shows the answer with its source', async ({ page }) => {
   const id = 'local-snackshop';
   const lesson = lessonTitled('Place order');
