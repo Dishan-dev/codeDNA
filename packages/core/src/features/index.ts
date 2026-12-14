@@ -2,7 +2,7 @@ import ts from 'typescript';
 import type { AnalysisDiagnostic, ConceptId, EntryKind, Feature, ImportEdge, PageRoute, Step } from '@codedna/shared';
 import type { AnalysisProgram } from '../graph/program.js';
 import { isFunctionNode, unwrap, type FunctionNode, type Resolver } from '../graph/resolve.js';
-import { codeRef, lineOf, type ParsedFile } from '../snapshot/parse.js';
+import { codeRef, type ParsedFile } from '../snapshot/parse.js';
 import { diagnostic } from '../snapshot/validate.js';
 import { code, EVENT_ATTRIBUTES, hash, humanize, short, triggerCaption } from './captions.js';
 import { nameFeatures } from './naming.js';
@@ -240,13 +240,19 @@ export function detectFeatures(
   const reached = new Set<ts.Node>();
   const env: TraceEnvironment = { program, resolver, findRoute, reached, answered: new Set() };
   const features: Feature[] = [];
+  const entriesAt = new Map<string, number>();
   let partial = false;
   /** The function each feature runs, for naming it afterwards. */
   const handlerNames = new Map<string, string>();
 
   const build = (entry: Entry): Feature | undefined => {
     const start = entry.node.getStart(entry.file.source);
-    const id = `feature:${entry.file.path}:${lineOf(entry.file.source, start)}:${entry.file.source.getLineAndCharacterOfPosition(start).character + 1}`;
+    const position = entry.file.source.getLineAndCharacterOfPosition(start);
+    const location = `feature:${entry.file.path}:${position.line + 1}:${position.character + 1}`;
+    // A control can have several events. Keep the original ID for its first entry so saved reports still match.
+    const occurrence = (entriesAt.get(location) ?? 0) + 1;
+    entriesAt.set(location, occurrence);
+    const id = occurrence === 1 ? location : `${location}:${occurrence}`;
     const trace = new TraceBuilder(env, id, { maxSteps, maxDepth });
     const root: TraceContext = { file: entry.file, side: entry.kind === 'route-handler' || entry.kind === 'server-action' ? 'server' : 'client', depth: 0, when: [], entry: false };
     let handlerName: string | undefined;

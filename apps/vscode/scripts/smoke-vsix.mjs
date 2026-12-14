@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { access, cp, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, cp, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -58,6 +58,13 @@ try {
   const app = join(directory, 'fixture-app');
   await cp(join(root, 'bench/fixtures/clean-navigation'), app, { recursive: true });
   await cp(join(root, 'bench/layout.jsx'), join(app, 'app/layout.jsx'));
+  const controlPage = join(app, 'app', 'panel');
+  await mkdir(controlPage);
+  await writeFile(join(controlPage, 'page.jsx'), `'use client';
+export default function Page() {
+  return <button onFocus={() => console.log('Focused')} onClick={() => console.log('Opened')}>Open panel</button>;
+}
+`);
   const web = join(root, 'apps/web');
   await symlink(join(web, 'node_modules'), join(app, 'node_modules'), 'junction');
   const webPackage = JSON.parse(await readFile(join(web, 'package.json'), 'utf8'));
@@ -66,8 +73,12 @@ try {
 
   phase = 'analyze the fixture';
   const json = execFileSync(process.execPath, [entry, 'analyze', app, '--json'], { cwd: app, env, timeout: 15_000, encoding: 'utf8' });
-  const feature = JSON.parse(json).features.find((item) => item.title.includes('Learn about the club'));
+  const { features } = JSON.parse(json);
+  const feature = features.find((item) => item.title.includes('Learn about the club'));
   assert.ok(feature, 'The packaged CLI must analyze the App Router fixture.');
+  assert.equal(new Set(features.map((item) => item.id)).size, features.length, 'VS Code needs a distinct ID for every test item.');
+  const button = features.find((item) => item.page === '/panel' && item.steps[0]?.title === 'You click “Open panel”');
+  assert.ok(button && features.some((item) => item.page === '/panel' && item.steps[0]?.title === 'You focus “Open panel”'));
 
   phase = 'start the fixture';
   const appServer = fork(join(root, 'bench/server.mjs'), [], { cwd: app, env, silent: true, execArgv: [] });
@@ -115,7 +126,7 @@ try {
   const started = await globalThis.fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-codedna-token': session.token, connection: 'close' },
-    body: JSON.stringify({ url: appUrl, mode: 'look', discoverPages: true, deep: true, featureIds: [feature.id] }),
+    body: JSON.stringify({ url: appUrl, mode: 'look', discoverPages: true, deep: true, featureIds: [feature.id, button.id] }),
     signal: timeout,
   });
   assert.equal(started.status, 202);
@@ -128,6 +139,7 @@ try {
   assert.equal(status.state, 'done', JSON.stringify(status));
   assert.equal(status.mode, 'look');
   assert.ok(status.checks.some((check) => check.caseKind === 'reach' && check.status === 'passed'));
+  assert.ok(status.checks.some((check) => check.featureId === button.id && check.caseKind === 'reach' && check.status === 'passed'));
   assert.ok(status.checks.some((check) => check.caseKind === 'happy-path' && check.status === 'passed' && check.steps.some((step) => step.kind === 'result' && step.detail?.includes('/about'))));
   assert.ok(status.checks.some((check) => check.caseKind === 'mobile-happy-path' && check.status === 'passed'));
   assert.ok(status.checks.some((check) => check.caseKind === 'deep-link' && check.status === 'passed'));

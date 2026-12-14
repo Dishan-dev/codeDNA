@@ -1,7 +1,7 @@
 {
   "name": "codedna-vscode",
   "displayName": "CodeDNA App Flows",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "private": true,
   "description": "See every flow in your Next.js app, follow it through the code, and see whether it works.",
   "publisher": "dishan-dev",

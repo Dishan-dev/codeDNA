@@ -361,6 +361,24 @@ describe('server entry points and branches', () => {
 });
 
 describe('accuracy regressions', () => {
+  it('assigns distinct stable IDs and steps to multiple events on one control', () => {
+    const files = {
+      'app/page.tsx': `export default function Page() {
+  function focusPanel() { console.log('Focused'); }
+  function openPanel() { console.log('Opened'); }
+  return <button onFocus={focusPanel} onClick={openPanel}>Open panel</button>;
+}`,
+    };
+    const features = analyzeRepository(snap(files)).features;
+    expect(features.map(({ id, steps }) => [id, steps[0]?.title])).toEqual([
+      ['feature:app/page.tsx:4:10', 'You focus “Open panel”'],
+      ['feature:app/page.tsx:4:10:2', 'You click “Open panel”'],
+    ]);
+    const stepIds = features.flatMap(({ steps }) => steps.map(({ id }) => id));
+    expect(new Set(stepIds).size).toBe(stepIds.length);
+    expect(analyzeRepository(snap(files)).features.map(({ id }) => id)).toEqual(features.map(({ id }) => id));
+  });
+
   const DB = { 'lib/db.ts': "import { PrismaClient } from '@prisma/client';\nexport const prisma = new PrismaClient();\n" };
   const titles = (item: Feature) => item.steps.map((step) => `${step.title} (${step.confidence})`);
   const at = (analysis: RepoAnalysis, path: string) => analysis.features.find((item) => item.entry.path === path)!;
