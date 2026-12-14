@@ -91,15 +91,19 @@ export function partCounts(part: AppPart, features: ReadonlyMap<string, Feature>
 
 /**
  * The same button drawn twice (a desktop and a mobile menu) is one thing to a person: keep the
- * first of each name on each page, with how many places it is in.
+ * first of each action on the same route, with the copies kept for their test results.
  */
-export function uniqueFlows(features: readonly Feature[]): { feature: Feature; count: number }[] {
-  const seen = new Map<string, { feature: Feature; count: number }>();
+export function uniqueFlows(features: readonly Feature[]): { feature: Feature; count: number; copies: Feature[] }[] {
+  const seen = new Map<string, { feature: Feature; count: number; copies: Feature[] }>();
   for (const feature of features) {
-    const key = `${feature.title}|${feature.pageTitle ?? feature.page ?? ''}`;
+    const title = feature.title.trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '').toLowerCase();
+    const place = feature.page ?? feature.entry.path;
+    const key = JSON.stringify([place, feature.entryKind, title, feature.codeName ?? feature.key]);
     const found = seen.get(key);
-    if (found) found.count++;
-    else seen.set(key, { feature, count: 1 });
+    if (found) {
+      found.copies.push(feature);
+      found.count++;
+    } else seen.set(key, { feature, count: 1, copies: [feature] });
   }
   return [...seen.values()];
 }

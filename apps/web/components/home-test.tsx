@@ -14,8 +14,7 @@ const secondary = cn('inline-flex min-h-[44px] items-center justify-center gap-2
 /**
  * The two test buttons on Home. "Test my app" only looks (opens pages, follows links, sends
  * nothing). "Test it for real" fills in forms and presses buttons, so it asks once first. With
- * CodeDNA running on this computer they start right here; otherwise they open the Testing page,
- * which runs on GitHub or explains how to run it.
+ * CodeDNA running on this computer they start right here. The hosted view links to Testing.
  */
 export function HomeTest({ live }: { live: LiveQa }) {
   const { base, bundle } = useRepo();
@@ -40,14 +39,10 @@ export function HomeTest({ live }: { live: LiveQa }) {
           <ButtonLink href={`${base}/qa`} icon="play">
             Test my app
           </ButtonLink>
-          <ButtonLink href={`${base}/qa`} variant="secondary" icon="check">
-            Test it for real
-          </ButtonLink>
           <ButtonLink href={`${base}/learn`} variant="quiet" icon="book" className="text-muted">
             Learn it step by step
           </ButtonLink>
         </div>
-        <p className="mt-3 text-[13px] text-muted">“Test my app” only looks: it opens each page and sends nothing. “Test it for real” fills in forms with test data — use a test copy of your app.</p>
       </div>
     );
 

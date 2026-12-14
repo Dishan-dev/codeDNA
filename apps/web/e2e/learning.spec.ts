@@ -107,12 +107,13 @@ test('learner opens a starter repo, plays a story, opens a concept and finishes 
   const starter = bundle();
   const favorites = lessonTitled('Save to favorites');
   const part = starter.learningPath!.parts.find((entry) => entry.featureIds.includes(favorites.featureId))!;
-  await expect(page.getByRole('heading', { name: 'Start here' })).toBeVisible();
+  await page.getByText('Suggested files to start with', { exact: true }).click();
   const firstFile = starter.learningPath!.startHere.find((file) => !starter.fileRoles?.some((role) => role.path === file))!;
   await page.getByRole('link', { name: firstFile, exact: true }).click();
   await expect(page.getByRole('heading', { name: firstFile, exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Back to Learn' }).click();
   await page.getByRole('tablist', { name: 'Parts of the app' }).getByRole('tab', { name: new RegExp('^' + part.title) }).click();
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
   await page.getByRole('button', { name: /^Lesson \d+: Save to favorites/ }).click();
   await expect(page.getByRole('complementary', { name: 'Lesson details' }).getByText('“Save to favorites” changes data without a sign-in check')).toBeVisible();
 
@@ -120,6 +121,8 @@ test('learner opens a starter repo, plays a story, opens a concept and finishes 
   await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: /^Home/ }).click();
   await page.getByRole('link', { name: /Place order/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Place order' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'What happens in this flow' }).getByRole('listitem').first()).toContainText('Step 1');
+  await expect(page.getByRole('link', { name: 'Open lesson' })).toBeVisible();
   await page.getByRole('link', { name: 'Watch it' }).click();
   const story = page.getByRole('region', { name: 'Story: Place order' });
   await expect(story.getByText(/^Step 1 of \d+$/)).toBeVisible();
@@ -245,8 +248,54 @@ test('accessibility: story and lesson screens have no serious or critical axe vi
   }
 });
 
+test('Learn opens a lesson directly and shows its traced explanation before the walkthrough', async ({ page }) => {
+  await page.goto('/r/snackshop/learn');
+  await expect(page.getByRole('button', { name: 'Lessons', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('complementary', { name: 'Lesson details' })).toHaveCount(0);
+  const tabs = page.getByRole('tablist', { name: 'Parts of the app' });
+  await tabs.getByRole('tab', { name: /Checkout/ }).click();
+  const lesson = lessonTitled('Place order');
+  await page.getByRole('tabpanel').getByRole('link', { name: /^Place order/ }).click();
+  await expect(page).toHaveURL(`/r/snackshop/learn/${lesson.id}`);
+  const overview = page.getByRole('region', { name: 'What happens in this flow' });
+  await expect(overview.getByRole('listitem').first()).toContainText('Step 1');
+  await overview.getByRole('button', { name: 'Ask AI to explain this flow' }).click();
+  const settings = page.getByRole('dialog', { name: 'Turn on the AI helper' });
+  await expect(settings).toContainText('GEMINI_API_KEY');
+  await settings.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await expect(overview.getByRole('listitem').first()).toBeVisible();
+});
+
+test('a local flow explanation waits for consent and shows the answer with its source', async ({ page }) => {
+  const id = 'local-snackshop';
+  const lesson = lessonTitled('Place order');
+  const feature = bundle().features.find((item) => item.id === lesson.featureId)!;
+  let asks = 0;
+  await page.route(`**/api/local/bundle/${id}`, (route) => route.fulfill({ json: { ...bundle(), id, source: 'local' } }));
+  await page.route(`**/api/local/qa-session/${id}`, (route) => route.fulfill({ json: { token: 'local-test-session' } }));
+  await page.route(`**/api/local/ai/${id}`, (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true, provider: 'Google Gemini', model: 'test-model' } });
+    asks += 1;
+    expect(route.request().headers()['x-codedna-token']).toBe('local-test-session');
+    expect(route.request().postDataJSON()).toEqual({ kind: 'explain-flow', featureId: feature.id });
+    return route.fulfill({ json: { text: 'Step 1 starts with the order form.', source: 'ai', reference: { file: feature.entry.path, line: feature.entry.highlightLine } } });
+  });
+  await page.goto(`/r/${id}/learn/${lesson.id}`);
+  const overview = page.getByRole('region', { name: 'What happens in this flow' });
+  await overview.getByRole('button', { name: 'Ask AI to explain this flow' }).click();
+  const consent = page.getByRole('dialog', { name: 'Send this to the AI helper?' });
+  await expect(consent).toContainText('Google Gemini');
+  await expect(consent).toContainText('"number": 1');
+  expect(asks).toBe(0);
+  await consent.getByRole('button', { name: 'Send to AI helper' }).click();
+  await expect(overview.getByText('Step 1 starts with the order form.')).toBeVisible();
+  await expect(overview.getByRole('link', { name: `${feature.entry.path}, line ${feature.entry.highlightLine}` })).toBeVisible();
+  expect(asks).toBe(1);
+});
+
 test('My App shows one part at a time as a strand, with the picked lesson in the inspector', async ({ page }) => {
   await page.goto('/r/snackshop/learn');
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
   const tabs = page.getByRole('tablist', { name: 'Parts of the app' });
   const starter = bundle();
   const parts = starter.learningPath!.parts;
@@ -279,6 +328,7 @@ test('My App shows one part at a time as a strand, with the picked lesson in the
   // The part looked at last comes back on the next visit.
   await page.reload();
   await expect(tabs.getByRole('tab', { name: /Checkout/ })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
   // "Play the part" walks the strand lesson by lesson, playing each path in the inspector.
   await page.getByRole('button', { name: 'Play the part' }).click();
   await expect(page.getByRole('button', { name: 'Stop' })).toBeVisible();
@@ -291,6 +341,7 @@ test('My App shows one part at a time as a strand, with the picked lesson in the
 test('each stop on a path opens a card with the code behind it', async ({ page }) => {
   await page.goto('/r/snackshop/learn');
   await page.getByRole('tablist', { name: 'Parts of the app' }).getByRole('tab', { name: /Checkout/ }).click();
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
   await page.getByRole('button', { name: /^Lesson \d+: Apply coupon/ }).click();
   const path = page.getByRole('complementary', { name: 'Lesson details' }).getByRole('list', { name: 'What happens in “Apply coupon”' });
   const check = path.getByRole('button', { name: /check/i });

@@ -9,6 +9,8 @@ import { ruleText } from './qa-plan.js';
 export type AiAsk =
   /** A friendlier explanation of one story step. */
   | { kind: 'explain-step'; featureId: string; stepId: string }
+  /** Connect the main traced steps into a beginner-friendly explanation. */
+  | { kind: 'explain-flow'; featureId: string }
   /** Feedback on the learner's own description of a feature. */
   | { kind: 'explain-back'; featureId: string; text: string }
   /** A beginner explanation of one line of code. */
@@ -34,6 +36,8 @@ export function readAiAsk(value: unknown): AiAsk | string {
   switch (ask.kind) {
     case 'explain-step':
       return id('featureId') && id('stepId') ? { kind: 'explain-step', featureId: ask.featureId as string, stepId: ask.stepId as string } : 'Say which step to explain.';
+    case 'explain-flow':
+      return id('featureId') ? { kind: 'explain-flow', featureId: ask.featureId as string } : 'Say which flow to explain.';
     case 'explain-back':
       if (!id('featureId')) return 'Say which feature you explained.';
       if (typeof ask.text !== 'string' || !ask.text.trim()) return 'Write your explanation first.';
@@ -65,6 +69,34 @@ type TutorBundle = { features: readonly Feature[]; plan: Pick<LearningPlan, 'con
 const location = (code: CodeRef) => ({ file: code.path, line: code.highlightLine });
 const onLine = (code: CodeRef, line: number) => code.highlightLine <= line && line <= (code.highlightEndLine ?? code.highlightLine);
 
+/** Pick the trigger, a check, a handoff or effect, and an observable outcome, in trace order. */
+export function flowOverview(feature: Feature) {
+  const traced = feature.steps.flatMap((step, index) => step.confidence === 'gap' ? [] : [{ step, number: index + 1 }]);
+  const effects = feature.effects.filter(({ confidence }) => confidence !== 'gap');
+  const handoff = effects.find(({ kind }) => kind === 'db-write') ?? effects.find(({ kind }) => kind === 'api-call' || kind === 'db-read');
+  const outcome = traced.filter(({ step }) => step.stage === 'response' || step.stage === 'screen');
+  const selected = new Set([
+    traced[0],
+    traced.find(({ step }) => step.stage === 'check'),
+    traced.find(({ step }) => handoff?.stepId === step.id) ?? traced.find(({ step }) => ['request', 'server', 'database', 'external'].includes(step.stage)),
+    outcome.filter(({ step }) => !step.when?.length).at(-1) ?? outcome.at(-1) ?? traced.at(-1),
+  ]);
+  return {
+    steps: traced.filter((item) => selected.has(item)).map(({ step, number }) => {
+      const { action, stage, confidence, condition, fields } = stepWordingFacts(step).facts;
+      const effectsHere = effects.filter(({ stepId }) => stepId === step.id).slice(0, 3).map(({ kind, label }) => ({ kind, label: label.slice(0, 100) }));
+      return {
+        number, action: String(action), stage, confidence, ...location(step.code),
+        ...(condition ? { condition } : {}),
+        ...(fields ? { fields } : {}),
+        ...(effectsHere.length ? { effects: effectsHere } : {}),
+        ...(step.when?.length ? { conditional: true } : {}),
+      };
+    }),
+    partial: feature.partial || traced.length !== feature.steps.length,
+  };
+}
+
 function tutorFacts(bundle: TutorBundle, ask: AiAsk): FactPacket | { problem: string } {
   if (ask.kind === 'ask-line') {
     const covers = (code: CodeRef) => code.path === ask.path && code.startLine <= ask.line && ask.line <= code.endLine;
@@ -95,6 +127,12 @@ function tutorFacts(bundle: TutorBundle, ask: AiAsk): FactPacket | { problem: st
     const traced = stepWordingFacts(step);
     const effects = feature.effects.filter((effect) => effect.stepId === step.id && effect.confidence !== 'gap').map((effect) => ({ kind: effect.kind, effect: effect.label.slice(0, 100) }));
     return { ...traced, kind: ask.kind, facts: { flow: feature.title.slice(0, 120), ...traced.facts, ...(step.when?.length ? { conditional: true } : {}), ...(effects.length ? { effects } : {}) } };
+  }
+  if (ask.kind === 'explain-flow') {
+    const { steps, partial } = flowOverview(feature);
+    const milestones = steps.map((step) => `Step ${step.number}. ${step.conditional ? 'On some paths: ' : ''}${step.action}.`);
+    if (partial || !steps.length) milestones.push('CodeDNA could not follow the complete flow.');
+    return { kind: ask.kind, facts: { flow: feature.title.slice(0, 120), startsWith: feature.entryKind, steps, partial }, names: [], template: milestones.join('\n') };
   }
   const traced = feature.steps.flatMap((step, index) => step.confidence === 'gap' ? [] : [{ step, number: index + 1 }]).slice(0, 16);
   const steps = traced.map(({ step, number }) => ({ number, action: stepWordingFacts(step).facts.action, stage: step.stage, ...location(step.code), ...(step.when?.length ? { conditional: true } : {}) }));
