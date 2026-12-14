@@ -141,7 +141,7 @@ Everything in CodeDNA works without AI. AI only rewords what the engine already 
 **What is sent**
 
 - **AI wording** sends short facts the engine traced, such as file paths, step names, and field names. For a confirmed QA failure, it can reword the recorded step and HTTP result. The QA packet leaves out source excerpts, raw errors, URLs with query values, and submitted values. CodeDNA keeps the original test verdict.
-- **AI helper**: the exact message and code lines shown in its consent dialog, only after you press Send.
+- **AI helper** sends the traced facts and any learner message shown in the consent dialog. The provider gets file names, line numbers, and what CodeDNA traced there. The helper checks references in the answer, reuses accepted answers, and shows the traced explanation if the provider is unavailable or the check fails.
 - **`--ai` explorer**: page paths, control labels and recent step results. Never your code.
 
 **Free-tier keys**: requests are batched and kept under `CODEDNA_AI_RPM` a minute (10 for Gemini, 50 for Anthropic). After a "too many requests" answer CodeDNA waits and tries again a few times, then shows its own wording for a minute. `CODEDNA_AI_BATCH` (default 8) sets how many packets go in one request, and `CODEDNA_AI_TIMEOUT_MS` how long one may take. Google may use what is sent with a free-tier Gemini key to improve its products (see the [Gemini API terms](https://ai.google.dev/gemini-api/terms)).

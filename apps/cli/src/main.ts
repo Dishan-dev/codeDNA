@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { buildLearningPlan, buildRepoBundle, githubRepoId, repoKey } from '@codedna/core';
 import { AnalysisWorkerError, readLocalSnapshot, runAnalysis } from '@codedna/node';
 import { QA_WORKFLOW_PATH, qaTargetOf, qaTotals, qaVerdict, qaWorkflowYaml, type RepoAnalysis, type RepoBundle } from '@codedna/shared';
-import { aiStatusOf, createAiHelper, createExploreDecider } from './ai.js';
+import { createAiHelper, createExploreDecider } from './ai.js';
 import { exportPlaywrightSpecs } from './export-tests.js';
 import { exportCodeTours } from './export-tours.js';
 import { affectedFeatures, changedFiles } from './pr-scope.js';
@@ -128,7 +128,7 @@ Usage:
 
 AI helper (optional, off by default): set ANTHROPIC_API_KEY or GEMINI_API_KEY before running
 “codedna” to get friendlier explanations, feedback on your own explanations and “ask about this
-line” in the page. Each request shows exactly what will be sent and asks first. A Gemini key
+line” in the page. The page previews the traced facts and your message before asking. A Gemini key
 is used first; CODEDNA_AI_PROVIDER=gemini|anthropic|ollama picks one, CODEDNA_GEMINI_MODEL or
 CODEDNA_AI_MODEL the model (Gemini: gemini-3.6-flash). CODEDNA_AI=off turns it off.
 
@@ -506,14 +506,15 @@ export async function main(argv: readonly string[], io: Io): Promise<number> {
     if (!analysis.supported) io.out(analysis.limitations[0] ?? 'CodeDNA can’t read this project yet.');
     const ui = await (io.loadUi ?? (() => loadWebUi()))();
     const live = io.liveQa ? io.liveQa(root, bundle) : createLiveQa({ root, bundle, version: VERSION });
-    const server = await startLocalServer({ bundle, ui, port: options.port, qaReportPath: reportPath(root), qaDir: join(root, '.codedna', 'qa'), qa: live, project: createProjectStore(root, bundle), ai: createAiHelper(bundle, io.env ?? process.env, undefined, { cachePath: join(root, '.codedna', 'ai-cache.json'), reportPath: reportPath(root), root }) });
+    const ai = createAiHelper(bundle, io.env ?? process.env, undefined, { cachePath: join(root, '.codedna', 'ai-cache.json'), reportPath: reportPath(root), root });
+    const server = await startLocalServer({ bundle, ui, port: options.port, qaReportPath: reportPath(root), qaDir: join(root, '.codedna', 'qa'), qa: live, project: createProjectStore(root, bundle), ai });
     io.onServer?.(server);
     const url = `${server.url}/r/${bundle.id}`;
     io.out('');
     io.out(`${bundle.plan.path.length} lesson${bundle.plan.path.length === 1 ? '' : 's'} ready for ${name}.`);
     io.out(`Open ${url}`);
     io.out('Your code stays on this computer. Press Ctrl+C to stop.');
-    const aiNow = aiStatusOf(io.env ?? process.env);
+    const aiNow = ai.status();
     io.out(aiNow.enabled ? `AI helper available (${aiNow.provider}, ${aiNow.model}): the page asks before sending anything.` : 'AI helper is off (set ANTHROPIC_API_KEY or GEMINI_API_KEY to turn it on). Everything else works without it.');
     if (options.open) (io.open ?? openBrowser)(url);
     if (options.test && analysis.supported && bundle.features.length) await testStraightAway(live, io, Number(new URL(server.url).port));

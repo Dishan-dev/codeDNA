@@ -150,7 +150,7 @@ export async function startLocalServer({ bundle, ui, port = 3737, qaReportPath, 
         });
         return;
       }
-      // The AI helper sends code to Anthropic, so only this page (with its token) may ask, after consent.
+      // Only the local learning page may send a consented tutor question to its provider.
       if (ai && request.method === 'POST' && pathname === `/api/local/ai/${id}`) {
         if (!fromPage()) return send(response, 403, JSON.stringify({ error: 'Only the CodeDNA page on this computer can ask the AI helper.' }));
         if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) return send(response, 415, JSON.stringify({ error: 'Send JSON.' }));

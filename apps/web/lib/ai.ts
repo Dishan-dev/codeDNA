@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import type { AiAsk, ExplainAsk, ExplainResult, RepoBundle } from '@codedna/shared';
+import type { AiAsk, AiAskResult, ExplainAsk, ExplainResult, RepoBundle } from '@codedna/shared';
 
 /**
  * The optional AI helper on the page. Off by default: the learner switches it on, and it only
@@ -18,7 +18,7 @@ export interface AiState {
   model?: string;
   /** Who the helper's requests go to, e.g. "Anthropic" or "Google Gemini". */
   provider?: string;
-  ask: (ask: AiAsk) => Promise<{ text: string } | { problem: string }>;
+  ask: (ask: AiAsk) => Promise<AiAskResult>;
   /**
    * AI wording: file summaries and broken-report causes, reworded from engine facts. Its own
    * switch (off by default); `provider` says where the facts go when it is on.
@@ -101,7 +101,7 @@ export function useAi(bundle: RepoBundle): AiState {
   }, []);
 
   const ask = useCallback(
-    async (value: AiAsk) => {
+    async (value: AiAsk): Promise<AiAskResult> => {
       if (status.where !== 'ready' || !token) return { problem: status.reason ?? 'The AI helper works when you run “codedna” on your computer with ANTHROPIC_API_KEY or GEMINI_API_KEY set.' };
       const response = await fetch(`/api/local/ai/${encodeURIComponent(bundle.id)}`, {
         method: 'POST',
@@ -109,8 +109,13 @@ export function useAi(bundle: RepoBundle): AiState {
         body: JSON.stringify(value),
       }).catch(() => undefined);
       if (!response) return { problem: 'CodeDNA on your computer didn’t answer. Is it still running?' };
-      const body = (await response.json().catch(() => ({}))) as { text?: unknown; error?: unknown };
-      if (response.ok && typeof body.text === 'string') return { text: body.text };
+      const body = (await response.json().catch(() => ({}))) as { text?: unknown; error?: unknown; source?: unknown; reason?: unknown; reference?: { file?: unknown; line?: unknown } };
+      if (response.ok && typeof body.text === 'string') {
+        const source = body.source === 'template' || body.source === 'ai' || body.source === 'cache' ? body.source : undefined;
+        const reference = typeof body.reference?.file === 'string' && typeof body.reference.line === 'number' && Number.isSafeInteger(body.reference.line) && body.reference.line > 0
+          ? { file: body.reference.file, line: body.reference.line } : undefined;
+        return { text: body.text, ...(source ? { source } : {}), ...(typeof body.reason === 'string' ? { reason: body.reason } : {}), ...(reference ? { reference } : {}) };
+      }
       return { problem: typeof body.error === 'string' ? body.error : 'The AI helper couldn’t answer.' };
     },
     [bundle.id, status.where, status.reason, token],

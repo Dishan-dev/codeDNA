@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.2
+
+- Ground tutor answers in traced facts, link feedback to source locations, and reuse verified answers across visits.
+- Use recorded browser steps and HTTP results for clearer explanations of confirmed QA failures.
+
 ## 0.6.1
 
 - Keep flows runnable when a control has multiple event handlers, such as focus and click.

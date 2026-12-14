@@ -78,7 +78,7 @@ describe('explain()', () => {
     const { provider } = fakeAnthropic('It calls `chargeCard` in lib/stripe.ts before saving.');
     const result = await explain(packet, { provider, cachePath: cacheFile(), limit: 10 });
     expect(result).toMatchObject({ source: 'template', text: 'Server code for orders' });
-    expect(result.source === 'template' && result.reason).toContain('chargeCard');
+    expect(result.source === 'template' && result.reason).toContain('traced facts');
   });
 
   it('stops at the per-repo limit and shows the template', async () => {
