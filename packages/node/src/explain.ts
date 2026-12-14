@@ -70,7 +70,7 @@ function storeFor(path: string | undefined) {
     // No file: keep answers for this process only.
     let cache = memory.get('');
     if (!cache) memory.set('', (cache = { version: 2, calls: 0, entries: {} }));
-    return { cache: Promise.resolve(cache), save: async () => undefined };
+    return { cache: Promise.resolve(cache), save: async () => trimCache(cache) };
   }
   let store = stores.get(path);
   if (!store) stores.set(path, (store = { cache: readCache(path), writing: Promise.resolve() }));
@@ -99,10 +99,14 @@ async function readCache(path: string): Promise<CacheFile> {
   }
 }
 
-async function writeCache(path: string, cache: CacheFile): Promise<void> {
+function trimCache(cache: CacheFile): void {
   const keys = Object.keys(cache.entries);
   // Oldest out first when the cache grows past its size.
   if (keys.length > MAX_ENTRIES) for (const key of keys.sort((a, b) => cache.entries[a]!.at.localeCompare(cache.entries[b]!.at)).slice(0, keys.length - MAX_ENTRIES)) delete cache.entries[key];
+}
+
+async function writeCache(path: string, cache: CacheFile): Promise<void> {
+  trimCache(cache);
   await mkdir(dirname(path), { recursive: true });
   // The .codedna folder is the project's own; keep it out of git like the QA reports.
   await writeFile(`${dirname(path)}/.gitignore`, '*\n', { flag: 'wx' }).catch(() => undefined);

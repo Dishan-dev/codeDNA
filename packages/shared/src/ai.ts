@@ -1,10 +1,10 @@
 import type { CodeRef, Feature } from './analysis.js';
-import { explainPrompt, redactFactPacket, stepWordingFacts, type FactPacket } from './explain.js';
+import { explainPrompt, redactFactPacket, stepWordingFacts, type ExplainResult, type FactPacket } from './explain.js';
 import type { LearningPlan } from './learning.js';
 import { ruleText } from './qa-plan.js';
 
 /**
- * The local AI tutor uses the same traced facts for its consent preview and provider request.
+ * The AI tutor uses the same traced facts for its consent preview and provider request.
  */
 export type AiAsk =
   /** A friendlier explanation of one story step. */
@@ -23,6 +23,17 @@ export interface AiPrompt {
 }
 
 export type AiAskResult = { text: string; source?: 'ai' | 'cache' | 'template'; reason?: string; reference?: { file: string; line: number } } | { problem: string };
+
+/** Show the answer and the source location of its first cited step. */
+export function aiAnswerOf(answer: ExplainResult): Exclude<AiAskResult, { problem: string }> {
+  if (answer.source === 'template') return { text: answer.text, source: answer.source, reason: answer.reason };
+  const cited = answer.text.match(/\bstep\s+#?(\d+)\b/i)?.[1];
+  const facts = Array.isArray(answer.facts.steps)
+    ? (answer.facts.steps as Record<string, unknown>[]).find((step) => step.number === Number(cited))
+    : answer.facts;
+  const reference = typeof facts?.file === 'string' && typeof facts.line === 'number' ? { file: facts.file, line: facts.line } : undefined;
+  return { text: answer.text, source: answer.source, ...(reference ? { reference } : {}) };
+}
 
 export const AI_MAX_TEXT = 2_000;
 /** The model the helper uses. */

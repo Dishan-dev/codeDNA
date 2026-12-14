@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { AiProvider, RewordPacket, RewordSchema } from './provider.js';
+import { GeminiError, geminiProblem } from '../gemini.js';
+import { geminiProvider, type AiProvider, type RewordPacket, type RewordSchema } from './provider.js';
 import { createRewordQueue, defaultQueueOptions, type QueueOptions } from './queue.js';
 
 const schema: RewordSchema = { fields: { text: { description: 'Plain words.' } } };
@@ -68,6 +69,45 @@ describe('the reword queue', () => {
     expect(time.slept.filter((ms) => ms >= 1_000)).toEqual([1_000, 2_000]);
   });
 
+  it('retries Gemini 503s using Retry-After and exponential backoff', async () => {
+    const time = fakeTime();
+    const { provider, calls } = fakeProvider((packets, call) => (
+      call < 3 ? new GeminiError('Unavailable', 503, call === 1 ? 1_500 : undefined) : echo(packets)
+    ));
+    const queue = createRewordQueue(provider, options(time));
+    expect(await queue.reword(packet('a'), schema)).toEqual({ id: 'a', fields: { text: 'About a' } });
+    expect(calls).toHaveLength(3);
+    expect(time.slept).toEqual([1_500, 2_000]);
+  });
+
+  it('retries an interrupted Gemini connection once', async () => {
+    const time = fakeTime();
+    let calls = 0;
+    const mockFetch: typeof fetch = async () => {
+      calls += 1;
+      const cause = Object.assign(new Error('Connection reset'), { code: 'ECONNRESET' });
+      throw new TypeError('fetch failed', { cause });
+    };
+    const provider = geminiProvider('test-key', 'gemini-3.6-flash', mockFetch);
+    const queue = createRewordQueue(provider, options(time), (error) => geminiProblem(error)!);
+    expect(await queue.reword(packet('a'), schema)).toMatchObject({ problem: expect.stringContaining('connection to Gemini was interrupted') });
+    expect(calls).toBe(2);
+    expect(time.slept).toEqual([1_000]);
+  });
+
+  it('stops after two 503 retries and pauses queued requests until the cooldown ends', async () => {
+    const time = fakeTime();
+    const { provider, calls } = fakeProvider((packets, call) => call <= 3 ? new GeminiError('Unavailable', 503) : echo(packets));
+    const queue = createRewordQueue(provider, options(time, { batchSize: 1, maxRetries: 3 }), (error) => geminiProblem(error)!);
+    const [first, pending] = await Promise.all([queue.reword(packet('a'), schema), queue.reword(packet('b'), schema)]);
+    expect(first).toMatchObject({ problem: expect.stringContaining('temporarily unavailable') });
+    expect(pending).toMatchObject({ problem: expect.stringContaining('temporarily unavailable') });
+    expect(calls).toHaveLength(3);
+    time.advance(60_001);
+    expect(await queue.reword(packet('c'), schema)).toEqual({ id: 'c', fields: { text: 'About c' } });
+    expect(calls).toHaveLength(4);
+  });
+
   it('gives up quietly when the limit stays reached, and stops asking for a while', async () => {
     const time = fakeTime();
     const { provider, calls } = fakeProvider(() => rateLimited());
@@ -93,8 +133,8 @@ describe('the reword queue', () => {
   });
 
   it('defaults to a free-tier-safe pace for Gemini, configurable from the environment', () => {
-    expect(defaultQueueOptions('gemini')).toMatchObject({ rpm: 10, batchSize: 8 });
-    expect(defaultQueueOptions('gemini', { CODEDNA_AI_RPM: '4', CODEDNA_AI_BATCH: '2' })).toMatchObject({ rpm: 4, batchSize: 2 });
-    expect(defaultQueueOptions('anthropic', { CODEDNA_AI_RPM: 'lots' })).toMatchObject({ rpm: 50 });
+    expect(defaultQueueOptions('gemini')).toMatchObject({ rpm: 10, batchSize: 8, timeoutMs: 90_000 });
+    expect(defaultQueueOptions('gemini', { CODEDNA_AI_RPM: '4', CODEDNA_AI_BATCH: '2', CODEDNA_AI_TIMEOUT_MS: '110000' })).toMatchObject({ rpm: 4, batchSize: 2, timeoutMs: 110_000 });
+    expect(defaultQueueOptions('anthropic', { CODEDNA_AI_RPM: 'lots' })).toMatchObject({ rpm: 50, timeoutMs: 45_000 });
   });
 });

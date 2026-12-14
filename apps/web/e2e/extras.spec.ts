@@ -171,18 +171,18 @@ test('the AI helper is off by default and, on the hosted site, explains how to u
   const wording = page.getByRole('switch', { name: /Send short code facts to/ });
   await expect(wording).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByText(/Works when you open your project with “codedna” on your computer/)).toBeVisible();
-  const toggle = page.getByRole('switch', { name: /AI helper/ });
+  const toggle = page.getByRole('switch', { name: 'More AI teaching tools' });
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
-  // Off: no AI buttons anywhere.
+  // The extra step explanations are hidden until the learner enables them.
   const order = bundle().features.find((feature) => feature.title === 'Place order')!;
   await page.goto(`/r/snackshop/story/${bundle().slugs[order.id]}`);
   await expect(page.getByRole('button', { name: 'Explain this more simply' })).toHaveCount(0);
   await page.goto('/r/snackshop/more');
-  await page.getByRole('switch', { name: /AI helper/ }).click();
-  await expect(page.getByText('npx codedna-cli').first()).toBeVisible();
+  await toggle.click();
+  await expect(page.getByText(/codedna-cli --no-test/).first()).toBeVisible();
   await page.goto(`/r/snackshop/story/${bundle().slugs[order.id]}`);
   await page.getByRole('button', { name: 'Explain this more simply' }).click();
-  await expect(page.getByRole('dialog', { name: 'Turn on the AI helper' })).toContainText('never sent anywhere from here');
+  await expect(page.getByRole('dialog', { name: 'Open a local CodeDNA session' })).toContainText('Open a local copy');
   await noSeriousAxe(page);
 });
 
