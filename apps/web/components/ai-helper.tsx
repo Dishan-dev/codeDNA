@@ -6,7 +6,7 @@ import { AI_MAX_TEXT, aiPromptFor, type AiAsk, type AiAskResult, type AiPrompt, 
 import { useAi, type AiState } from '@/lib/ai';
 import { cn } from '@/lib/utils';
 import { useRepo } from './repo-shell';
-import { focus } from './ui';
+import { Segmented, focus } from './ui';
 
 const CONSENT_KEY = 'codedna:tutor-facts-consent';
 const consented = () => {
@@ -30,7 +30,7 @@ function Dialog({ open, title, onClose, children }: { open: boolean; title: stri
     if (!open && element.open) element.close();
   }, [open]);
   return (
-    <dialog ref={ref} aria-labelledby={titleId} onCancel={onClose} onClose={onClose} className="w-[min(94vw,640px)] rounded-xl border border-line glass p-0 text-ink shadow-lift backdrop:bg-black/40">
+    <dialog ref={ref} aria-labelledby={titleId} onCancel={onClose} onClose={onClose} className="w-[min(94vw,640px)] rounded-xl border border-line bg-surface p-0 text-ink shadow-lift backdrop:bg-black/60">
       <div className="max-h-[85vh] overflow-y-auto p-5 sm:p-6">
         <h2 id={titleId} className="text-lg font-semibold text-ink">
           {title}
@@ -43,18 +43,38 @@ function Dialog({ open, title, onClose, children }: { open: boolean; title: stri
 
 /** How to turn the helper on, for the hosted site or a run without a key. */
 function HowToTurnOn({ ai }: { ai: AiState }) {
+  const [shell, setShell] = useState<'powershell' | 'unix'>('powershell');
+  useEffect(() => {
+    if (!/Windows/i.test(navigator.userAgent)) setShell('unix');
+  }, []);
+  const powershell = shell === 'powershell';
+  const run = powershell ? 'npx.cmd' : 'npx';
+  const pnpm = powershell ? 'pnpm.cmd' : 'pnpm';
+  const key = powershell ? '$env:GEMINI_API_KEY = "your-gemini-key"' : 'export GEMINI_API_KEY="your-gemini-key"';
+
   return (
     <div className="mt-3 space-y-3 text-[14.5px] leading-relaxed text-ink/90">
       {ai.where === 'hosted' ? (
-        <p>The AI helper only runs on your own computer, so code from this page is never sent anywhere from here.</p>
+        <p>This project is open in the web app. Open a local copy with the CodeDNA CLI to use the AI helper.</p>
       ) : (
         <p>{ai.reason ?? 'The AI helper needs an Anthropic or Gemini API key.'}</p>
       )}
-      <p>To use it, run CodeDNA in your project with your own key:</p>
+      <Segmented label="Terminal" value={shell} onChange={setShell} options={[
+        { id: 'powershell', label: 'PowerShell' },
+        { id: 'unix', label: 'macOS or Linux' },
+      ]} />
+      <p>From the folder of the app you want to learn, set your key and start CodeDNA. You can also use <code>ANTHROPIC_API_KEY</code> with an Anthropic key.</p>
       <pre className="overflow-x-auto rounded-lg border border-line bg-code p-3 font-mono text-[12.5px]" tabIndex={0}>
-        {'export ANTHROPIC_API_KEY=sk-ant-…   # or GEMINI_API_KEY=…\nnpx codedna-cli'}
+        {`${key}\n${run} codedna-cli --no-test`}
       </pre>
-      <p className="text-[13px] text-muted">Review the traced facts and your question before sending. Everything else in CodeDNA works without AI.</p>
+      <details>
+        <summary className={cn('cursor-pointer rounded text-[13px] font-medium text-accent', focus)}>Running from the CodeDNA source checkout?</summary>
+        <p className="mt-2 text-[13px] text-muted">Add your key to <code>apps/web/.env.local</code>. Build CodeDNA once and run this from the CodeDNA folder, using the path to the app you want to learn.</p>
+        <pre className="mt-2 overflow-x-auto rounded-lg border border-line bg-code p-3 font-mono text-[12.5px]" tabIndex={0}>
+          {`${pnpm} build\n${pnpm} codedna "<path-to-your-app>" --no-test`}
+        </pre>
+      </details>
+      <p className="text-[13px] text-muted">Open the address printed in the terminal, usually <code>http://localhost:3737</code>. CodeDNA asks you to review the traced facts before sending them.</p>
     </div>
   );
 }
@@ -153,7 +173,7 @@ export function useAiAsk() {
   };
   const view = (
     <>
-      <Dialog open={help} title="Turn on the AI helper" onClose={() => setHelp(false)}>
+      <Dialog open={help} title={ai.where === 'hosted' ? 'Open a local CodeDNA session' : 'Set up the AI helper'} onClose={() => setHelp(false)}>
         <HowToTurnOn ai={ai} />
         <div className="mt-5 flex justify-end">
           <button type="button" onClick={() => setHelp(false)} className={cn('min-h-[44px] rounded-xl border border-line px-4 text-[14px] font-medium text-ink', focus)}>
@@ -255,7 +275,7 @@ export function AiSettings() {
       : ai.where === 'checking'
         ? 'Checking…'
         : ai.where === 'hosted'
-          ? 'Runs only through “npx codedna-cli” on your computer, with your own Anthropic or Gemini key. This hosted page never sends code.'
+          ? 'Open a local copy of this project with the CodeDNA CLI to use these tools.'
           : (ai.reason ?? 'Needs ANTHROPIC_API_KEY or GEMINI_API_KEY when you run “codedna”.');
   return (
     <div className="rounded-xl border border-line glass p-5 shadow-card">

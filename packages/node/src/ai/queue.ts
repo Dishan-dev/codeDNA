@@ -1,9 +1,10 @@
 import type { AiProvider, RewordPacket, RewordResult, RewordSchema } from './provider.js';
 import { validateRewordResults } from './validate.js';
+import { GeminiError } from '../gemini.js';
 
 /**
  * Keeps a free-tier key safe: packets wait a moment and go out together in one request, requests
- * stay under a per-minute limit, a 429 waits and tries again with growing pauses, and every
+ * stay under a per-minute limit, temporary failures use backoff, and every
  * failure turns into a plain problem for each packet, so callers show template wording instead.
  * Nothing here ever throws to the page.
  */
@@ -15,13 +16,13 @@ export interface QueueOptions {
   batchSize: number;
   /** How long a packet waits for others to join its request, in ms. */
   batchWindowMs: number;
-  /** Tries after the first when the provider says "too many requests". */
+  /** Maximum retries after the first request. */
   maxRetries: number;
-  /** First pause after a 429, in ms; doubles each try. */
+  /** First pause after a retryable failure, in ms. It doubles each try. */
   backoffMs: number;
   /** Longest one request may take, in ms. */
   timeoutMs: number;
-  /** After retries run out on 429s, how long to stop asking at all, in ms. */
+  /** How long to pause requests after retries run out, in ms. */
   cooldownMs: number;
   /** For tests. */
   now?: () => number;
@@ -42,7 +43,7 @@ export function defaultQueueOptions(kind: AiProvider['kind'], env: Record<string
     batchWindowMs: 150,
     maxRetries: 3,
     backoffMs: 2_000,
-    timeoutMs: number(env.CODEDNA_AI_TIMEOUT_MS, 1_000, 300_000) ?? 45_000,
+    timeoutMs: number(env.CODEDNA_AI_TIMEOUT_MS, 1_000, 300_000) ?? (kind === 'gemini' ? 90_000 : 45_000),
     cooldownMs: 60_000,
   };
 }
@@ -62,7 +63,7 @@ interface Waiting {
 export interface RewordQueue {
   /** Rewords one packet; resolves with its fields or a plain problem, never rejects. */
   reword: (packet: RewordPacket, schema: RewordSchema) => Promise<RewordResult>;
-  /** True while CodeDNA has stopped asking after the provider's limit was reached. */
+  /** True while CodeDNA has paused requests to the provider. */
   coolingDown: () => boolean;
   /** Requests sent so far, for status lines and tests. */
   requests: () => number;
@@ -75,11 +76,12 @@ export function createRewordQueue(provider: AiProvider, options: QueueOptions, d
   const sent: number[] = [];
   const pending = new Map<string, Waiting[]>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
-  let coolUntil = 0;
+  let pause: { until: number; problem: string } | undefined;
   let count = 0;
   let chain: Promise<void> = Promise.resolve();
 
   const QUOTA = 'The AI’s free limit was reached, so CodeDNA’s own wording is shown for now.';
+  const pausedProblem = () => pause && now() < pause.until ? pause.problem : undefined;
 
   /** Waits until another request fits in the last minute. */
   async function slot(): Promise<void> {
@@ -99,22 +101,30 @@ export function createRewordQueue(provider: AiProvider, options: QueueOptions, d
     const finish = (results: RewordResult[]) => batch.forEach((item, index) => item.resolve({ ...results[index]!, id: item.packet.id }));
     const fail = (problem: string) => finish(packets.map((packet) => ({ id: packet.id, problem })));
     for (let attempt = 0; ; attempt += 1) {
-      if (now() < coolUntil) return fail(QUOTA);
+      const paused = pausedProblem();
+      if (paused) return fail(paused);
       await slot();
       count += 1;
       try {
         const reply = await provider.reword(packets, schema, { timeoutMs: options.timeoutMs });
         return finish(validateRewordResults(reply.raw, packets, schema));
       } catch (error) {
-        if (isRateLimited(error) && attempt < options.maxRetries) {
-          await sleep(options.backoffMs * 2 ** attempt * (1 + random() * 0.25));
+        const limited = isRateLimited(error);
+        const unavailable = error instanceof GeminiError && error.status === 503;
+        const interrupted = error instanceof GeminiError && error.transport === 'interrupted';
+        if (!limited && !unavailable && !interrupted) return fail(describe(error));
+
+        const retryAfter = unavailable ? error.retryAfterMs ?? 0 : 0;
+        const tries = limited ? options.maxRetries : Math.min(unavailable ? 2 : 1, options.maxRetries);
+        // A long Retry-After is better served by the local explanation than an extended wait.
+        if (attempt < tries && retryAfter <= 8_000) {
+          const backoff = options.backoffMs * 2 ** attempt * (1 + random() * 0.25);
+          await sleep(Math.max(backoff, retryAfter));
           continue;
         }
-        if (isRateLimited(error)) {
-          coolUntil = now() + options.cooldownMs;
-          return fail(QUOTA);
-        }
-        return fail(describe(error));
+        const problem = limited ? QUOTA : describe(error);
+        if (!interrupted) pause = { until: now() + Math.max(options.cooldownMs, retryAfter), problem };
+        return fail(problem);
       }
     }
   }
@@ -135,7 +145,8 @@ export function createRewordQueue(provider: AiProvider, options: QueueOptions, d
   return {
     reword: (packet, schema) =>
       new Promise<RewordResult>((resolve) => {
-        if (now() < coolUntil) return resolve({ id: packet.id, problem: QUOTA });
+        const paused = pausedProblem();
+        if (paused) return resolve({ id: packet.id, problem: paused });
         const key = JSON.stringify(schema);
         const waiting = pending.get(key) ?? [];
         waiting.push({ packet, schema, resolve });
@@ -143,7 +154,7 @@ export function createRewordQueue(provider: AiProvider, options: QueueOptions, d
         if (waiting.length >= options.batchSize) flush(key);
         else if (!timers.has(key)) timers.set(key, setTimeout(() => flush(key), options.batchWindowMs));
       }),
-    coolingDown: () => now() < coolUntil,
+    coolingDown: () => pausedProblem() !== undefined,
     requests: () => count,
   };
 }
