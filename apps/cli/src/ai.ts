@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { callGemini, chosenProvider, commitOf, explain, explainProviderFrom, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem, queueFor, type GeminiReply } from '@codedna/node';
-import { AI_MODEL, aiPromptFor, brokenFacts, fileFacts, flowTitleFacts, learningWordingFacts, readAiAsk, readExplainAsk, redactFactPacket, validateQaReport, type AiAskResult, type ExplainResult, type FactPacket, type QaReport, type RepoBundle } from '@codedna/shared';
+import { AI_MODEL, aiAnswerOf, aiPromptFor, brokenFacts, fileFacts, flowTitleFacts, learningWordingFacts, readAiAsk, readExplainAsk, redactFactPacket, validateQaReport, type AiAskResult, type ExplainResult, type FactPacket, type QaReport, type RepoBundle } from '@codedna/shared';
 import type { ExploreDecider, ExploreDecision } from './qa/explore-runner.js';
 
 /**
@@ -135,14 +135,7 @@ export function createAiHelper(bundle: RepoBundle, env: Env = process.env, clien
       if (typeof ask === 'string') return { problem: ask };
       const prompt = aiPromptFor(bundle, ask);
       if ('problem' in prompt) return prompt;
-      const answer = await wordingFor(prompt.packet);
-      if (answer.source === 'template') return { text: answer.text, source: answer.source, reason: answer.reason };
-      const cited = answer.text.match(/\bstep\s+#?(\d+)\b/i)?.[1];
-      const facts = Array.isArray(answer.facts.steps)
-        ? (answer.facts.steps as Record<string, unknown>[]).find((step) => step.number === Number(cited))
-        : answer.facts;
-      const reference = typeof facts?.file === 'string' && typeof facts.line === 'number' ? { file: facts.file, line: facts.line } : undefined;
-      return { text: answer.text, source: answer.source, ...(reference ? { reference } : {}) };
+      return aiAnswerOf(await wordingFor(prompt.packet));
     },
   };
 }

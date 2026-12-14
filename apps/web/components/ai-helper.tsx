@@ -3,15 +3,15 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Icon } from '@codedna/learn-ui';
 import { AI_MAX_TEXT, aiPromptFor, type AiAsk, type AiAskResult, type AiPrompt, type Feature } from '@codedna/shared';
-import { useAi, type AiState } from '@/lib/ai';
+import type { AiState } from '@/lib/ai';
 import { cn } from '@/lib/utils';
 import { useRepo } from './repo-shell';
 import { Segmented, focus } from './ui';
 
 const CONSENT_KEY = 'codedna:tutor-facts-consent';
-const consented = () => {
+const consented = (key: string) => {
   try {
-    return window.sessionStorage.getItem(CONSENT_KEY) === '1';
+    return window.sessionStorage.getItem(key) === '1';
   } catch {
     return false;
   }
@@ -146,8 +146,8 @@ function Answer({ result, onClose }: { result: Exclude<AiAskResult, { problem: s
  * words are used).
  */
 export function useAiAsk() {
-  const { bundle } = useRepo();
-  const ai = useAi(bundle);
+  const { ai, bundle } = useRepo();
+  const consentKey = bundle.source === 'local' ? CONSENT_KEY : `${CONSENT_KEY}:hosted:${ai.provider ?? ''}`;
   const [pending, setPending] = useState<{ ask: AiAsk; prompt: AiPrompt } | undefined>();
   const [help, setHelp] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -168,7 +168,7 @@ export function useAiAsk() {
     if (ai.where !== 'ready') return setHelp(true);
     const prompt = aiPromptFor(bundle, ask);
     if ('problem' in prompt) return setProblem(prompt.problem);
-    if (consented()) return void send(ask);
+    if (consented(consentKey)) return void send(ask);
     setPending({ ask, prompt });
   };
   const view = (
@@ -191,7 +191,7 @@ export function useAiAsk() {
             onSend={(remember) => {
               if (remember)
                 try {
-                  window.sessionStorage.setItem(CONSENT_KEY, '1');
+                  window.sessionStorage.setItem(consentKey, '1');
                 } catch {
                   // Asks again next time.
                 }
@@ -266,12 +266,11 @@ export function ExplainBack({ feature }: { feature: Feature }) {
 
 /** The switch for the helper, with where it stands. Off by default. */
 export function AiSettings() {
-  const { bundle } = useRepo();
-  const ai = useAi(bundle);
+  const { ai, bundle } = useRepo();
   const id = useId();
   const state =
     ai.where === 'ready'
-      ? `Ready on this computer${ai.model ? ` (${ai.provider ? `${ai.provider}, ` : ''}${ai.model})` : ''}. Review the traced facts before sending your first request.`
+      ? `Ready ${bundle.source === 'local' ? 'on this computer' : 'on this site'}${ai.model ? ` (${ai.provider ? `${ai.provider}, ` : ''}${ai.model})` : ''}. Review the traced facts before sending your first request.`
       : ai.where === 'checking'
         ? 'Checking…'
         : ai.where === 'hosted'

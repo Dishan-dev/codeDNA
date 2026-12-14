@@ -85,11 +85,11 @@ export function StepWording({ featureId, step, fallback }: { featureId: string; 
 
 /** The one switch: "Send short code facts to <provider> for friendlier explanations." */
 export function AiWordingSwitch() {
-  const { ai } = useRepo();
+  const { ai, bundle } = useRepo();
   const id = useId();
   const provider = ai.wording.provider;
   const state =
-    ai.where === 'hosted'
+    bundle.source !== 'local'
       ? 'Works when you open your project with “codedna” on your computer, with your own Anthropic or Gemini key, or a local model through Ollama.'
       : ai.where === 'checking'
         ? 'Checking…'

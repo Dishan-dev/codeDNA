@@ -39,6 +39,7 @@ const sections: DocumentSection[] = [
   </> },
   { id: 'ai', title: 'Optional AI', content: <>
     <p>The core maps and lessons work without AI. The local AI helper is off by default and requires your own provider setup. Its consent dialog shows the question and code context before sending it to your chosen provider (Anthropic or Google Gemini); you can choose to remember consent for that tab.</p>
+    <p>When hosted AI is enabled, select <strong>Ask AI to explain this flow</strong> on a starter or public GitHub lesson. The consent dialog shows the traced facts before the hosted service sends them to Google Gemini using the deployment’s key. If the service is busy, CodeDNA shows the traced explanation.</p>
     <p>AI wording has a separate switch and sends facts to the configured provider. A local Ollama setup keeps that wording on your computer. Optional AI exploration sends visible page text, control names, and errors to help choose browser actions. Review the <DocLink href="/privacy#ai">AI privacy details</DocLink> before enabling these features.</p>
   </> },
   { id: 'troubleshooting', title: 'Troubleshoot an import', content: <>
