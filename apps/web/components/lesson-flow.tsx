@@ -101,7 +101,6 @@ function WatchStage({ feature, firstTime, onDone }: { feature: Feature; firstTim
         onConceptOpen={onConceptOpen}
         onFinished={() => setWatchedAll(true)}
         onProgress={(position, total) => setAt({ position, total })}
-        autoPlay={firstTime}
         inlineConcepts={false}
         renderCaption={(step) => <StepWording featureId={feature.id} step={step} />}
         stepExtra={(step) => <AiAskButton key={step.id} label="Explain this more simply" makeAsk={() => ({ kind: 'explain-step', featureId: feature.id, stepId: step.id })} />}

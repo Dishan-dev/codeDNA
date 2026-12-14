@@ -270,10 +270,12 @@ test('Learn opens a lesson directly and shows its traced explanation before the 
   await expect(overview.getByRole('listitem').first()).toBeVisible();
 });
 
-test('a hosted flow explanation uses the deployment tutor after consent', async ({ page }) => {
+test('a hosted flow explanation uses the deployment tutor after consent and keeps the lesson in view', async ({ page }) => {
   const starter = bundle();
   const lesson = lessonTitled('Place order');
   let asks = 0;
+  await page.addInitScript(() => localStorage.setItem('codedna:ai-on', '1'));
+  await page.clock.install();
   await page.route('**/api/ai/snackshop', (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true, provider: 'Google Gemini', model: 'gemini-3.1-flash-lite' } });
     asks += 1;
@@ -285,14 +287,40 @@ test('a hosted flow explanation uses the deployment tutor after consent', async 
     return route.fulfill({ json: { source: 'ai', text: 'Step 1 starts with the order form.' } });
   });
   await page.goto(`/r/snackshop/learn/${lesson.id}`);
+  const story = page.getByRole('region', { name: 'Story: Place order' });
+  const play = story.getByRole('button', { name: 'Play', exact: true });
+  const current = story.getByRole('list', { name: 'Steps' }).locator('[aria-current="step"]');
+  await expect(play).toBeEnabled();
+  await page.clock.fastForward(4_000);
+  await expect(current).toHaveAccessibleName(/^Step 1:/);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
   const overview = page.getByRole('region', { name: 'What happens in this flow' });
   await overview.getByRole('button', { name: 'Ask AI to explain this flow' }).click();
   const consent = page.getByRole('dialog', { name: 'Send this to the AI helper?' });
   await expect(consent).toContainText('Google Gemini');
   expect(asks).toBe(0);
   await consent.getByRole('button', { name: 'Send to AI helper' }).click();
-  await expect(overview.getByText('Step 1 starts with the order form.')).toBeVisible();
+  const answer = overview.getByText('Step 1 starts with the order form.');
+  await expect(answer).toBeVisible();
   expect(asks).toBe(1);
+
+  const readingPosition = await page.evaluate(() => window.scrollY);
+  await play.click();
+  await page.evaluate((top) => window.scrollTo(0, top), readingPosition);
+  await page.clock.fastForward(4_000);
+  await expect(current).toHaveAccessibleName(/^Step 2:/);
+  expect(await page.evaluate(() => window.scrollY)).toBe(readingPosition);
+  await expect(answer).toBeVisible();
+
+  await story.getByRole('button', { name: 'Explain this more simply' }).click();
+  await expect(consent).toBeVisible();
+  await page.keyboard.press('ArrowRight');
+  await page.clock.fastForward(4_000);
+  await expect(consent).toBeVisible();
+  await consent.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(play).toBeEnabled();
+  await expect(current).toHaveAccessibleName(/^Step 2:/);
 });
 
 test('a local flow explanation waits for consent and shows the answer with its source', async ({ page }) => {

@@ -197,7 +197,7 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
     setPlaying(true);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return;
+    if (event.target instanceof HTMLElement && event.target.closest('input, select, textarea, dialog')) return;
     if (event.key === 'ArrowRight') {
       event.preventDefault();
       next();
@@ -210,13 +210,18 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
     }
   };
 
-  // Keep the current step dot in view.
+  // Keep the active dot visible by scrolling just the step rail.
+  const rail = useRef<HTMLOListElement>(null);
   const dots = useRef<(HTMLButtonElement | null)[]>([]);
-  const mounted = useRef(false);
   useLayoutEffect(() => {
-    const current = dots.current[position];
-    if (current && mounted.current) current.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reduced ? 'auto' : 'smooth' });
-    mounted.current = true;
+    const container = rail.current;
+    const dot = dots.current[position];
+    if (!container || !dot || container.scrollWidth <= container.clientWidth) return;
+    const viewport = container.getBoundingClientRect();
+    const active = dot.getBoundingClientRect();
+    if (active.left >= viewport.left && active.right <= viewport.right) return;
+    const left = container.scrollLeft + active.left - viewport.left + (active.width - container.clientWidth) / 2;
+    container.scrollTo({ left, behavior: reduced ? 'auto' : 'smooth' });
   }, [position, reduced]);
 
   if (!step || !place) return <p className="text-muted">This feature has no steps to show yet.</p>;
@@ -283,7 +288,11 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
           )}
 
           {example ? <ExamplePanel lines={exampleFor(feature, step, choices)} /> : null}
-          {stepExtra ? <div className="mt-4">{stepExtra(step)}</div> : null}
+          {stepExtra ? (
+            <div className="mt-4" onFocusCapture={() => setPlaying(false)} onClickCapture={() => setPlaying(false)}>
+              {stepExtra(step)}
+            </div>
+          ) : null}
 
           {branch ? (
             <div className="mt-5 rounded-xl border-2 border-accent/40 bg-accent-soft/60 p-4">
@@ -378,7 +387,7 @@ export function StoryPlayer({ feature, concepts, onStepShown, onFinished, onProg
               : null}
           </div>
         ) : null}
-        <ol className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 py-1" aria-label="Steps">
+        <ol ref={rail} className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 py-1" aria-label="Steps">
           {steps.map((item, itemIndex) => {
             const current = itemIndex === position;
             const done = itemIndex < position;
