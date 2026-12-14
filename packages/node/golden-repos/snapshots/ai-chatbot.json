@@ -55,7 +55,7 @@
     "feature:components/ai-elements/prompt-input.tsx:1129:5 → Click (ai-elements) [6 steps]",
     "feature:components/ai-elements/suggestion.tsx:47:5 → Click (ai-elements) [3 steps]",
     "feature:components/chat/app-sidebar.tsx:96:19 → Go to / [2 steps]",
-    "feature:components/chat/app-sidebar.tsx:96:19 → Close mobile (app-sidebar.tsx) [2 steps]",
+    "feature:components/chat/app-sidebar.tsx:96:19:2 → Close mobile (app-sidebar.tsx) [2 steps]",
     "feature:components/chat/app-sidebar.tsx:102:21 → Toggle sidebar (app-sidebar.tsx) [2 steps]",
     "feature:components/chat/app-sidebar.tsx:125:19 → New chat [3 steps]",
     "feature:components/chat/app-sidebar.tsx:136:21 → Delete all [3 steps]",
@@ -81,7 +81,7 @@
     "feature:components/chat/multimodal-input.tsx:495:11 → Slash select [6 steps]",
     "feature:components/chat/multimodal-input.tsx:504:7 → Prompt [18 steps]",
     "feature:components/chat/multimodal-input.tsx:535:9 → Input [8 steps]",
-    "feature:components/chat/multimodal-input.tsx:535:9 → Textarea key down [22 steps]",
+    "feature:components/chat/multimodal-input.tsx:535:9:2 → Textarea key down [22 steps]",
     "feature:components/chat/multimodal-input.tsx:665:5 → Click (chat) [2 steps]",
     "feature:components/chat/multimodal-input.tsx:731:5 → Select (chat) [7 steps]",
     "feature:components/chat/multimodal-input.tsx:932:5 → Click (chat) [4 steps]",
@@ -100,7 +100,7 @@
     "feature:components/chat/suggested-actions.tsx:57:11 → Suggestion [3 steps]",
     "feature:components/chat/suggestion.tsx:31:9 → Key down (suggestion.tsx) [4 steps]",
     "feature:components/chat/toolbar.tsx:124:9 → Select (chat) [13 steps]",
-    "feature:components/chat/toolbar.tsx:124:9 → Key down (toolbar.tsx) [15 steps]",
+    "feature:components/chat/toolbar.tsx:124:9:2 → Key down (toolbar.tsx) [15 steps]",
     "feature:components/chat/toolbar.tsx:234:13 → Click (chat) [5 steps]",
     "feature:components/chat/toolbar.tsx:290:7 → Click the element (chat) [2 steps]",
     "feature:components/chat/toolbar.tsx:466:11 → Stop [4 steps]",
@@ -399,7 +399,7 @@
           "feature:components/chat/document.tsx:135:5",
           "feature:components/chat/document.tsx:69:5",
           "feature:components/chat/toolbar.tsx:124:9",
-          "feature:components/chat/toolbar.tsx:124:9"
+          "feature:components/chat/toolbar.tsx:124:9:2"
         ]
       },
       {
@@ -617,7 +617,7 @@
           "feature:components/chat/app-sidebar.tsx:125:19",
           "feature:components/chat/app-sidebar.tsx:136:21",
           "feature:components/chat/app-sidebar.tsx:96:19",
-          "feature:components/chat/app-sidebar.tsx:96:19",
+          "feature:components/chat/app-sidebar.tsx:96:19:2",
           "feature:components/chat/chat-header.tsx:28:7",
           "feature:components/chat/chat-header.tsx:37:7",
           "feature:components/chat/chat-header.tsx:57:9",
@@ -643,7 +643,7 @@
           "feature:components/ai-elements/code-block.tsx:494:5",
           "feature:components/chat/multimodal-input.tsx:484:7",
           "feature:components/chat/multimodal-input.tsx:504:7",
-          "feature:components/chat/multimodal-input.tsx:535:9",
+          "feature:components/chat/multimodal-input.tsx:535:9:2",
           "feature:components/ai-elements/prompt-input.tsx:796:7",
           "feature:components/ai-elements/prompt-input.tsx:935:5"
         ]
