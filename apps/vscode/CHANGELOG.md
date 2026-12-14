@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- Keep flows runnable when a control has multiple event handlers, such as focus and click.
+
 ## 0.6.0
 
 - Compare failed cases with a fresh run. Show **Flaky** when the retry passes and ask for review when the two attempts disagree.
