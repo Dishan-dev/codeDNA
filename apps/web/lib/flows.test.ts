@@ -71,7 +71,8 @@ describe('flow lines', () => {
     expect(isMain(feature('Place order'))).toBe(true);
     expect(isMain(feature('Type in “Coupon code”'))).toBe(false);
     expect(pageText(feature('Place order'))).toBe('On the Checkout page');
-    const twice = [feature('Apply coupon'), { ...feature('Apply coupon'), id: 'copy' }, feature('Place order')];
-    expect(uniqueFlows(twice).map(({ feature: item, count }) => [item.title, count])).toEqual([['Apply coupon', 2], ['Place order', 1]]);
+    const coupon = feature('Apply coupon');
+    const twice = [coupon, { ...coupon, id: 'copy', title: ' apply  COUPON! ' }, { ...coupon, id: 'other-page', page: '/other' }, feature('Place order')];
+    expect(uniqueFlows(twice).map(({ copies }) => copies.map(({ id }) => id))).toEqual([[coupon.id, 'copy'], ['other-page'], [feature('Place order').id]]);
   });
 });

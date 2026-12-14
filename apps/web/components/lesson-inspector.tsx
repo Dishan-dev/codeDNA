@@ -11,7 +11,7 @@ import { ButtonLink, Difficulty, focus } from './ui';
 const STATUS: Record<PathItem['state'], { label: string; tone: string }> = {
   done: { label: 'Done', tone: 'bg-success-soft text-success' },
   next: { label: 'Up next', tone: 'bg-[rgb(var(--part,var(--color-accent))/0.14)] text-[rgb(var(--part,var(--color-accent)))]' },
-  locked: { label: 'Locked', tone: 'bg-surface-2 text-muted' },
+  locked: { label: 'Not started', tone: 'bg-surface-2 text-muted' },
 };
 
 /**
@@ -44,7 +44,6 @@ export function LessonInspector({
   onReplay: () => void;
 }) {
   const { bundle, base, openConcept } = useRepo();
-  const slug = bundle.slugs[lesson.featureId];
   const hops = feature ? hopsOf(feature) : [];
   const status = STATUS[item.state];
   return (
@@ -105,31 +104,9 @@ export function LessonInspector({
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        {item.state === 'locked' ? (
-          <>
-            {slug ? (
-              <ButtonLink href={`${base}/story/${slug}`} icon="play">
-                Watch the story
-              </ButtonLink>
-            ) : null}
-            <p className="flex basis-full items-center gap-1.5 text-[12.5px] text-muted">
-              <Icon name="lock" className="h-3.5 w-3.5" /> Opens when you finish the lessons before it.
-            </p>
-          </>
-        ) : (
-          <>
-            <ButtonLink href={`${base}/learn/${lesson.id}`} icon={item.state === 'done' ? 'replay' : 'play'} className="flex-1">
-              {item.state === 'done' ? 'Review lesson' : 'Start lesson'}
-            </ButtonLink>
-            {slug ? (
-              <ButtonLink href={`${base}/story/${slug}`} variant="secondary">
-                Story
-              </ButtonLink>
-            ) : null}
-          </>
-        )}
-      </div>
+      <ButtonLink href={`${base}/learn/${lesson.id}`} icon={item.state === 'done' ? 'replay' : 'play'} className="w-full">
+        {item.state === 'done' ? 'Review lesson' : 'Open lesson'}
+      </ButtonLink>
 
       {tips.length ? (
         <div className="space-y-2">

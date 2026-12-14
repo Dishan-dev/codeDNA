@@ -154,10 +154,14 @@ function wordingProblem(text: string, packet: FactPacket): string | undefined {
   if (packet.kind === 'part-wording' && !readPartWording(text)) return 'The part name and summary were incomplete.';
   if (packet.kind === 'flow-title' && !readFlowTitleWording(text)) return 'The AI did not write a short action name.';
   if (packet.kind === 'broken-cause' && !validFailureWording(text, packet.facts)) return 'The AI wording did not stay within the recorded observation.';
-  if (packet.kind === 'explain-back') {
+  if (packet.kind === 'explain-back' || packet.kind === 'explain-flow') {
     const numbers = Array.isArray(packet.facts.steps) ? new Set(packet.facts.steps.map((step: { number?: unknown }) => step.number)) : new Set();
-    const cited = [...text.matchAll(/\bstep\s+#?(\d+)\b/gi)].map((match) => Number(match[1]));
-    if (!cited.length || cited.some((number) => !numbers.has(number))) return 'The AI feedback did not point to a traced step.';
+    const cited = new Set([...text.matchAll(/\bstep\s+#?(\d+)\b/gi)].map((match) => Number(match[1])));
+    const required = packet.kind === 'explain-flow' ? Math.min(2, numbers.size) : 1;
+    if (!cited.size || cited.size < required || [...cited].some((number) => !numbers.has(number))) return 'The AI answer did not point to the traced steps.';
+    if (packet.kind === 'explain-flow' && packet.facts.partial === true && !/\b(?:partial|incomplete|unclear|could(?: not|n[’']t)|can(?:not|[’']t))\b/i.test(text)) {
+      return 'The AI answer did not mention the incomplete trace.';
+    }
   }
   if ((packet.facts.confidence === 'gap' || packet.facts.nearby === true) && !/\b(?:unknown|unclear|nearby|can(?:not|[’']t)|could(?: not|n[’']t))\b/i.test(text)) {
     return 'The AI answer sounded more certain than the traced facts.';
@@ -167,7 +171,7 @@ function wordingProblem(text: string, packet: FactPacket): string | undefined {
 
 async function explainOnce(packet: FactPacket, options: ExplainOptions, key: string): Promise<ExplainResult> {
   const { provider } = options;
-  if ((packet.kind === 'explain-back' && Array.isArray(packet.facts.steps) && !packet.facts.steps.length) ||
+  if (((packet.kind === 'explain-back' || packet.kind === 'explain-flow') && Array.isArray(packet.facts.steps) && !packet.facts.steps.length) ||
       (packet.kind === 'ask-line' && !packet.facts.action && !packet.facts.rule && !packet.facts.concept)) {
     return { source: 'template', text: packet.template, reason: 'There is no traced action to send for this question.' };
   }

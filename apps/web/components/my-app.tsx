@@ -13,7 +13,7 @@ import { LessonInspector } from './lesson-inspector';
 import { useRepo } from './repo-shell';
 import { ReviewCards } from './review-cards';
 import { SmallThings, plural } from './small-things';
-import { ButtonLink, Card, Eyebrow, Pill, ProgressRing, focus } from './ui';
+import { ButtonLink, Card, Eyebrow, Pill, ProgressRing, Segmented, focus } from './ui';
 
 /** What CodeDNA builds lessons from, in plain words. */
 const LESSON_SOURCES = [
@@ -179,11 +179,10 @@ function StartHere() {
   const files = bundle.learningPath?.startHere;
   if (!files?.length) return null;
   return (
-    <Card as="section" className="p-4 sm:p-4">
-      <h2 className="text-[15px] font-semibold text-ink">Start here</h2>
-      <p className="mt-1 text-[13px] text-muted">These files connect to important parts of your app.</p>
+    <details className="rounded-xl border border-line bg-surface p-3">
+      <summary className={cn('cursor-pointer rounded text-sm font-medium text-ink', focus)}>Suggested files to start with</summary>
       <ReadingFiles files={files} />
-    </Card>
+    </details>
   );
 }
 
@@ -218,8 +217,7 @@ const desktop = () => typeof window !== 'undefined' && !!window.matchMedia?.('(m
 
 /**
  * My App, in three panes: the app and its parts on the left, the chosen part's lessons as a DNA
- * strand in the middle, and the chosen lesson in an inspector on the right. On phones the parts
- * become a row of chips and the inspector a sheet that rises from the bottom.
+ * lessons in the selected part, with a strand and inspector available in Map view.
  */
 export function MyApp() {
   const { bundle, progress, base } = useRepo();
@@ -236,6 +234,7 @@ export function MyApp() {
   const startPart = Math.max(0, target ? visibleParts.findIndex((part) => part.lessonIds.includes(target.lessonId)) : 0);
   const [selectedPart, setSelectedPart] = useState<string>();
   const [selectedLesson, setSelectedLesson] = useState<string | undefined>();
+  const [layout, setLayout] = useState<'lessons' | 'map'>('lessons');
   const [play, setPlay] = useState<{ id: string; tour: boolean } | null>(null);
   const [sheet, setSheet] = useState(false);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -252,7 +251,7 @@ export function MyApp() {
   const savedPart = visibleParts.findIndex((part) => (part.id ?? part.title) === selectedPart);
   const index = savedPart < 0 ? startPart : savedPart;
   const part = visibleParts[index]!;
-  const nextPart = visibleParts[index + 1];
+  const showMap = layout === 'map';
   const multi = part.areas.length > 1 || part.areas[0]!.title !== part.title;
   const summary = multi ? `${plural(part.areas.length, 'area')}: ${part.areas.map((area) => area.title).join(', ')}.` : part.areas[0]!.summary;
   const partIntro = (text?: string) => {
@@ -279,7 +278,6 @@ export function MyApp() {
   }
   const quiet = part.areas.filter((area) => !area.lessonIds.length && area.featureIds.some((id) => featureById.get(id)?.entryKind !== 'link'));
   const restOf = (area: LearningArea, except?: string) => area.featureIds.map((id) => featureById.get(id)).filter((feature): feature is Feature => !!feature && feature.entryKind !== 'link' && !area.lessonIds.some((lessonId) => plan.lessons[lessonId]?.featureId === feature.id) && feature.id !== except);
-  const partDone = part.lessonIds.filter((id) => itemById.get(id)?.state === 'done').length;
   const fallback = order.find(({ lesson }) => itemById.get(lesson.id)?.state === 'next') ?? order.find(({ lesson }) => itemById.get(lesson.id)?.state !== 'done') ?? order[0];
   const current = order.find(({ lesson }) => lesson.id === selectedLesson) ?? fallback;
   const currentItem = current ? itemById.get(current.lesson.id) : undefined;
@@ -313,11 +311,8 @@ export function MyApp() {
     const at = order.findIndex(({ lesson }) => lesson.id === play.id);
     const next = order[at + 1]?.lesson.id;
     if (!next) return setPlay(null);
-    // A short breath between lessons, so each path can be read.
-    window.setTimeout(() => {
-      setSelectedLesson(next);
-      setPlay((now) => (now?.tour ? { id: next, tour: true } : now));
-    }, 450);
+    setSelectedLesson(next);
+    setPlay({ id: next, tour: true });
   };
   const onKey = (event: KeyboardEvent) => {
     const keys: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
@@ -331,7 +326,7 @@ export function MyApp() {
     tabs.current[next]?.focus();
   };
 
-  const inspector = current && currentItem ? (
+  const inspector = showMap && current && currentItem ? (
     <LessonInspector
       key={current.lesson.id}
       lesson={current.lesson}
@@ -350,9 +345,9 @@ export function MyApp() {
 
   return (
     <>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] xl:grid-cols-[260px_minmax(0,1fr)_360px] xl:gap-8 2xl:grid-cols-[300px_minmax(0,1fr)_420px]" style={{ '--part': partHue(parts, part.title) } as CSSProperties}>
+      <div className={cn('grid gap-6 xl:gap-8', showMap ? 'lg:grid-cols-[minmax(0,1fr)_minmax(340px,400px)] xl:grid-cols-[260px_minmax(0,1fr)_360px] 2xl:grid-cols-[300px_minmax(0,1fr)_420px]' : 'lg:grid-cols-[245px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)]')} style={{ '--part': partHue(parts, part.title) } as CSSProperties}>
         {/* 1 · The app and its parts */}
-        <aside aria-label="Your app" className="min-w-0 overflow-x-hidden lg:col-span-2 xl:sticky xl:top-8 xl:col-span-1 xl:max-h-[calc(100vh-4rem)] xl:self-start xl:overflow-y-auto xl:pb-4">
+        <aside aria-label="Your app" className={cn('min-w-0 overflow-x-hidden xl:sticky xl:top-8 xl:max-h-[calc(100vh-4rem)] xl:self-start xl:overflow-y-auto xl:pb-4', showMap && 'lg:col-span-2 xl:col-span-1')}>
           <Eyebrow>{bundle.framework.label}</Eyebrow>
           <h1 className="mt-1.5 break-words text-xl font-semibold leading-tight tracking-tight text-ink xl:text-[24px]">{bundle.name}</h1>
           <p className="mt-3 line-clamp-4 text-[14.5px] leading-relaxed text-muted xl:line-clamp-none">{plan.summary.sentence}</p>
@@ -361,18 +356,15 @@ export function MyApp() {
               <ProgressRing value={done} total={plan.path.length} label="Lessons done" size={44} />
               <div className="text-[13px] leading-tight">
                 <p className="font-semibold text-ink">{`${done} of ${plan.path.length} lessons`}</p>
-                <p className="text-muted">{done === plan.path.length ? 'All done — well played.' : 'Keep going, one strand at a time.'}</p>
+                <p className="text-muted">Completed</p>
               </div>
             </div>
-            {target && targetLesson ? (
+            {target && targetLesson && (showMap || !part.lessonIds.includes(target.lessonId)) ? (
               <ButtonLink href={`${base}/learn/${target.lessonId}`} icon="play" className="xl:w-full">
                 {target.started ? `Continue: ${targetLesson.title}` : `Start: ${targetLesson.title}`}
               </ButtonLink>
             ) : null}
           </div>
-
-          <div className="mt-4 empty:hidden"><StartHere /></div>
-          <div className="mt-4 empty:hidden"><ReviewCards /></div>
 
           <p className="mb-3 mt-8 text-[12px] font-semibold uppercase tracking-wider text-muted">Parts of the app</p>
           <div role="tablist" aria-label="Parts of the app" aria-orientation="vertical" onKeyDown={onKey} className="relative flex gap-2 overflow-x-auto pb-1 xl:flex-col xl:gap-1.5 xl:overflow-visible xl:pb-0">
@@ -408,6 +400,8 @@ export function MyApp() {
             })}
           </div>
 
+          <div className="mt-4 empty:hidden"><ReviewCards /></div>
+          <div className="mt-4 empty:hidden"><StartHere /></div>
 
           {plan.summary.dataStored.length ? (
             <p className="mt-5 hidden flex-wrap items-center gap-1.5 text-[12.5px] text-muted xl:flex">
@@ -428,7 +422,7 @@ export function MyApp() {
           ) : null}
         </aside>
 
-        {/* 2 · The chosen part as a strand */}
+        {/* The selected part */}
         <section
           role="tabpanel"
           id="part-panel"
@@ -441,9 +435,18 @@ export function MyApp() {
             <div className="min-w-0">
               {part.id ? <AiWording ask={{ kind: 'part-wording', partId: part.id }} render={partIntro} /> : partIntro()}
             </div>
-            <div className="flex items-center gap-3">
-              {part.lessonIds.length ? <span className="text-[13px] tabular-nums text-muted">{`${partDone}/${part.lessonIds.length} done`}</span> : null}
-              {order.length > 1 ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <Segmented
+                label="Learning path view"
+                value={layout}
+                options={[{ id: 'lessons', label: 'Lessons' }, { id: 'map', label: 'Map' }]}
+                onChange={(value) => {
+                  setLayout(value);
+                  setPlay(null);
+                  setSheet(false);
+                }}
+              />
+              {showMap && order.length > 1 ? (
                 <button type="button" onClick={tour} className={cn('inline-flex h-11 items-center gap-2 rounded-xl px-5 text-[14.5px] font-semibold transition-opacity', play?.tour ? 'border border-line bg-surface text-ink' : 'bg-[rgb(var(--part))] text-on-accent shadow-card hover:opacity-90', focus)}>
                   <Icon name={play?.tour ? 'pause' : 'play'} className="h-4 w-4" />
                   {play?.tour ? 'Stop' : 'Play the part'}
@@ -452,15 +455,39 @@ export function MyApp() {
             </div>
           </div>
 
-          {part.files?.length ? <PartFiles files={part.files} /> : null}
-
           {order.length ? (
-            <div className="relative mt-4">
+            showMap ? <div className="relative mt-4">
               <DnaPath entries={entries} selectedId={current?.lesson.id} playingId={play?.id} onSelect={select} label={`Lessons in ${part.title}`} reduced={reduced} />
-            </div>
+            </div> : (
+              <ol aria-label={`Lessons in ${part.title}`} className="relative mt-6 space-y-2">
+                {order.map(({ lesson, area }) => {
+                  const item = itemById.get(lesson.id);
+                  const suggested = target?.lessonId === lesson.id;
+                  const status = item?.state === 'done' ? 'Completed' : progress.lessons[lesson.id] ? 'In progress' : suggested ? 'Suggested next' : undefined;
+                  const concepts = lesson.concepts.slice(0, 2).map((id) => plan.concepts[id]?.name ?? id);
+                  return (
+                    <li key={lesson.id}>
+                      <Link href={`${base}/learn/${lesson.id}`} className={cn('group flex items-center gap-3 rounded-xl border bg-surface p-3.5 hover:border-accent/60 sm:px-4', suggested ? 'border-accent/60' : 'border-line', focus)}>
+                        <span className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-lg', item?.state === 'done' ? 'bg-success-soft text-success' : 'bg-accent-soft text-accent')} aria-hidden="true">
+                          <Icon name={item?.state === 'done' ? 'done' : 'book'} className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold text-ink group-hover:text-accent">{lesson.title}</span>
+                          <span className="mt-0.5 block text-[13px] leading-snug text-muted">{[multi ? area.title : undefined, `${lesson.minutes} min`, ...concepts].filter(Boolean).join(' · ')}</span>
+                          {status ? <span className={cn('mt-1 block text-[12px] font-medium', item?.state === 'done' ? 'text-success' : 'text-accent')}>{status}</span> : null}
+                        </span>
+                        <Icon name="next" className="h-4 w-4 shrink-0 text-muted group-hover:text-accent" />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ol>
+            )
           ) : (
             <p className="relative mt-6 rounded-xl border border-dashed border-line glass p-4 text-[14px] text-muted">{part.files ? 'This part has no lessons yet.' : 'No lessons here: this part only has small details, like typing or opening a link.'}</p>
           )}
+
+          {part.files?.length ? <PartFiles files={part.files} /> : null}
 
           {quiet.length || (!part.files && !order.length && part.areas.length === 1) ? (
             <div className="relative mt-4 space-y-2">
@@ -471,28 +498,20 @@ export function MyApp() {
             </div>
           ) : null}
 
-          {nextPart ? (
-            <button type="button" onClick={() => pickPart(index + 1)} className={cn('relative mt-6 flex w-full items-center justify-between gap-3 rounded-xl border border-line glass px-4 py-3 text-left text-[14px] text-muted shadow-card hover:border-accent/50 hover:text-ink', focus)}>
-              <span>
-                Next part: <span className="font-semibold text-ink">{nextPart.title}</span>
-              </span>
-              <Icon name="next" className="h-4 w-4" />
-            </button>
-          ) : null}
         </section>
 
         {/* 3 · The chosen lesson */}
-        <aside aria-label="Lesson details" className="relative hidden overflow-hidden rounded-xl border border-line glass p-6 shadow-card lg:sticky lg:top-8 lg:block lg:max-h-[calc(100vh-4rem)] lg:self-start lg:overflow-y-auto xl:p-7">
+        {showMap ? <aside aria-label="Lesson details" className="relative hidden overflow-hidden rounded-xl border border-line glass p-6 shadow-card lg:sticky lg:top-8 lg:block lg:max-h-[calc(100vh-4rem)] lg:self-start lg:overflow-y-auto xl:p-7">
           <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-[rgb(var(--part)/0.14)] to-transparent" aria-hidden="true" />
           <div className="absolute inset-x-0 top-0 h-1 bg-[rgb(var(--part))]" aria-hidden="true" />
           <div className="relative">{inspector ?? <p className="text-[14px] text-muted">Pick a lesson on the strand to see it here.</p>}</div>
-        </aside>
+        </aside> : null}
       </div>
 
       <BugLessonsSection />
 
       {/* Phones: the chosen lesson as a bar above the tab bar, opening into a sheet. */}
-      {current && currentItem ? (
+      {showMap && current && currentItem ? (
         <div className="lg:hidden" style={{ '--part': partHue(parts, part.title) } as CSSProperties}>
           {sheet ? (
             <>
@@ -510,18 +529,12 @@ export function MyApp() {
           ) : (
             <div className="fixed inset-x-3 bottom-3 z-20 flex items-center gap-3 rounded-xl border border-line bg-surface/95 p-2.5 pl-3 shadow-lift backdrop-blur-md">
               <button type="button" onClick={() => setSheet(true)} className={cn('min-w-0 flex-1 text-left', focus)}>
-                <span className="block text-[11.5px] font-semibold uppercase tracking-wider text-[rgb(var(--part))]">{currentItem.state === 'next' ? 'Up next' : currentItem.state === 'done' ? 'Done' : 'Locked'}</span>
+                <span className="block text-[11.5px] font-semibold uppercase tracking-wider text-[rgb(var(--part))]">{currentItem.state === 'next' ? 'Up next' : currentItem.state === 'done' ? 'Done' : 'Not started'}</span>
                 <span className="block truncate text-[14px] font-semibold text-ink">{current.lesson.title}</span>
               </button>
-              {currentItem.state === 'locked' ? (
-                <button type="button" onClick={() => setSheet(true)} className={cn('h-10 rounded-xl border border-line px-3 text-[13px] font-medium text-ink', focus)}>
-                  Details
-                </button>
-              ) : (
-                <ButtonLink href={`${base}/learn/${current.lesson.id}`} icon="play" className="h-10 min-h-0 px-3 text-[13px]">
-                  Start
-                </ButtonLink>
-              )}
+              <ButtonLink href={`${base}/learn/${current.lesson.id}`} icon="play" className="h-10 min-h-0 px-3 text-[13px]">
+                {currentItem.state === 'done' ? 'Review' : 'Open lesson'}
+              </ButtonLink>
             </div>
           )}
         </div>

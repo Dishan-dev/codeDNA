@@ -18,6 +18,7 @@ import { HEALTH, HealthLight, healthOf, type Health } from './health';
 import { FlowSwitcher, FullScreenButton, MapStage, setFlowsFull, useFlowsFull } from './map-stage';
 import { Glossed } from './glossary';
 import { useRepo } from './repo-shell';
+import { FlowExplanation } from './flow-explanation';
 import { LineBadge } from './transit-map';
 import { ButtonLink, PageMessage, Segmented, focus } from './ui';
 
@@ -262,15 +263,15 @@ export function FlowTrip({ slug }: { slug: string }) {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {lesson ? (
+            <ButtonLink href={`${base}/learn/${lesson.id}`} icon="book">
+              Open lesson
+            </ButtonLink>
+          ) : null}
           <ButtonLink href={`${base}/story/${slug}`} variant="secondary" icon="play">
             Watch it
           </ButtonLink>
-          {lesson ? (
-            <ButtonLink href={`${base}/learn/${lesson.id}`} variant="secondary" icon="book">
-              Lesson
-            </ButtonLink>
-          ) : null}
-          <ButtonLink href={`${base}/qa`} icon="check">
+          <ButtonLink href={`${base}/qa`} variant={lesson ? 'quiet' : 'primary'} icon="check">
             Go to its tests
           </ButtonLink>
         </div>
@@ -297,6 +298,8 @@ export function FlowTrip({ slug }: { slug: string }) {
       ) : trip.failure ? (
         <p className="mt-6 rounded-xl border border-danger/40 bg-danger-soft px-4 py-3 text-[14px] text-danger">{`The last test broke: ${trip.failure}`}</p>
       ) : null}
+
+      <FlowExplanation feature={feature} />
 
       <ul aria-label="How to read this trip" className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-muted">
         <li className="inline-flex items-center gap-1.5">

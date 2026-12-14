@@ -76,15 +76,24 @@ export function useAi(bundle: RepoBundle): AiState {
     let active = true;
     const id = encodeURIComponent(bundle.id);
     void (async () => {
-      const response = await fetch(`/api/local/ai/${id}`, { cache: 'no-store' }).catch(() => undefined);
+      const [response, session] = await Promise.all([
+        fetch(`/api/local/ai/${id}`, { cache: 'no-store' }).catch(() => undefined),
+        fetch(`/api/local/qa-session/${id}`, { cache: 'no-store' }).catch(() => undefined),
+      ]);
       if (!active) return;
       if (!response?.ok) return setStatus({ where: 'no-key', reason: 'This version of CodeDNA has no AI helper. Update it and run “codedna” again.' });
       const value = (await response.json().catch(() => ({}))) as { enabled?: boolean; reason?: string; model?: string; provider?: string; wording?: { enabled: boolean; provider?: string; reason?: string } };
-      const wording = value.wording ? { wording: value.wording } : {};
-      setStatus(value.enabled ? { where: 'ready', ...(value.model ? { model: value.model } : {}), ...(value.provider ? { provider: value.provider } : {}), ...wording } : { where: 'no-key', ...(value.reason ? { reason: value.reason } : {}), ...wording });
-      const session = await fetch(`/api/local/qa-session/${id}`, { cache: 'no-store' }).catch(() => undefined);
       const body = session?.ok ? ((await session.json().catch(() => ({}))) as { token?: unknown }) : {};
-      if (active && typeof body.token === 'string') setToken(body.token);
+      if (!active) return;
+      const sessionToken = typeof body.token === 'string' ? body.token : undefined;
+      const wording = value.wording ? { wording: value.wording } : {};
+      setToken(sessionToken);
+      if (value.enabled && sessionToken) {
+        setStatus({ where: 'ready', ...(value.model ? { model: value.model } : {}), ...(value.provider ? { provider: value.provider } : {}), ...wording });
+      } else {
+        const reason = value.enabled ? 'CodeDNA could not open an AI session. Reload this page while CodeDNA is running.' : value.reason;
+        setStatus({ where: 'no-key', ...(reason ? { reason } : {}), ...wording });
+      }
     })();
     return () => {
       active = false;

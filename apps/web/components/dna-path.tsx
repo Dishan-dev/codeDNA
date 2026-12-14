@@ -17,7 +17,7 @@ const TOP = 32;
 const SWING = 19;
 
 const xOf = (index: number) => 50 + Math.sin(index * 0.95 + 0.55) * SWING;
-const STATUS = { done: 'done', next: 'up next', locked: 'locked' } as const;
+const STATUS = { done: 'done', next: 'up next', locked: 'not started' } as const;
 
 /**
  * A part's lessons as a strand of DNA: each lesson is a base on a swinging strand, its twin runs

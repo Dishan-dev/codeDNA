@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { resetExplainCache } from '@codedna/node';
-import { AI_MODEL, aiPromptFor, learningWordingFacts, type RepoBundle } from '@codedna/shared';
+import { AI_MODEL, aiPromptFor, flowOverview, learningWordingFacts, type RepoBundle } from '@codedna/shared';
 import { aiStatusOf, createAiHelper, createExploreDecider, replyText } from './ai.js';
 import { vetDecision, type ExploreSnapshot } from './qa/explore-runner.js';
 
@@ -145,6 +145,25 @@ describe('the AI helper', () => {
       expect(answer).toMatchObject({ source: 'template', reason: expect.stringContaining(reason) });
       expect(rejected.requests).toHaveLength(1);
     }
+  });
+
+  it('explains a whole flow from a bounded trace and falls back when citations are invented', async () => {
+    const env = { GEMINI_API_KEY: 'g' };
+    const ask = { kind: 'explain-flow', featureId: order.id } as const;
+    const { steps, partial } = flowOverview(order);
+    expect(steps.length).toBeGreaterThanOrEqual(2);
+    expect(steps.length).toBeLessThanOrEqual(4);
+    expect(steps.some((step) => step.effects?.some((effect) => effect.kind === 'db-write'))).toBe(true);
+    const text = `Step ${steps[0]!.number} starts the flow. Watch what the code checks at Step ${steps[1]!.number}.${partial ? ' CodeDNA could not trace the complete flow.' : ''}`;
+    const accepted = fakeGemini({ text: reworded(text) });
+    expect(await createAiHelper(bundle, env, undefined, undefined, accepted.fetch).ask(ask)).toMatchObject({ text, source: 'ai' });
+    expect(JSON.stringify(accepted.requests[0])).not.toContain('excerpt');
+
+    resetExplainCache();
+    const rejected = fakeGemini({ text: reworded(`${text} Look at Step 999.`) });
+    expect(await createAiHelper(bundle, env, undefined, undefined, rejected.fetch).ask(ask)).toMatchObject({
+      source: 'template', text: expect.stringContaining('Step 1'), reason: expect.stringContaining('traced steps'),
+    });
   });
 
   it('marks an answer cut short', () => {

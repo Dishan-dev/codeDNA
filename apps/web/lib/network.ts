@@ -403,16 +403,13 @@ export function buildNetwork(bundle: Pick<RepoBundle, 'features'>, report?: Pick
 
 /** A colour for every main flow, the same on every page. */
 export function lineColors(bundle: Pick<RepoBundle, 'features'>): Map<string, { color: string; code: string }> {
-  const flows = uniqueFlows(bundle.features.filter(isMain)).map((item) => item.feature);
-  const letters = codes(flows);
+  const groups = uniqueFlows(bundle.features.filter(isMain));
+  const letters = codes(groups.map(({ feature }) => feature));
   const colors = new Map<string, { color: string; code: string }>();
-  flows.forEach((feature, index) => colors.set(feature.id, { color: LINE_COLORS[index % LINE_COLORS.length]!, code: letters[index]! }));
-  // Repeats of a flow (the same button in several places) share its line.
-  for (const feature of bundle.features) {
-    if (colors.has(feature.id)) continue;
-    const twin = flows.find((flow) => flow.title === feature.title && (flow.pageTitle ?? flow.page) === (feature.pageTitle ?? feature.page));
-    if (twin) colors.set(feature.id, colors.get(twin.id)!);
-  }
+  groups.forEach(({ copies }, index) => {
+    const line = { color: LINE_COLORS[index % LINE_COLORS.length]!, code: letters[index]! };
+    for (const copy of copies) colors.set(copy.id, line);
+  });
   return colors;
 }
 

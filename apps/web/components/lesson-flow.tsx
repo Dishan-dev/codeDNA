@@ -8,6 +8,7 @@ import { lessonOrder } from '@/lib/flows';
 import { cn } from '@/lib/utils';
 import { AiAskButton, ExplainBack } from './ai-helper';
 import { AiWording, AiWordingMarker, StepWording } from './ai-wording';
+import { FlowExplanation } from './flow-explanation';
 import { useRepo } from './repo-shell';
 import { useSeenConcepts } from './story-page';
 import { ButtonLink, Card, PageMessage } from './ui';
@@ -87,6 +88,9 @@ function WatchStage({ feature, firstTime, onDone }: { feature: Feature; firstTim
   const left = Math.max(0, at.total - at.position - 1);
   return (
     <>
+      <div className="mb-5">
+        <FlowExplanation feature={feature} />
+      </div>
       <StageIntro icon="play">
         Follow what happens, step by step. The marker shows <strong className="font-semibold text-ink">where</strong> each step runs. Press Play or click any step; when the code makes a choice, you pick the path.
       </StageIntro>
@@ -288,10 +292,11 @@ function JourneySummary({ feature }: { feature: Feature }) {
 }
 
 function RecapStage({ lesson, feature, justFinished, onFinish }: { lesson: Lesson; feature: Feature; justFinished: boolean; onFinish: (href: string) => void }) {
-  const { bundle, base } = useRepo();
+  const { bundle, base, progress } = useRepo();
   const order = lessonOrder(bundle);
   const position = order.indexOf(lesson.id);
-  const nextId = order[position + 1];
+  const unfinished = (id: string) => id !== lesson.id && !progress.lessons[id]?.completed;
+  const nextId = order.slice(position + 1).find(unfinished) ?? order.find(unfinished);
   const next = nextId ? bundle.plan.lessons[nextId] : undefined;
   return (
     <>
@@ -366,9 +371,7 @@ export function LessonFlow({ lessonId }: { lessonId: string }) {
     setViewing(next);
     window.scrollTo({ top: 0 });
   };
-  const first = lesson.story[0];
   const usual = visibleSteps(feature, defaultChoices(feature));
-  const end = usual[usual.length - 1];
 
   return (
     <div className="mx-auto max-w-[1360px]">
@@ -387,18 +390,6 @@ export function LessonFlow({ lessonId }: { lessonId: string }) {
               in the code: <code className="font-mono text-[13px] text-ink/80">{feature.codeName}</code>
             </>
           ) : null}
-        </p>
-      ) : null}
-      {first && end && first.id !== end.id ? (
-        <p className="mt-5 flex flex-wrap items-center gap-2.5 text-[15px] text-muted">
-          <span>From</span>
-          <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-[15px] font-medium text-ink shadow-card">
-            <Icon name={STEP_STAGES[first.stage].icon} className="h-4 w-4 text-accent" /> {first.title}
-          </span>
-          <span>to</span>
-          <span className="inline-flex items-center gap-2 rounded-full border border-line bg-surface px-3.5 py-1.5 text-[15px] font-medium text-ink shadow-card">
-            <Icon name={STEP_STAGES[end.stage].icon} className="h-4 w-4 text-accent" /> {end.title}
-          </span>
         </p>
       ) : null}
       <ul className="mt-5 flex flex-wrap gap-2 text-sm text-muted" aria-label="About this lesson">
