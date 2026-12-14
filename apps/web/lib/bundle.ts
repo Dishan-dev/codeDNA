@@ -24,7 +24,11 @@ async function fetchBundle(repo: string, signal: AbortSignal): Promise<RepoBundl
   const source = repo.startsWith('local-') ? `/api/local/bundle/${repo}` : repo.startsWith('gh-') ? `/api/github/bundle/${repo}` : `/starters/${repo}.json`;
   const response = await fetch(source, { signal });
   if (response.status === 404) return undefined;
-  if (!response.ok) throw new Error(`The lessons for this app could not be loaded (${response.status}).`);
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: { message?: unknown } };
+    const message = body.error?.message;
+    throw new Error(typeof message === 'string' ? message : `The lessons for this app could not be loaded (${response.status}).`);
+  }
   return (await response.json()) as RepoBundle;
 }
 

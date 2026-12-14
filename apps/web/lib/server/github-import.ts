@@ -5,6 +5,7 @@ import { buildRepoBundle, githubRepoId } from '@codedna/core';
 import { acquireRepository, AcquisitionError, parseRepositoryUrl, type AcquisitionResult, type RepositoryIdentity } from '@codedna/github';
 import { AnalysisWorkerError, runAnalysis } from '@codedna/node';
 import type { RepoAnalysis, RepoBundle, RepositorySnapshot } from '@codedna/shared';
+import { createRuntimeBundleCache, type GitHubBundleCache } from './github-bundle-cache';
 
 /**
  * Import a public GitHub repo: download it at its current commit (never running its code),
@@ -35,8 +36,10 @@ export interface ImporterDeps {
   acquire: (url: string, options: { token?: string; signal?: AbortSignal }) => Promise<AcquisitionResult>;
   analyze: (snapshot: RepositorySnapshot) => Promise<RepoAnalysis>;
   now: () => number;
-  /** Where bundles are kept between restarts; undefined keeps them in memory only. */
+  /** Temporary files for a single-server install, when shared storage is unavailable. */
   cacheDir: string | undefined;
+  /** When set, the shared store is used by both import and lesson requests. */
+  sharedCache: GitHubBundleCache | undefined;
   env: Readonly<Record<string, string | undefined>>;
 }
 
@@ -79,6 +82,7 @@ const defaults = (): ImporterDeps => ({
   analyze: (snapshot) => runAnalysis(snapshot, { timeoutMs: 60_000 }),
   now: Date.now,
   cacheDir: join(tmpdir(), 'codedna-github'),
+  sharedCache: undefined,
   env: process.env,
 });
 
@@ -99,6 +103,13 @@ export function createImporter(overrides: Partial<ImporterDeps> = {}) {
 
   async function load(id: string): Promise<RepoBundle | undefined> {
     if (!BUNDLE_ID.test(id)) return undefined;
+    if (deps.sharedCache) {
+      try {
+        return await deps.sharedCache.load(id);
+      } catch {
+        throw new ImportError('bundle_cache_unavailable', 'CodeDNA could not load this import from shared storage. Try again in a moment.', 503);
+      }
+    }
     const inMemory = bundles.get(id);
     if (inMemory || !deps.cacheDir) return inMemory;
     try {
@@ -111,6 +122,14 @@ export function createImporter(overrides: Partial<ImporterDeps> = {}) {
   }
 
   async function save(bundle: RepoBundle) {
+    if (deps.sharedCache) {
+      try {
+        await deps.sharedCache.save(bundle);
+      } catch {
+        throw new ImportError('bundle_cache_unavailable', 'CodeDNA read the repo but could not save its lessons. Try importing it again in a moment.', 503);
+      }
+      return;
+    }
     bundles.set(bundle.id, bundle);
     if (!deps.cacheDir) return;
     try {
@@ -176,5 +195,5 @@ export function createImporter(overrides: Partial<ImporterDeps> = {}) {
   return { prepare, run, load, enabled: () => githubImportEnabled(deps.env) };
 }
 
-/** One importer per server process, so limits and the cache are shared by every request. */
-export const githubImporter = createImporter();
+/** Vercel can route the import and the lesson page to different server processes. */
+export const githubImporter = createImporter(process.env.VERCEL === '1' ? { sharedCache: createRuntimeBundleCache() } : {});
