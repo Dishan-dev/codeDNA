@@ -55,7 +55,7 @@ export function DeployedUiCheck() {
       <form onSubmit={run} noValidate>
         <label htmlFor={id} className="text-sm font-semibold text-ink">Deployed site URL</label>
         <div className="mt-2 flex flex-col gap-2.5 sm:flex-row">
-          <input id={id} type="url" inputMode="url" value={url} maxLength={2048} spellCheck={false} disabled={running} onChange={(event) => { setUrl(event.target.value); setError(undefined); }} placeholder="https://my-app.vercel.app" className={`min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 text-sm text-ink ${focus}`} />
+          <input id={id} type="url" inputMode="url" value={url} maxLength={2048} spellCheck={false} disabled={enabled === undefined || running} onChange={(event) => { setUrl(event.target.value); setError(undefined); }} placeholder="https://my-app.vercel.app" className={`min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 text-sm text-ink ${focus}`} />
           <button type="submit" disabled={enabled !== true || !url.trim() || running} className={buttonClass('primary')}>
             <Icon name="play" className="h-4 w-4" /> {running ? 'Checking…' : 'Check site'}
           </button>

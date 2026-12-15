@@ -13,7 +13,8 @@ test('help and privacy are reachable from the product and readable on mobile', a
   await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy policy' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Privacy policy' })).toBeVisible();
   await expect(page.getByText(/accessible without authentication/)).toBeVisible();
-  await expect(page.getByText(/no scheduled deletion deadline/)).toBeVisible();
+  const retention = page.getByRole('region', { name: 'How long information remains' });
+  await expect(retention).toContainText('Vercel’s shared cache entries are set to expire after about one day');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('navigation', { name: 'On this page' }).getByRole('link', { name: 'Browser storage and cookies' }).click();
