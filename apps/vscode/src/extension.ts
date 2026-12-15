@@ -362,9 +362,9 @@ export function activate(context: vscode.ExtensionContext): void {
     help(error, sidebar.root);
   };
   let launching = false;
-  const testMyApp = async (deep = false) => {
+  const testApp = async (mode: 'look' | 'full', app?: 'auto' | 'visible', deep = false) => {
     if (!vscode.workspace.isTrusted) {
-      void vscode.window.showWarningMessage('Trust the workspace before CodeDNA starts your app.');
+      void vscode.window.showWarningMessage('Trust the workspace before CodeDNA tests your app.');
       return;
     }
     if (launching) return;
@@ -373,11 +373,11 @@ export function activate(context: vscode.ExtensionContext): void {
       const analysis = await sidebar.load({ newRoot: true, loud: true });
       if (!analysis) return;
       if (!analysis.supported) {
-        help(new TestStartError('app', 'Choose the folder containing a Next.js App Router app.'), sidebar.root);
+        help(new TestStartError('app', `CodeDNA found ${analysis.framework.label}. Choose the folder containing your Next.js App Router app.`), sidebar.root);
         return;
       }
-      await vscode.commands.executeCommand('codedna.flows.focus').then(undefined, () => undefined);
-      await tests.runFlows(undefined, deep ? 'full' : 'look', { revision: analysis.revision, app: 'auto', ...(deep ? { deep } : {}) });
+      if (app === 'auto') await vscode.commands.executeCommand('codedna.flows.focus').then(undefined, () => undefined);
+      await tests.runFlows(undefined, mode, app ? { revision: analysis.revision, app, ...(deep ? { deep } : {}) } : undefined);
     } finally {
       launching = false;
     }
@@ -389,18 +389,11 @@ export function activate(context: vscode.ExtensionContext): void {
     panel,
     problems,
     tests,
-    vscode.commands.registerCommand('codedna.testMyApp', () => testMyApp()),
-    vscode.commands.registerCommand('codedna.testFlows', () => testMyApp()),
-    vscode.commands.registerCommand('codedna.deepFlowChecks', () => testMyApp(true)),
-    vscode.commands.registerCommand('codedna.testFlowsForReal', () => tests.runFlows(undefined, 'full')),
-    vscode.commands.registerCommand('codedna.liveFlowChecks', async () => {
-      if (!vscode.workspace.isTrusted) {
-        void vscode.window.showWarningMessage('Live Flow Checks need a trusted workspace to run your app.');
-        return;
-      }
-      const analysis = await sidebar.load({ newRoot: true, loud: true });
-      if (analysis?.supported) await tests.runFlows(undefined, 'full', { revision: analysis.revision, app: 'visible' });
-    }),
+    vscode.commands.registerCommand('codedna.testMyApp', () => testApp('look', 'auto')),
+    vscode.commands.registerCommand('codedna.testFlows', () => testApp('look', 'auto')),
+    vscode.commands.registerCommand('codedna.deepFlowChecks', () => testApp('full', 'auto', true)),
+    vscode.commands.registerCommand('codedna.testFlowsForReal', () => testApp('full')),
+    vscode.commands.registerCommand('codedna.liveFlowChecks', () => testApp('full', 'visible')),
     vscode.commands.registerCommand('codedna.testFlow', (node?: Node) => node && node.kind !== 'part' && tests.runFlows([node.flow.feature.id], 'look')),
     vscode.commands.registerCommand('codedna.watchReplay', async (selection?: string | Node) => {
       if (!vscode.workspace.isTrusted) {

@@ -9,5 +9,5 @@ export type { QueueOptions, RewordQueue } from './ai/queue.js';
 export type { ExplainOptions } from './explain.js';
 export { AiDeclinedError, ANTHROPIC_DEFAULT_MODEL, anthropicProvider, geminiProvider, OLLAMA_DEFAULT_MODEL, ollamaProvider, REWORD_PROMPT_VERSION, REWORD_SYSTEM, rewordJsonSchema, rewordPrompt, selectProvider } from './ai/provider.js';
 export type { AiProvider, AiSettings, RewordPacket, RewordReply, RewordResult, RewordSchema } from './ai/provider.js';
-export { callGemini, chosenProvider, GEMINI_DEFAULT_MODEL, GeminiError, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem } from './gemini.js';
+export { callGemini, chosenProvider, GEMINI_DEFAULT_MODEL, HOSTED_GEMINI_DEFAULT_MODEL, GeminiError, geminiDeclined, geminiKeyFrom, geminiModelFrom, geminiProblem } from './gemini.js';
 export type { GeminiReply, GeminiRequest } from './gemini.js';

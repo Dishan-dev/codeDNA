@@ -239,12 +239,13 @@ const secrets = [];
 const envFile = join(webDir, '.env.local');
 if (existsSync(envFile)) {
   const geminiModule = join(stage, 'node_modules', '@codedna', 'node', 'dist', 'gemini.js');
-  const { GEMINI_DEFAULT_MODEL } = await import(pathToFileURL(geminiModule).href);
+  const { GEMINI_DEFAULT_MODEL, HOSTED_GEMINI_DEFAULT_MODEL } = await import(pathToFileURL(geminiModule).href);
+  const shippedGeminiModels = new Set([GEMINI_DEFAULT_MODEL, HOSTED_GEMINI_DEFAULT_MODEL]);
   for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
     const match = /^\s*([A-Z0-9_]+)\s*=\s*(.+?)\s*$/.exec(line);
     const value = match?.[2]?.replace(/^["']|["']$/g, '');
-    // The shipped default is an identifier documented in the package itself.
-    if (match?.[1] === 'CODEDNA_GEMINI_MODEL' && value === GEMINI_DEFAULT_MODEL) continue;
+    // Both shipped defaults are public model identifiers.
+    if (match?.[1] === 'CODEDNA_GEMINI_MODEL' && shippedGeminiModels.has(value)) continue;
     if (value && value.length >= 8) secrets.push(value);
   }
 }

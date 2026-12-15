@@ -689,6 +689,9 @@ test('QA flows lists every feature by part and shows which step of a case broke'
   expect(prompt).toContain('Explain the cause and suggest a fix.');
   await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: /Testing/ }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Test a deployed site' })).toBeVisible();
+  await expect(page.getByLabel('Deployed site URL')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'What to test' })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Saved QA reports' }).click();
   await page.getByRole('group', { name: 'What to test' }).getByRole('button', { name: /Single features/ }).click();
 
   // Every feature, grouped by part; the broken one opens first.
@@ -716,9 +719,7 @@ test('QA flows lists every feature by part and shows which step of a case broke'
   await page.getByRole('tab', { name: /Very long text/ }).click();
   await expect(strip.getByRole('listitem').filter({ hasText: 'Server answers' })).toContainText('Not tested');
 
-  // The report and the deployed URL checker can be used independently.
-  await expect(page.getByLabel('Deployed site URL')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Connect GitHub' })).toHaveCount(0);
+  await expect(page.getByLabel('Deployed site URL')).toHaveCount(0);
   const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
   expect(results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical').map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
 });
@@ -765,8 +766,7 @@ test('user journeys are drawn as a map, with the point that broke and its HTTP a
       },
     ],
   };
-  await page.goto('/r/snackshop/qa');
-  await page.getByText('Repository QA reports', { exact: true }).click();
+  await page.goto('/r/snackshop/qa/reports');
   await expect(page.getByRole('group', { name: 'What to test' }).getByRole('button', { name: /User journeys/ })).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('QA report file').setInputFiles({ name: 'qa-report.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(report)) });
 

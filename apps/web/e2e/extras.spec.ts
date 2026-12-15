@@ -87,6 +87,7 @@ test('a QA case can be copied as a Playwright test, and a bug becomes a lesson',
   await expect(page.getByText('Type “-5” into “Quantity”')).toBeVisible();
 
   await page.getByRole('navigation', { name: 'Repository' }).getByRole('link', { name: /Testing/ }).click();
+  await page.getByRole('link', { name: 'Saved QA reports' }).click();
   await page.getByRole('group', { name: 'What to test' }).getByRole('button', { name: /Single features/ }).click();
   await expect(page.getByRole('tab', { name: /^Sent empty\s*:\s*Broke$/ })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Checkout', { exact: true }).first()).toBeVisible();
@@ -121,7 +122,7 @@ test('the story and the Testing map show what the last test saw', async ({ page 
   await expect(story.getByRole('button', { name: /not tested$/ }).first()).toBeVisible();
   await noSeriousAxe(page);
   // The Testing page paints each station as the test left it.
-  await page.goto('/r/snackshop/qa');
+  await page.goto('/r/snackshop/qa/reports');
   const map = page.getByRole('group', { name: 'Test results on the map of the app' });
   await expect(map.getByRole('button', { name: /^Screen: The order form\..*Worked in the last test\./ })).toBeAttached();
   await map.getByRole('button', { name: /^Screen: The order form\./ }).click();
@@ -130,7 +131,7 @@ test('the story and the Testing map show what the last test saw', async ({ page 
 
 test('each test run replays on the flow map, step by step, to where it broke', async ({ page }) => {
   await loadReport(page);
-  await page.goto('/r/snackshop/qa');
+  await page.goto('/r/snackshop/qa/reports');
   await page.getByRole('complementary', { name: 'Test results here' }).getByRole('link', { name: /Place order — Sent empty/ }).click();
   const run = page.getByRole('region', { name: 'Test run: Place order — Sent empty' });
   await expect(run.getByText('Run step 1 of 2')).toBeVisible();

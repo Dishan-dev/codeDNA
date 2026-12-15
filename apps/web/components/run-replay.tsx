@@ -31,6 +31,7 @@ const STEP_MS = 2200;
  */
 export function RunReplay({ checkId }: { checkId: string }) {
   const { bundle, base, qa } = useRepo();
+  const reports = bundle.source === 'local' ? `${base}/qa` : `${base}/qa/reports`;
   const replay = useMemo(() => buildReplay(bundle.features, qa.report, checkId), [bundle.features, qa.report, checkId]);
   const line = useMemo(() => (replay ? lineColors(bundle).get(replay.feature.id) : undefined), [bundle, replay]);
   const [position, setFrame] = useState(0);
@@ -57,9 +58,9 @@ export function RunReplay({ checkId }: { checkId: string }) {
   if (!replay)
     return (
       <PageMessage title="That test run isn’t here">
-        <p>Runs come from the last test report. Run the tests again, or load the report on the Testing page.</p>
-        <ButtonLink href={`${base}/qa`} className="mt-6">
-          Go to Testing
+        <p>Runs come from the last test report. Run the tests again, or load a saved report.</p>
+        <ButtonLink href={reports} className="mt-6">
+          View QA reports
         </ButtonLink>
       </PageMessage>
     );
@@ -94,8 +95,8 @@ export function RunReplay({ checkId }: { checkId: string }) {
 
   return (
     <div style={line ? ({ '--line': line.color } as CSSProperties) : undefined}>
-      <ButtonLink href={`${base}/qa`} variant="quiet" icon="back" className="-ml-2 text-sm">
-        Back to Testing
+      <ButtonLink href={reports} variant="quiet" icon="back" className="-ml-2 text-sm">
+        Back to QA reports
       </ButtonLink>
       <header className="mb-5 mt-3 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">

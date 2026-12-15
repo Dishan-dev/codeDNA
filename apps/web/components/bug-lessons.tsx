@@ -87,7 +87,7 @@ export function BugLessonsSection() {
           </h2>
           <p className="mt-1 text-[14px] text-muted">{`The last QA run found ${lessons.length} thing${lessons.length === 1 ? '' : 's'} worth learning from. Each one points at the line to look at.`}</p>
         </div>
-        <Link href={`${base}/qa`} className={cn('text-[14px] font-medium text-accent hover:underline', focus)}>
+        <Link href={bundle.source === 'local' ? `${base}/qa` : `${base}/qa/reports`} className={cn('text-[14px] font-medium text-accent hover:underline', focus)}>
           Open QA flows →
         </Link>
       </div>
