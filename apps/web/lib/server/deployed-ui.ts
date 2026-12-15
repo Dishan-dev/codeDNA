@@ -23,14 +23,19 @@ export interface DeployedUiReport {
   pages: UiPageCheck[];
 }
 
+export type ReadUiResource = (url: URL, method: string, headers?: Record<string, string>) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>;
+
 export function getDeployedUiConfig() {
   const endpoint = process.env.CODEDNA_UI_BROWSER_WS?.trim();
   const origins = new Set(process.env.CODEDNA_UI_TEST_ORIGINS?.split(',').flatMap((value) => {
     const target = qaDeployedTargetOf(value);
     return 'origin' in target ? [target.origin] : [];
   }));
-  if (!endpoint?.startsWith('wss://') || !origins.size) return undefined;
-  return { endpoint, origins };
+  const redisUrl = process.env.CODEDNA_UI_REDIS_URL?.trim();
+  const redisToken = process.env.CODEDNA_UI_REDIS_TOKEN?.trim();
+  const redis = redisUrl?.startsWith('https://') && redisToken ? { url: redisUrl, token: redisToken } : undefined;
+  if (!endpoint?.startsWith('wss://') || (!origins.size && !redis)) return undefined;
+  return { endpoint, origins, redis };
 }
 
 function isActionPath(path: string) {
@@ -41,10 +46,10 @@ function isActionPath(path: string) {
   }
 }
 
-export function deployedUiTarget(value: string, origins: ReadonlySet<string>) {
+export function deployedUiTarget(value: string, origins?: ReadonlySet<string>) {
   const target = qaDeployedTargetOf(value);
   if ('problem' in target) return target;
-  if (!origins.has(target.origin)) return { problem: 'This deployment is outside the site list approved for testing.' };
+  if (origins && !origins.has(target.origin)) return { problem: 'This deployment is outside the site list approved for testing.' };
   if (isActionPath(new URL(target.url).pathname)) return { problem: 'Start from a page that opens the app, such as its home or sign-in page.' };
   return target;
 }
@@ -116,11 +121,13 @@ async function openPage(page: Page, start: string, redirects: Map<string, string
   for (let hop = 0; hop < 4; hop++) {
     redirects.delete(url);
     const response = await page.goto(url, { waitUntil: 'domcontentloaded' }).catch(() => null);
-    if (response) return { response };
     const next = redirects.get(url);
     if (next === null) return { problem: 'The page redirects outside the approved navigation scope.' };
-    if (!next) return { problem: 'The page could not be opened.' };
-    url = next;
+    if (next) {
+      url = next;
+      continue;
+    }
+    return response ? { response } : { problem: 'The page could not be opened.' };
   }
   return { problem: 'The page redirected too many times.' };
 }
@@ -148,7 +155,7 @@ async function inspectPage(page: Page, url: string, origin: string, redirects: M
   }
 }
 
-export async function checkDeployedUi(browser: Browser, url: string): Promise<DeployedUiReport> {
+export async function checkDeployedUi(browser: Browser, url: string, read?: ReadUiResource): Promise<DeployedUiReport> {
   const origin = new URL(url).origin;
   const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
   const deadline = setTimeout(() => void context.close().catch(() => undefined), 18_000);
@@ -167,15 +174,27 @@ export async function checkDeployedUi(browser: Browser, url: string): Promise<De
         return;
       }
       try {
-        const response = await route.fetch({ maxRedirects: 0, timeout: 5_000 });
-        const location = response.headers().location;
-        if (response.status() >= 300 && response.status() < 400 && location) {
-          if (request.isNavigationRequest() && request.resourceType() === 'document' && request.frame() === page.mainFrame()) {
-            redirects.set(address.href, safeNavigation(location, address.href, origin) ?? null);
+        const response = read
+          ? await read(address, request.method(), await request.allHeaders())
+          : await route.fetch({ maxRedirects: 0, timeout: 5_000 });
+        const remote = 'dispose' in response;
+        try {
+          const status = remote ? response.status() : response.status;
+          const location = (remote ? response.headers() : response.headers).location;
+          if (status >= 300 && status < 400 && location) {
+            if (request.isNavigationRequest() && request.resourceType() === 'document' && request.frame() === page.mainFrame()) {
+              redirects.set(address.href, safeNavigation(location, address.href, origin) ?? null);
+              // Complete this navigation locally so Chromium cannot race the next step with an error page.
+              await route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>Redirect</title>' });
+            } else {
+              await route.abort();
+            }
+          } else {
+            await route.fulfill(remote ? { response } : response);
           }
-          await route.abort();
-        } else await route.fulfill({ response });
-        await response.dispose();
+        } finally {
+          if (remote) await response.dispose();
+        }
       } catch {
         await route.abort().catch(() => undefined);
       }

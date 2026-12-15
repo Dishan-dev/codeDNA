@@ -1,52 +1,13 @@
 import { isIP } from 'node:net';
 import { createRewordQueue, defaultQueueOptions, explain, explainProblem, explainProviderFrom } from '@codedna/node';
 import { aiAnswerOf, aiPromptFor, readAiAsk, type RepoBundle } from '@codedna/shared';
+import { ownPage, readJsonObject } from './browser-request';
 
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const fail = (error: string, status: number) => Response.json({ error }, { status, headers });
 const MAX_BODY_BYTES = 12_000;
 const MAX_ACTIVE = 2;
 const MINUTE = 60_000;
-
-function ownPage(request: Request) {
-  const origin = request.headers.get('origin');
-  const site = request.headers.get('sec-fetch-site');
-  if (!origin || (site && site !== 'same-origin')) return false;
-  try {
-    const page = new URL(origin);
-    // Next may normalize the route URL to an internal address behind a proxy.
-    const host = request.headers.get('host') ?? new URL(request.url).host;
-    return (page.protocol === 'http:' || page.protocol === 'https:') && page.host === host;
-  } catch {
-    return false;
-  }
-}
-
-async function requestBody(request: Request): Promise<{ ask?: unknown; snapshotId?: unknown; revision?: unknown; consent?: unknown } | undefined> {
-  if (!request.body || Number(request.headers.get('content-length')) > MAX_BODY_BYTES) return undefined;
-  const reader = request.body.getReader();
-  try {
-    const decoder = new TextDecoder();
-    let bytes = 0;
-    let text = '';
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_BODY_BYTES) {
-        await reader.cancel();
-        return undefined;
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-    const value: unknown = JSON.parse(text + decoder.decode());
-    return value && typeof value === 'object' ? value : undefined;
-  } catch {
-    return undefined;
-  } finally {
-    reader.releaseLock();
-  }
-}
 
 /** Guests can request wording from a public bundle that CodeDNA loaded, after reviewing the facts. */
 export function createHostedAi(env: Record<string, string | undefined> = process.env, options: { now?: () => number; fetch?: typeof fetch } = {}) {
@@ -67,7 +28,7 @@ export function createHostedAi(env: Record<string, string | undefined> = process
       if (!provider || !queue) return fail('Hosted AI is unavailable on this deployment.', 503);
       if (!ownPage(request)) return fail('Send the request from your CodeDNA lesson.', 403);
       if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) return fail('Send the question as JSON.', 415);
-      const body = await requestBody(request);
+      const body = await readJsonObject(request, MAX_BODY_BYTES);
       if (body?.consent !== true) return fail('Review the facts and approve sending them to Gemini.', 400);
       const ask = readAiAsk(body.ask);
       if (typeof ask === 'string') return fail(ask, 400);

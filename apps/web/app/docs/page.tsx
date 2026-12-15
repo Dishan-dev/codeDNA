@@ -32,7 +32,8 @@ const sections: DocumentSection[] = [
     <p>CodeDNA works best with JavaScript and TypeScript projects using the Next.js App Router. Other JavaScript and TypeScript apps may produce incomplete maps or few lessons. Unsupported languages, runtime decisions, and database rules can leave gaps. Findings from static analysis are leads to investigate, not proof of a bug or a security audit.</p>
   </> },
   { id: 'testing', title: 'Check whether flows work', content: <>
-    <p>Enter an approved deployment’s HTTPS URL on the <DocLink href="/testing">Testing page</DocLink>. Playwright visits up to three pages and tries an available disclosure button and an empty form field on each. It reports skipped checks and leaves forms unsubmitted.</p>
+    <p>Enter your deployment’s HTTPS URL on the <DocLink href="/testing">Testing page</DocLink>. When asked to verify, download the file and publish it at <code>/.well-known/codedna-verify.txt</code> on your site. Select <strong>Verify site</strong>, then <strong>Check site</strong>. A verified site can be checked from that browser for 30 days while the file stays published.</p>
+    <p>Playwright visits up to three pages and tries an available disclosure button and an empty form field on each. It reports skipped checks and leaves forms unsubmitted.</p>
     <p>For a local checkout, use <strong>Test my app</strong> in the CodeDNA VS Code extension or run <code>npx codedna-cli test</code> in your project folder. Use a test copy and test account for full checks that submit data.</p>
     <p>Open <strong>Saved QA reports</strong> from a project’s Testing page to review saved runs, screenshots, and code references.</p>
   </> },

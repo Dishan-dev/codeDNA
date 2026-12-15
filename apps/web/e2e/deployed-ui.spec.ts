@@ -27,6 +27,32 @@ test('checks a deployed URL from the public Testing page', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Connect GitHub' })).toHaveCount(0);
 });
 
+test('a visitor verifies a new site from the Testing page before running it', async ({ page }) => {
+  const address = 'https://my-shop.example.com';
+  const requests: unknown[] = [];
+  await page.route('**/api/testing/ui', async (route) => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { enabled: true, selfService: true } });
+    const body = route.request().postDataJSON();
+    requests.push(body);
+    if (requests.length === 1) return route.fulfill({ status: 409, json: { verification: { path: '/.well-known/codedna-verify.txt', token: 'test-verification-code' } } });
+    if (body.action === 'verify') return route.fulfill({ json: { verified: true } });
+    return route.fulfill({ json: { url: address, pages: [{ path: '/', status: 'passed', detail: 'Page loaded.' }] } });
+  });
+  await page.goto('/testing');
+  await page.getByLabel('Deployed site URL').fill(address);
+  await page.getByRole('button', { name: 'Check site' }).click();
+  const prompt = page.getByRole('region', { name: 'Verify your site' });
+  await expect(prompt).toContainText('/.well-known/codedna-verify.txt');
+  await expect(prompt.getByRole('link', { name: 'Download verification file' })).toHaveAttribute('download', 'codedna-verify.txt');
+  await expect(page.getByRole('region', { name: 'UI check results' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Verify site' }).click();
+  await expect(page.getByRole('status')).toContainText('Site verified');
+  await expect(prompt).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check site' }).click();
+  await expect(page.getByRole('region', { name: 'UI check results' })).toContainText('Page loaded.');
+  expect(requests).toEqual([{ url: address }, { url: address, action: 'verify' }, { url: address }]);
+});
+
 test('Playwright checks navigation, disclosures and typing without submitting forms', async ({ browser }) => {
   const requests: string[] = [];
   const app = createServer((request, response) => {
