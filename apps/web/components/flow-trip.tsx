@@ -271,7 +271,7 @@ export function FlowTrip({ slug }: { slug: string }) {
           <ButtonLink href={`${base}/story/${slug}`} variant="secondary" icon="play">
             Watch it
           </ButtonLink>
-          <ButtonLink href={`${base}/qa`} variant={lesson ? 'quiet' : 'primary'} icon="check">
+          <ButtonLink href={bundle.source === 'local' ? `${base}/qa` : `${base}/qa/reports`} variant={lesson ? 'quiet' : 'primary'} icon="check">
             Go to its tests
           </ButtonLink>
         </div>

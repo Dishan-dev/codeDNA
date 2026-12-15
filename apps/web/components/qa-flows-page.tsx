@@ -471,22 +471,27 @@ function runBlocked(live: { available: boolean; running: boolean }, target: Para
 }
 
 export function QaFlowsPage() {
-  const { bundle, qa } = useRepo();
-  const [reportsOpen, setReportsOpen] = useState<boolean>();
-  const showReports = reportsOpen ?? !!qa.report;
+  const { base, bundle } = useRepo();
   if (bundle.source === 'local') return <RepositoryQa />;
   return (
     <>
       <PageHeader title="Test a deployed site" />
       <div className="mt-6 max-w-3xl"><DeployedUiCheck /></div>
-      <details className="mt-5" open={showReports} onToggle={(event) => setReportsOpen(event.currentTarget.open)}>
-        <summary className="cursor-pointer rounded text-sm font-medium text-accent">Repository QA reports</summary>
-        <div className="mt-4">
-          <LoadQaReport />
-          {qa.origin === 'file' ? <button className="mt-2 text-[13px] text-accent hover:underline" type="button" onClick={qa.forget}>Forget the loaded report</button> : null}
-          {showReports ? <RepositoryQa reportOnly /> : null}
-        </div>
-      </details>
+      <Link href={`${base}/qa/reports`} className="mt-4 inline-block rounded text-sm text-muted hover:text-ink hover:underline">Saved QA reports</Link>
+    </>
+  );
+}
+
+export function QaReportsPage() {
+  const { qa } = useRepo();
+  return (
+    <>
+      <PageHeader title="Repository QA reports" />
+      <div className="mt-5">
+        <LoadQaReport />
+        {qa.origin === 'file' ? <button className="mt-2 text-[13px] text-accent hover:underline" type="button" onClick={qa.forget}>Forget the loaded report</button> : null}
+      </div>
+      <RepositoryQa reportOnly />
     </>
   );
 }
@@ -537,11 +542,7 @@ function RepositoryQa({ reportOnly = false }: { reportOnly?: boolean }) {
     [...views.values()][0];
   const [selected, setSelected] = useState<string | undefined>();
   const [caseKind, setCaseKind] = useState<QaCaseKind | undefined>();
-  useEffect(
-    () => setSelected((now) => now ?? firstBroken?.feature.id),
-    [firstBroken],
-  );
-  const view = selected ? views.get(selected) : undefined;
+  const view = (selected ? views.get(selected) : undefined) ?? firstBroken;
   const item = view
     ? (view.cases.find((entry) => entry.kind === caseKind) ??
       [...view.cases].sort(
@@ -747,13 +748,13 @@ function RepositoryQa({ reportOnly = false }: { reportOnly?: boolean }) {
                                       setCaseKind(undefined);
                                     }}
                                     aria-current={
-                                      selected === entry.feature.id
+                                      view?.feature.id === entry.feature.id
                                         ? 'true'
                                         : undefined
                                     }
                                     className={cn(
                                       'flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors',
-                                      selected === entry.feature.id
+                                      view?.feature.id === entry.feature.id
                                         ? 'border-accent bg-accent-soft/60'
                                         : 'border-transparent hover:bg-surface-2',
                                       focus,

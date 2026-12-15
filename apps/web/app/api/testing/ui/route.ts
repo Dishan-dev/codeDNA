@@ -13,7 +13,7 @@ export function GET() {
 
 export async function POST(request: Request) {
   const config = getDeployedUiConfig();
-  if (!config) return NextResponse.json({ error: 'Deployed-site checks are unavailable on this CodeDNA deployment.' }, { status: 503 });
+  if (!config) return NextResponse.json({ error: 'The hosted browser runner isn’t configured.' }, { status: 503 });
   if (!request.headers.get('content-type')?.startsWith('application/json')) return NextResponse.json({ error: 'Send the URL as JSON.' }, { status: 415 });
   const body: unknown = await request.json().catch(() => null);
   const url = body && typeof body === 'object' && 'url' in body ? body.url : undefined;
@@ -25,7 +25,8 @@ export async function POST(request: Request) {
   running = true;
   try {
     const { chromium } = await import('playwright-core');
-    const browser = await chromium.connect(config.endpoint, { timeout: 6_000 });
+    const browser = await chromium.connect(config.endpoint, { timeout: 6_000 }).catch(() => undefined);
+    if (!browser) return NextResponse.json({ error: 'Couldn’t connect to the hosted browser runner.' }, { status: 502 });
     try {
       return NextResponse.json(await checkDeployedUi(browser, target.url));
     } finally {

@@ -32,9 +32,9 @@ const sections: DocumentSection[] = [
     <p>CodeDNA works best with JavaScript and TypeScript projects using the Next.js App Router. Other JavaScript and TypeScript apps may produce incomplete maps or few lessons. Unsupported languages, runtime decisions, and database rules can leave gaps. Findings from static analysis are leads to investigate, not proof of a bug or a security audit.</p>
   </> },
   { id: 'testing', title: 'Check whether flows work', content: <>
-    <p>Enter an approved deployment’s HTTPS URL on the <DocLink href="/testing">Testing page</DocLink>. Playwright visits up to three pages, checks navigation, and inspects buttons and form fields. Form data stays unsubmitted.</p>
+    <p>Enter an approved deployment’s HTTPS URL on the <DocLink href="/testing">Testing page</DocLink>. Playwright visits up to three pages and tries an available disclosure button and an empty form field on each. It reports skipped checks and leaves forms unsubmitted.</p>
     <p>For a local checkout, use <strong>Test my app</strong> in the CodeDNA VS Code extension or run <code>npx codedna-cli test</code> in your project folder. Use a test copy and test account for full checks that submit data.</p>
-    <p>Open <strong>Repository QA reports</strong> on a project’s Testing page to review saved runs, screenshots, and code references.</p>
+    <p>Open <strong>Saved QA reports</strong> from a project’s Testing page to review saved runs, screenshots, and code references.</p>
   </> },
   { id: 'ai', title: 'Optional AI', content: <>
     <p>The core maps and lessons work without AI. The local AI helper is off by default and requires your own provider setup. Its consent dialog shows the question and code context before sending it to your chosen provider (Anthropic or Google Gemini); you can choose to remember consent for that tab.</p>
