@@ -14,7 +14,9 @@ test('checks a deployed URL from the public Testing page', async ({ page }) => {
   await expect(page).toHaveURL('/testing');
   const address = page.getByLabel('Deployed site URL');
   const run = page.getByRole('button', { name: 'Check site' });
+  await expect(address).toBeEditable();
   await address.fill('http://localhost:3000');
+  await expect(run).toBeEnabled();
   await run.click();
   await expect(page.getByRole('alert').filter({ hasText: 'For a local app' })).toBeVisible();
   expect(submitted).toBeUndefined();

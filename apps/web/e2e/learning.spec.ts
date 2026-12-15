@@ -253,10 +253,14 @@ test('Learn opens a lesson directly and shows its traced explanation before the 
   await expect(page.getByRole('button', { name: 'Lessons', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('complementary', { name: 'Lesson details' })).toHaveCount(0);
   const tabs = page.getByRole('tablist', { name: 'Parts of the app' });
-  await tabs.getByRole('tab', { name: /Checkout/ }).click();
-  const lesson = lessonTitled('Place order');
-  await page.getByRole('tabpanel').getByRole('link', { name: /^Place order/ }).click();
-  await expect(page).toHaveURL(`/r/snackshop/learn/${lesson.id}`);
+  const checkout = tabs.getByRole('tab', { name: /Checkout/ });
+  await checkout.click();
+  await expect(checkout).toHaveAttribute('aria-selected', 'true');
+  const path = `/r/snackshop/learn/${lessonTitled('Place order').id}`;
+  const lessonLink = page.getByRole('tabpanel', { name: /Checkout/ }).getByRole('link', { name: /^Place order/ });
+  await expect(lessonLink).toHaveAttribute('href', path);
+  await lessonLink.press('Enter');
+  await expect(page).toHaveURL(path);
   const overview = page.getByRole('region', { name: 'What happens in this flow' });
   await expect(overview.getByRole('listitem').first()).toContainText('Step 1');
   await overview.getByRole('button', { name: 'Ask AI to explain this flow' }).click();
