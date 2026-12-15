@@ -1,11 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { JSON_LINES } from '../json-lines';
 import { ownPage, readJsonObject } from './browser-request';
-import { checkDeployedUi, deployedUiTarget, getDeployedUiConfig } from './deployed-ui';
+import { checkDeployedUi, deployedUiTarget, getDeployedUiConfig, type UiProgressEvent, type UiRunEvent } from './deployed-ui';
 import { createUiSiteStore, UI_SESSION_COOKIE, UI_SESSION_SECONDS, uiSession } from './deployed-ui-store';
 import { matchesPublicUiProof, openPublicUiSite, publicUiOrigin, UI_PROOF_PATH, verifyPublicUiSite } from './public-ui-site';
 
 const respond = <T>(value: T, status = 200) => NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 const fail = (error: string, status: number) => respond({ error }, status);
+const browserError = 'The test browser couldn’t finish. Try again in a moment.';
 
 let privateRunActive = false;
 
@@ -20,6 +22,33 @@ function remember(request: NextRequest, response: NextResponse, session: string)
 export function hostedUiStatus() {
   const config = getDeployedUiConfig();
   return respond({ enabled: Boolean(config), selfService: Boolean(config?.redis) });
+}
+
+type BrowserRun = (signal: AbortSignal, progress?: (event: UiProgressEvent) => void) => Promise<Extract<UiRunEvent, { type: 'done' | 'error' }>>;
+
+function streamRun(run: BrowserRun, requestSignal: AbortSignal, release: () => Promise<void>) {
+  const client = new AbortController();
+  const signal = AbortSignal.any([requestSignal, client.signal]);
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: UiRunEvent) => {
+        if (!signal.aborted) controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+      };
+      let outcome: Awaited<ReturnType<BrowserRun>>;
+      try {
+        outcome = await run(signal, send);
+      } catch {
+        outcome = { type: 'error', error: browserError };
+      } finally {
+        await release();
+      }
+      send(outcome);
+      if (!client.signal.aborted) controller.close();
+    },
+    cancel() { client.abort(); },
+  });
+  return new Response(stream, { headers: { 'Content-Type': `${JSON_LINES}; charset=utf-8`, 'Cache-Control': 'no-store, no-transform', 'X-Content-Type-Options': 'nosniff' } });
 }
 
 export async function hostedUiRun(request: NextRequest) {
@@ -39,6 +68,13 @@ export async function hostedUiRun(request: NextRequest) {
   const session = uiSession(request.cookies.get(UI_SESSION_COOKIE)?.value);
   let lease: string | undefined;
   let privateRun = false;
+  let site: Awaited<ReturnType<typeof openPublicUiSite>> | undefined;
+  let streaming = false;
+  const release = async () => {
+    site?.close();
+    if (lease && store) await store.releaseBrowser(lease).catch(() => undefined);
+    if (privateRun) privateRunActive = false;
+  };
 
   try {
     const proof = !configured ? await store?.proof(session, target.origin) : undefined;
@@ -68,35 +104,44 @@ export async function hostedUiRun(request: NextRequest) {
       privateRun = privateRunActive = true;
     }
 
-    const site = configured ? undefined : await openPublicUiSite(target.origin).catch(() => undefined);
+    site = configured ? undefined : await openPublicUiSite(target.origin).catch(() => undefined);
     if (!configured && !site) return fail('CodeDNA couldn’t resolve a public address for this site.', 422);
-    try {
-      if (site && store && proof) {
-        const stillVerified = await matchesPublicUiProof(site.read, target.origin, proof).catch(() => undefined);
-        if (stillVerified === undefined) return fail('CodeDNA couldn’t reach the site’s verification file. Try again shortly.', 502);
-        if (!stillVerified) {
-          await store.revoke(session, target.origin, proof);
-          const token = await store.challenge(session, target.origin);
-          return remember(request, respond({ verification: { path: UI_PROOF_PATH, token } }, 409), session);
-        }
+    if (site && store && proof) {
+      const stillVerified = await matchesPublicUiProof(site.read, target.origin, proof).catch(() => undefined);
+      if (stillVerified === undefined) return fail('CodeDNA couldn’t reach the site’s verification file. Try again shortly.', 502);
+      if (!stillVerified) {
+        await store.revoke(session, target.origin, proof);
+        const token = await store.challenge(session, target.origin);
+        return remember(request, respond({ verification: { path: UI_PROOF_PATH, token } }, 409), session);
       }
-      const { chromium } = await import('playwright-core');
-      const browser = await chromium.connect(config.endpoint, { timeout: 6_000 }).catch(() => undefined);
-      if (!browser) return fail('Couldn’t connect to the hosted browser runner.', 502);
-      try {
-        return respond(await checkDeployedUi(browser, target.url, site?.read));
-      } finally {
-        await browser.close().catch(() => undefined);
-      }
-    } catch {
-      return fail('The test browser couldn’t finish. Try again in a moment.', 502);
-    } finally {
-      site?.close();
     }
+
+    const run: BrowserRun = async (signal, progress) => {
+      try {
+        signal.throwIfAborted();
+        progress?.({ type: 'activity', message: 'Connecting to Playwright' });
+        const { chromium } = await import('playwright-core');
+        const browser = await chromium.connect(config.endpoint, { timeout: 6_000 }).catch(() => undefined);
+        if (!browser) return { type: 'error', error: 'Couldn’t connect to the hosted browser runner.' };
+        try {
+          return { type: 'done', report: await checkDeployedUi(browser, target.url, site?.read, { progress, signal }) };
+        } finally {
+          await browser.close().catch(() => undefined);
+        }
+      } catch {
+        return { type: 'error', error: browserError };
+      }
+    };
+    if (request.headers.get('accept')?.split(',').some((type) => type.trim() === JSON_LINES)) {
+      const response = streamRun(run, request.signal, release);
+      streaming = true;
+      return response;
+    }
+    const result = await run(request.signal);
+    return result.type === 'done' ? respond(result.report) : fail(result.error, 502);
   } catch {
     return fail('Hosted testing could not reach its verification storage. Try again in a moment.', 503);
   } finally {
-    if (lease && store) await store.releaseBrowser(lease).catch(() => undefined);
-    if (privateRun) privateRunActive = false;
+    if (!streaming) await release();
   }
 }

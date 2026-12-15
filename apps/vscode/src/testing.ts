@@ -161,7 +161,9 @@ export class FlowTests implements vscode.Disposable {
     let app: AppServer | undefined;
     this.running = cancellation;
     try {
+      if (!folder) throw new TestStartError('app', 'Open the folder containing your Next.js App Router app.');
       const runnable: vscode.TestItem[] = [];
+      const skippedReasons = new Set<string>();
       for (const flow of flows) {
         const feature = features.get(flow.id);
         const plan = feature && qaPlanFor(feature, { discoverPage: !!live, deep: live?.deep === true });
@@ -172,8 +174,14 @@ export class FlowTests implements vscode.Disposable {
         }
         run.skipped(flow);
         run.appendOutput(`${flow.label}: skipped. ${plan?.unavailable ?? ''}\r\n`);
+        if (plan?.unavailable) skippedReasons.add(plan.unavailable);
       }
-      if (!folder || !runnable.length) throw new TestStartError('app', 'CodeDNA found no runnable flows in this app folder.');
+      if (!runnable.length) {
+        for (const reason of skippedReasons) this.hooks.log.appendLine(reason);
+        throw new TestStartError('output', flows.length
+          ? 'The selected flows need a page and a control that CodeDNA can test. See Output for details.'
+          : 'CodeDNA found no browser flows in this app. See Output for the folder it scanned.');
+      }
       if (live?.app === 'auto' && mode === 'look' && !(await this.hooks.confirmLook(folder))) return output('No run started.');
       if (cancellation.token.isCancellationRequested) return;
       if (live) this.hooks.progress(folder, 'Getting your app ready…');

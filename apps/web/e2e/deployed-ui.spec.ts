@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
-import { checkDeployedUi } from '../lib/server/deployed-ui';
+import { checkDeployedUi, type UiProgressEvent } from '../lib/server/deployed-ui';
 
 test('checks a deployed URL from the public Testing page', async ({ page }) => {
   let submitted: unknown;
@@ -53,8 +53,51 @@ test('a visitor verifies a new site from the Testing page before running it', as
   expect(requests).toEqual([{ url: address }, { url: address, action: 'verify' }, { url: address }]);
 });
 
+test('shows the current action and completed pages as the browser runs', async ({ page }) => {
+  await page.addInitScript(() => {
+    const fetchOriginal = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (input !== '/api/testing/ui' || init?.method !== 'POST') return fetchOriginal(input, init);
+      const encoder = new TextEncoder();
+      const result = { path: '/', httpStatus: 200, status: 'passed', detail: 'Page loaded.', interactions: [{ control: 'Email address', label: 'Form input', status: 'passed', detail: 'Accepted and retained sample input.' }] };
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode('{"type":"activity","message":'));
+          controller.enqueue(encoder.encode('"Typing into “Email address”","path":"/"}\n'));
+          window.addEventListener('first-page-finished', () => {
+            controller.enqueue(encoder.encode(`${JSON.stringify({ type: 'page', check: result })}\n${JSON.stringify({ type: 'activity', message: 'Opening page', path: '/docs' })}\n`));
+          }, { once: true });
+          window.addEventListener('browser-check-finished', () => {
+            controller.enqueue(encoder.encode(`${JSON.stringify({ type: 'done', report: { url: 'https://shop.example.com', pages: [result] } })}\n`));
+            controller.close();
+          }, { once: true });
+        },
+      }), { headers: { 'Content-Type': 'application/x-ndjson' } });
+    };
+  });
+  await page.route('**/api/testing/ui', (route) => route.fulfill({ json: { enabled: true } }));
+  await page.goto('/testing');
+  await page.getByLabel('Deployed site URL').fill('https://shop.example.com');
+  await page.getByRole('button', { name: 'Check site' }).click();
+  const results = page.getByRole('region', { name: 'UI check results' });
+  await expect(results.getByRole('heading', { name: 'Live browser checks' })).toBeVisible();
+  await expect(results.getByRole('status')).toContainText('Typing into “Email address”');
+
+  await page.evaluate(() => window.dispatchEvent(new Event('first-page-finished')));
+  await expect(results.getByRole('status')).toContainText('/docs');
+  await expect(results).toContainText('HTTP 200');
+  await expect(results).toContainText('Accepted and retained sample input.');
+  await expect(page.getByRole('button', { name: 'Checking…' })).toBeDisabled();
+
+  await page.evaluate(() => window.dispatchEvent(new Event('browser-check-finished')));
+  await expect(results.getByRole('heading', { name: 'Results' })).toBeVisible();
+  await expect(results.getByRole('status')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Check site' })).toBeEnabled();
+});
+
 test('Playwright checks navigation, disclosures and typing without submitting forms', async ({ browser }) => {
   const requests: string[] = [];
+  const progress: UiProgressEvent[] = [];
   const app = createServer((request, response) => {
     requests.push(`${request.method} ${request.url}`);
     response.setHeader('Content-Type', 'text/html');
@@ -80,7 +123,7 @@ test('Playwright checks navigation, disclosures and typing without submitting fo
     if (address && typeof address !== 'string') resolve(address.port);
   }));
   try {
-    const report = await checkDeployedUi(browser, `http://127.0.0.1:${port}/start`);
+    const report = await checkDeployedUi(browser, `http://127.0.0.1:${port}/start`, undefined, { progress: (event) => progress.push(event) });
     expect(report.pages.map(({ path, status }) => ({ path, status }))).toEqual([
       { path: '/', status: 'passed' },
       { path: '/docs', status: 'failed' },
@@ -88,6 +131,13 @@ test('Playwright checks navigation, disclosures and typing without submitting fo
     ]);
     expect(report.pages[0]!.interactions).toMatchObject([{ label: 'Disclosure button', status: 'passed' }, { label: 'Form input', status: 'passed' }]);
     expect(report.pages[1]!.interactions).toMatchObject([{ label: 'Disclosure button', status: 'failed' }, { label: 'Form input', status: 'failed' }]);
+    expect(progress.slice(0, 5)).toEqual([
+      { type: 'activity', message: 'Opening page', path: '/start' },
+      { type: 'activity', message: 'Toggling “Help”', path: '/' },
+      { type: 'activity', message: 'Typing into “email”', path: '/' },
+      { type: 'page', check: report.pages[0] },
+      { type: 'activity', message: 'Opening page', path: '/docs' },
+    ]);
     expect(requests).not.toContain('GET /logout');
     expect(requests).not.toContain('GET /more');
     expect(requests).not.toContain('POST /submit');

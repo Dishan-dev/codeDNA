@@ -7,6 +7,7 @@ const ACTION_PATH = /(?:^|[\s/_.-])(?:log[\s_-]?(?:out|off)|sign[\s_-]?(?:out|of
 
 interface UiInteraction {
   label: string;
+  control?: string | undefined;
   status: 'passed' | 'failed' | 'skipped';
   detail: string;
 }
@@ -14,6 +15,7 @@ interface UiInteraction {
 export interface UiPageCheck {
   path: string;
   status: 'passed' | 'warning' | 'failed';
+  httpStatus?: number | undefined;
   detail: string;
   interactions?: UiInteraction[];
 }
@@ -22,6 +24,17 @@ export interface DeployedUiReport {
   url: string;
   pages: UiPageCheck[];
 }
+
+export type UiProgressEvent =
+  | { type: 'activity'; message: string; path?: string }
+  | { type: 'page'; check: UiPageCheck };
+
+export type UiRunEvent = UiProgressEvent
+  | { type: 'done'; report: DeployedUiReport }
+  | { type: 'error'; error: string };
+
+type UiProgress = (event: UiProgressEvent) => void;
+type Announce = (message: string) => void;
 
 export type ReadUiResource = (url: URL, method: string, headers?: Record<string, string>) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>;
 
@@ -49,7 +62,7 @@ function isActionPath(path: string) {
 export function deployedUiTarget(value: string, origins?: ReadonlySet<string>) {
   const target = qaDeployedTargetOf(value);
   if ('problem' in target) return target;
-  if (origins && !origins.has(target.origin)) return { problem: 'This deployment is outside the site list approved for testing.' };
+  if (origins && !origins.has(target.origin)) return { problem: 'This site needs approval before testing. Ask the CodeDNA administrator to approve it or enable site verification.' };
   if (isActionPath(new URL(target.url).pathname)) return { problem: 'Start from a page that opens the app, such as its home or sign-in page.' };
   return target;
 }
@@ -73,46 +86,59 @@ async function firstEligible(candidates: Locator, eligible: (candidate: Locator)
   return undefined;
 }
 
-async function checkDisclosure(page: Page): Promise<UiInteraction> {
+const controlName = (name: string | null | undefined) => name?.replace(/\s+/g, ' ').trim().slice(0, 100) || undefined;
+
+async function checkDisclosure(page: Page, announce?: Announce): Promise<UiInteraction> {
   const label = 'Disclosure button';
+  let control: string | undefined;
   try {
     const candidates = page.locator('details > summary:visible, button[type="button"][aria-expanded][aria-controls]:visible');
     const button = await firstEligible(candidates, (item) => item.evaluate((element) => {
       return !element.closest('form, [aria-disabled="true"], [inert]') && !element.matches(':disabled, [form], [formaction]');
     }));
-    if (!button || isActionPath(await button.innerText()) || isActionPath(await button.getAttribute('aria-label') ?? '')) {
+    const text = button && await button.innerText();
+    const aria = button && await button.getAttribute('aria-label');
+    if (!button || isActionPath(text ?? '') || isActionPath(aria ?? '')) {
       return { label, status: 'skipped', detail: 'No supported disclosure button.' };
     }
+    control = controlName(aria) ?? controlName(text);
     const expanded = (element: Element) => element.tagName === 'SUMMARY' ? element.parentElement?.hasAttribute('open') : element.getAttribute('aria-expanded') === 'true';
     const before = await button.evaluate(expanded);
+    announce?.(control ? `Toggling “${control}”` : 'Toggling a disclosure button');
     await button.click({ timeout: 1_500 });
     const changed = (await button.evaluate(expanded)) !== before;
-    return { label, status: changed ? 'passed' : 'failed', detail: changed ? 'Expanded or collapsed as expected.' : 'The button did not change its expanded state.' };
+    return { label, control, status: changed ? 'passed' : 'failed', detail: changed ? 'Expanded or collapsed as expected.' : 'The button did not change its expanded state.' };
   } catch {
-    return { label, status: 'failed', detail: 'Could not activate the disclosure button.' };
+    return { label, control, status: 'failed', detail: 'Could not activate the disclosure button.' };
   }
 }
 
-async function checkFormInput(page: Page): Promise<UiInteraction> {
+async function checkFormInput(page: Page, announce?: Announce): Promise<UiInteraction> {
   const label = 'Form input';
+  let control: string | undefined;
   try {
     const fields = page.locator('form input:is(:not([type]), [type="text"], [type="email"], [type="url"]):not([readonly], :disabled):visible');
     const field = await firstEligible(fields, async (item) => (await item.inputValue()) === '');
     if (!field) return { label, status: 'skipped', detail: 'No empty text, email or URL field.' };
-    const type = await field.evaluate((element) => (element as HTMLInputElement).type);
+    const { type, name } = await field.evaluate((element: HTMLInputElement) => ({
+      type: element.type,
+      name: element.getAttribute('aria-label') || element.labels?.[0]?.textContent || element.placeholder || element.name,
+    }));
+    control = controlName(name);
     const sample = type === 'email' ? 'tester@example.invalid' : type === 'url' ? 'https://example.invalid' : 'CodeDNA test';
     try {
+      announce?.(control ? `Typing into “${control}”` : 'Typing into a form field');
       await field.fill(sample, { timeout: 1_500 });
       const accepted = await field.evaluate((element) => {
         const input = element as HTMLInputElement;
         return !!input.value && !input.validity.valueMissing;
       });
-      return { label, status: accepted ? 'passed' : 'failed', detail: accepted ? 'Accepted and retained sample input.' : 'The field stayed empty after typing.' };
+      return { label, control, status: accepted ? 'passed' : 'failed', detail: accepted ? 'Accepted and retained sample input.' : 'The field stayed empty after typing.' };
     } finally {
       await field.clear({ timeout: 1_500 }).catch(() => undefined);
     }
   } catch {
-    return { label, status: 'failed', detail: 'Could not type into the field.' };
+    return { label, control, status: 'failed', detail: 'Could not type into the field.' };
   }
 }
 
@@ -133,33 +159,41 @@ async function openPage(page: Page, start: string, redirects: Map<string, string
 }
 
 /** Exercise a disclosure and an empty field without submitting form data. */
-async function inspectPage(page: Page, url: string, origin: string, redirects: Map<string, string | null>): Promise<{ check: UiPageCheck; links: string[] }> {
+async function inspectPage(page: Page, url: string, origin: string, redirects: Map<string, string | null>, progress?: UiProgress): Promise<{ check: UiPageCheck; links: string[] }> {
   let path = new URL(url).pathname;
+  let httpStatus: number | undefined;
+  const announce: Announce = (message) => progress?.({ type: 'activity', message, path });
   try {
+    announce('Opening page');
     const opened = await openPage(page, url, redirects);
     if (!opened.response) return { check: { path, status: 'failed', detail: opened.problem }, links: [] };
     path = new URL(opened.response.url()).pathname;
-    if (!opened.response.ok()) return { check: { path, status: 'failed', detail: `Page returned HTTP ${opened.response.status()}.` }, links: [] };
+    httpStatus = opened.response.status();
+    if (!opened.response.ok()) return { check: { path, httpStatus, status: 'failed', detail: `Page returned HTTP ${httpStatus}.` }, links: [] };
     await page.locator('body').waitFor({ state: 'visible' });
     await page.waitForLoadState('load', { timeout: 2_000 }).catch(() => undefined);
-    const interactions = [await checkDisclosure(page), await checkFormInput(page)];
+    const interactions = [await checkDisclosure(page, announce), await checkFormInput(page, announce)];
     const candidates = await page.locator('a[href]:not([download]):visible').evaluateAll((anchors) => anchors.slice(0, 30).map((anchor) => ({ href: (anchor as HTMLAnchorElement).href, label: anchor.getAttribute('aria-label') ?? anchor.textContent ?? '' })));
     const links = candidates.flatMap(({ href, label }) => {
       const target = safeNavigation(href, url, origin);
       return target && !isActionPath(label) ? [target] : [];
     });
     const status = interactions.some((item) => item.status === 'failed') ? 'failed' : interactions.every((item) => item.status === 'skipped') ? 'warning' : 'passed';
-    return { check: { path, status, detail: 'Page loaded.', interactions }, links };
+    return { check: { path, httpStatus, status, detail: 'Page loaded.', interactions }, links };
   } catch {
-    return { check: { path, status: 'failed', detail: 'The page did not render. Check that the URL opens directly with public access.' }, links: [] };
+    return { check: { path, httpStatus, status: 'failed', detail: 'The page did not render. Check that the URL opens directly with public access.' }, links: [] };
   }
 }
 
-export async function checkDeployedUi(browser: Browser, url: string, read?: ReadUiResource): Promise<DeployedUiReport> {
+export async function checkDeployedUi(browser: Browser, url: string, read?: ReadUiResource, { progress, signal }: { progress?: UiProgress | undefined; signal?: AbortSignal } = {}): Promise<DeployedUiReport> {
   const origin = new URL(url).origin;
+  signal?.throwIfAborted();
   const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
-  const deadline = setTimeout(() => void context.close().catch(() => undefined), 18_000);
+  const close = () => void context.close().catch(() => undefined);
+  const deadline = setTimeout(close, 18_000);
+  signal?.addEventListener('abort', close, { once: true });
   try {
+    signal?.throwIfAborted();
     context.setDefaultTimeout(3_000);
     context.setDefaultNavigationTimeout(6_000);
     await context.routeWebSocket('**/*', (socket) => socket.close());
@@ -205,14 +239,19 @@ export async function checkDeployedUi(browser: Browser, url: string, read?: Read
     for (const address of pending) {
       if (pages.length === MAX_PAGES) break;
       if (visitedPaths.has(new URL(address).pathname)) continue;
-      const { check, links } = await inspectPage(page, address, origin, redirects);
-      if (!visitedPaths.has(check.path)) pages.push(check);
+      const { check, links } = await inspectPage(page, address, origin, redirects, progress);
+      signal?.throwIfAborted();
+      if (!visitedPaths.has(check.path)) {
+        pages.push(check);
+        progress?.({ type: 'page', check });
+      }
       visitedPaths.add(check.path);
       for (const link of links) pending.add(link);
     }
     return { url, pages };
   } finally {
     clearTimeout(deadline);
+    signal?.removeEventListener('abort', close);
     await context.close().catch(() => undefined);
   }
 }

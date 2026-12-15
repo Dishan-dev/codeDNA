@@ -1,5 +1,5 @@
 import { isIP } from 'node:net';
-import { createRewordQueue, defaultQueueOptions, explain, explainProblem, explainProviderFrom } from '@codedna/node';
+import { createRewordQueue, defaultQueueOptions, explain, explainProblem, explainProviderFrom, HOSTED_GEMINI_DEFAULT_MODEL } from '@codedna/node';
 import { aiAnswerOf, aiPromptFor, readAiAsk, type RepoBundle } from '@codedna/shared';
 import { ownPage, readJsonObject } from './browser-request';
 
@@ -12,7 +12,7 @@ const MINUTE = 60_000;
 /** Guests can request wording from a public bundle that CodeDNA loaded, after reviewing the facts. */
 export function createHostedAi(env: Record<string, string | undefined> = process.env, options: { now?: () => number; fetch?: typeof fetch } = {}) {
   const available = env.CODEDNA_HOSTED_AI === 'on'
-    ? explainProviderFrom(env, { provider: 'gemini', model: env.CODEDNA_GEMINI_MODEL?.trim() || 'gemini-3.1-flash-lite' }, options.fetch ? { fetch: options.fetch } : {})
+    ? explainProviderFrom(env, { provider: 'gemini', model: env.CODEDNA_GEMINI_MODEL?.trim() || HOSTED_GEMINI_DEFAULT_MODEL }, options.fetch ? { fetch: options.fetch } : {})
     : undefined;
   const provider = available && 'provider' in available ? available.provider : undefined;
   const queue = provider && createRewordQueue(provider, {

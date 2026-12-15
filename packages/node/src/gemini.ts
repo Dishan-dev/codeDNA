@@ -5,6 +5,7 @@
  */
 
 export const GEMINI_DEFAULT_MODEL = 'gemini-3.6-flash';
+export const HOSTED_GEMINI_DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 type Env = Record<string, string | undefined>;

@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { JSON_LINES, readJsonLines } from '../json-lines';
+import type { UiProgressEvent, UiRunEvent } from './deployed-ui';
 import { hostedUiRun, hostedUiStatus } from './hosted-ui';
 
 const services = vi.hoisted(() => ({
@@ -47,9 +49,9 @@ vi.mock('./deployed-ui', async (original) => ({ ...await original<typeof import(
 vi.mock('playwright-core', () => ({ chromium: { connect: services.connect } }));
 
 const address = 'https://shop.example.com';
-function send(url: string, cookie?: string, action?: 'verify') {
+function send(url: string, cookie?: string, action?: 'verify', accept = 'application/json') {
   return hostedUiRun(new NextRequest('https://codedna.example/api/testing/ui', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://codedna.example', ...(cookie ? { Cookie: cookie } : {}) },
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: accept, Origin: 'https://codedna.example', ...(cookie ? { Cookie: cookie } : {}) },
     body: JSON.stringify({ url, action }),
   }));
 }
@@ -99,7 +101,7 @@ describe('self-service hosted testing', () => {
     expect((await send('https://other.example.com', session)).status).toBe(409);
 
     expect((await send(`${address}/checkout`, session)).status).toBe(200);
-    expect(services.run).toHaveBeenCalledWith(expect.anything(), `${address}/checkout`, expect.any(Function));
+    expect(services.run).toHaveBeenCalledWith(expect.anything(), `${address}/checkout`, expect.any(Function), expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(services.release).toHaveBeenCalledWith('lease');
     expect(services.close).toHaveBeenCalledOnce();
 
@@ -114,5 +116,59 @@ describe('self-service hosted testing', () => {
     expect((await send(address)).status).toBe(429);
     expect(services.openSite).not.toHaveBeenCalled();
     expect(services.connect).not.toHaveBeenCalled();
+  });
+
+  it('streams browser activity before the report and holds the lease until the browser closes', async () => {
+    vi.stubEnv('CODEDNA_UI_TEST_ORIGINS', address);
+    let resolve!: () => void;
+    const promise = new Promise<void>((finish) => { resolve = finish; });
+    const browserClose = vi.fn().mockResolvedValue(undefined);
+    services.connect.mockResolvedValueOnce({ close: browserClose });
+    const check = { path: '/', status: 'passed', detail: 'Page loaded.', httpStatus: 200 } as const;
+    services.run.mockImplementationOnce(async (_browser, _url, _read, { progress }: { progress: (event: UiProgressEvent) => void }) => {
+      progress({ type: 'activity', message: 'Opening page', path: '/' });
+      await promise;
+      progress({ type: 'page', check });
+      return { url: address, pages: [check] };
+    });
+
+    const response = await send(address, undefined, undefined, JSON_LINES);
+    expect(response.headers.get('content-type')).toContain(JSON_LINES);
+    const events = readJsonLines<UiRunEvent>(response);
+    try {
+      expect((await events.next()).value).toEqual({ type: 'activity', message: 'Connecting to Playwright' });
+      expect((await events.next()).value).toEqual({ type: 'activity', message: 'Opening page', path: '/' });
+      expect(services.release).not.toHaveBeenCalled();
+      resolve();
+      expect((await events.next()).value).toEqual({ type: 'page', check });
+      expect((await events.next()).value).toEqual({ type: 'done', report: { url: address, pages: [check] } });
+      expect((await events.next()).done).toBe(true);
+      expect(browserClose).toHaveBeenCalledOnce();
+      expect(services.release).toHaveBeenCalledWith('lease');
+    } finally {
+      resolve();
+      await events.return(undefined);
+    }
+  });
+
+  it('closes the browser and releases its lease when the visitor leaves', async () => {
+    vi.stubEnv('CODEDNA_UI_TEST_ORIGINS', address);
+    const browserClose = vi.fn().mockResolvedValue(undefined);
+    services.connect.mockResolvedValueOnce({ close: browserClose });
+    services.run.mockImplementationOnce(async (_browser, _url, _read, { signal, progress }: {
+      signal: AbortSignal; progress: (event: UiProgressEvent) => void;
+    }) => {
+      progress({ type: 'activity', message: 'Opening page', path: '/' });
+      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve(), { once: true }));
+      signal.throwIfAborted();
+    });
+    const events = readJsonLines<UiRunEvent>(await send(address, undefined, undefined, JSON_LINES));
+    await events.next();
+    expect((await events.next()).value).toMatchObject({ type: 'activity', path: '/' });
+    await events.return(undefined);
+    await vi.waitFor(() => {
+      expect(browserClose).toHaveBeenCalledOnce();
+      expect(services.release).toHaveBeenCalledExactlyOnceWith('lease');
+    });
   });
 });

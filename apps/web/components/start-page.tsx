@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Icon, type IconName } from '@codedna/learn-ui';
 import { useStarters } from '@/lib/bundle';
+import { readJsonLines } from '@/lib/json-lines';
 import { cn } from '@/lib/utils';
 import { Brand, ButtonLink, Card, focus } from './ui';
 import { SiteFooter } from './site-footer';
@@ -34,21 +35,6 @@ function CopyCommand({ command }: { command: string }) {
 }
 
 type ImportEvent = { stage: 'downloading'; repo: string } | { stage: 'analysing'; files: number } | { stage: 'done'; id: string; cached: boolean } | { stage: 'error'; code: string; message: string };
-
-/** Read the import route's stream of JSON lines, one event at a time. */
-async function* readEvents(response: Response): AsyncGenerator<ImportEvent> {
-  const reader = response.body!.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() ?? '';
-    for (const line of lines) if (line.trim()) yield JSON.parse(line) as ImportEvent;
-    if (done) return;
-  }
-}
 
 /** The steps of an import, in order, as the learner sees them. */
 export const IMPORT_STEPS = [
@@ -84,7 +70,7 @@ export function useGithubImport() {
         const body = (await response.json().catch(() => undefined)) as { error?: { message?: string } } | undefined;
         throw new Error(body?.error?.message ?? `Something went wrong while importing this repo (${response.status}). Try again in a moment.`);
       }
-      for await (const update of readEvents(response)) {
+      for await (const update of readJsonLines<ImportEvent>(response)) {
         if (update.stage === 'downloading') {
           setStage('downloading');
           setMessage({ kind: 'progress', text: `Downloading ${update.repo}…` });
