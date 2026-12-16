@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Icon, buttonClass } from '@codedna/learn-ui';
 import { qaDeployedTargetOf } from '@codedna/shared';
+import { HOSTED_TESTING_DEVELOPMENT_MESSAGE, hostedTestingInDevelopment } from '@/lib/developer-mode';
 import { JSON_LINES, readJsonLines } from '@/lib/json-lines';
 import type { DeployedUiReport, UiPageCheck, UiRunEvent } from '@/lib/server/deployed-ui';
 import { Card, focus } from './ui';
@@ -18,6 +19,20 @@ const limitMessage = {
 type UiResponse = DeployedUiReport | { error: string };
 
 export function DeployedUiCheck() {
+  if (hostedTestingInDevelopment()) {
+    return (
+      <Card className="p-5 sm:p-6">
+        <p className="text-sm font-semibold text-ink">{HOSTED_TESTING_DEVELOPMENT_MESSAGE}</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Run flow checks from your checkout with <Link href="/docs#testing" className={`rounded text-accent hover:underline ${focus}`}>CodeDNA in VS Code or the CLI</Link>.
+        </p>
+      </Card>
+    );
+  }
+  return <DeployedUiForm />;
+}
+
+function DeployedUiForm() {
   const id = useId();
   const active = useRef<AbortController | null>(null);
   const [url, setUrl] = useState('');

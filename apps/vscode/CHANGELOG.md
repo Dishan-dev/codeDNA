@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.3
+
+- Read the app before starting a flow run from the Command Palette. Show which controls could be tested and why a run could not start.
+
 ## 0.6.2
 
 - Ground tutor answers in traced facts, link feedback to source locations, and reuse verified answers across visits.

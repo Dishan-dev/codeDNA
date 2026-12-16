@@ -21,6 +21,11 @@
         "!.next/cache/**"
       ]
     },
+    "@codedna/web#build": {
+      "dependsOn": ["^build"],
+      "env": ["VERCEL_ENV", "CODEDNA_HOSTED_TESTING_DEVELOPMENT", "CODEDNA_DEVELOPER_MODE"],
+      "outputs": [".next/**", "!.next/cache/**"]
+    },
     "lint": {
       "dependsOn": [
         "^build"
