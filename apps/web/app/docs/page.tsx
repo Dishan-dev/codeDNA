@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { DocLink, PublicDocument, type DocumentSection } from '@/components/public-document';
 import { ButtonLink } from '@/components/ui';
+import { hostedTestingInDevelopment } from '@/lib/developer-mode';
 
 export const metadata: Metadata = { title: 'Documentation', description: 'Get started with CodeDNA: import a repo, explore flows, learn from code, run tests, and manage your data.' };
 
@@ -32,8 +33,10 @@ const sections: DocumentSection[] = [
     <p>CodeDNA works best with JavaScript and TypeScript projects using the Next.js App Router. Other JavaScript and TypeScript apps may produce incomplete maps or few lessons. Unsupported languages, runtime decisions, and database rules can leave gaps. Findings from static analysis are leads to investigate, not proof of a bug or a security audit.</p>
   </> },
   { id: 'testing', title: 'Check whether flows work', content: <>
-    <p>Enter a public HTTPS URL on the <DocLink href="/testing">Testing page</DocLink> and select <strong>Check site</strong>.</p>
-    <p>Playwright visits up to eight reachable pages on that site and checks a sample of menus, tabs, and form fields. Results stream as the browser works. The report shows skipped checks and any limit it reached. Forms stay unsubmitted.</p>
+    {hostedTestingInDevelopment() ? <p>The <DocLink href="/testing">hosted Testing tab</DocLink> is in development.</p> : <>
+      <p>Enter a public HTTPS URL on the <DocLink href="/testing">Testing page</DocLink> and select <strong>Check site</strong>.</p>
+      <p>Playwright visits up to eight reachable pages on that site and checks a sample of menus, tabs, and form fields. Results stream as the browser works. The report shows skipped checks and any limit it reached. Forms stay unsubmitted.</p>
+    </>}
     <p>For a local checkout, use <strong>Test my app</strong> in the CodeDNA VS Code extension or run <code>npx codedna-cli test</code> in your project folder. Use a test copy and test account for full checks that submit data.</p>
     <p>Open <strong>Saved QA reports</strong> from a project’s Testing page to review saved runs, screenshots, and code references.</p>
   </> },

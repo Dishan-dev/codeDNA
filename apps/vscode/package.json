@@ -1,7 +1,7 @@
 {
   "name": "codedna-vscode",
   "displayName": "CodeDNA App Flows",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "description": "See every flow in your Next.js app, follow it through the code, and see whether it works.",
   "publisher": "dishan-dev",
@@ -406,7 +406,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "vscode:prepublish": "pnpm build && node ../cli/scripts/pack.mjs --for-vscode",
-    "package": "vsce package --no-dependencies --out dist/codedna.vsix"
+    "package": "vsce package --no-dependencies --out dist"
   },
   "devDependencies": {
     "@codedna/core": "workspace:*",

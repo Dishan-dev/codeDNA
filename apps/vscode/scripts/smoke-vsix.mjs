@@ -12,7 +12,8 @@ import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 
 const extension = fileURLToPath(new URL('..', import.meta.url));
 const root = join(extension, '..', '..');
-const archive = process.argv[2] ? resolve(process.argv[2]) : join(extension, 'dist', 'codedna.vsix');
+const { name, version } = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8'));
+const archive = process.argv[2] ? resolve(process.argv[2]) : join(extension, 'dist', `${name}-${version}.vsix`);
 const parent = await realpath(tmpdir());
 const directory = await mkdtemp(join(parent, 'codedna-vsix-'));
 const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', FORCE_COLOR: '0' };
@@ -43,8 +44,7 @@ try {
   phase = 'check the installed extension and its bundled CLI';
   const installed = join(directory, 'extension');
   const manifest = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
-  const expectedVersion = JSON.parse(await readFile(join(extension, 'package.json'), 'utf8')).version;
-  assert.equal(manifest.version, expectedVersion);
+  assert.equal(manifest.version, version);
   assert.equal(manifest.contributes.configuration.properties['codedna.command'].default, '');
   const primary = manifest.contributes.menus['view/title'].filter((entry) => entry.group?.startsWith('navigation'));
   assert.deepEqual(primary.map((entry) => entry.command), ['codedna.testMyApp']);

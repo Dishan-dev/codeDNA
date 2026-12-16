@@ -13,10 +13,19 @@ function developerMode(phase) {
   return phase !== PHASE_DEVELOPMENT_SERVER && process.env.CODEDNA_DEVELOPER_MODE?.trim().toLowerCase() === 'on';
 }
 
+function hostedTestingInDevelopment(phase) {
+  if (phase === PHASE_DEVELOPMENT_SERVER) return false;
+  const setting = process.env.CODEDNA_HOSTED_TESTING_DEVELOPMENT?.trim().toLowerCase();
+  return setting === 'on' || (setting !== 'off' && process.env.VERCEL_ENV === 'production');
+}
+
 export default function config(phase) {
   return {
     // Fixed at build time, so the edge middleware and the pages agree.
-    env: { CODEDNA_DEVELOPER_MODE_ACTIVE: developerMode(phase) ? '1' : '0' },
+    env: {
+      CODEDNA_DEVELOPER_MODE_ACTIVE: developerMode(phase) ? '1' : '0',
+      CODEDNA_HOSTED_TESTING_DEVELOPMENT_ACTIVE: hostedTestingInDevelopment(phase) ? '1' : '0',
+    },
     distDir: process.env.CODEDNA_DIST_DIR || (phase === PHASE_DEVELOPMENT_SERVER ? '.next-dev' : '.next'),
     outputFileTracingIncludes: { '/api/ai/*': ['./public/starters/*.json'] },
     reactStrictMode: true,

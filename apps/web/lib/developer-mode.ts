@@ -4,6 +4,8 @@
  * next.config.mjs (only when a build sets CODEDNA_DEVELOPER_MODE=on).
  */
 export const developerModeOn = () => process.env.CODEDNA_DEVELOPER_MODE_ACTIVE === '1';
+export const hostedTestingInDevelopment = () => process.env.CODEDNA_HOSTED_TESTING_DEVELOPMENT_ACTIVE === '1';
+export const HOSTED_TESTING_DEVELOPMENT_MESSAGE = 'Hosted browser testing is in development.';
 
 export const DEVELOPER_MODE_PATH = '/developer-mode';
 export const DEVELOPER_MODE_MESSAGE = 'CodeDNA is in developer mode while it’s being built. The full app opens soon.';

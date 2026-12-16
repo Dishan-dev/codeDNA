@@ -63,18 +63,18 @@ if (!skipBuild) {
   run('pnpm', ['turbo', 'run', 'build', '--force', '--filter=codedna...', '--filter=@codedna/github', '--filter=@codedna/learn-ui'], { cwd: root });
   log('Building the learning app (production, developer mode off)…');
   // Not through turbo: its cache doesn't know about CODEDNA_DEVELOPER_MODE.
-  const env = { ...process.env, CODEDNA_DEVELOPER_MODE: 'off', NODE_ENV: 'production' };
+  const env = { ...process.env, CODEDNA_DEVELOPER_MODE: 'off', CODEDNA_HOSTED_TESTING_DEVELOPMENT: 'off', NODE_ENV: 'production' };
   if (vscode) env.CODEDNA_DIST_DIR = '.next-vscode';
   else delete env.CODEDNA_DIST_DIR;
   delete env.VERCEL;
   const nextEnv = join(webDir, 'next-env.d.ts');
-  const original = vscode && existsSync(nextEnv) ? readFileSync(nextEnv, 'utf8') : undefined;
+  const original = existsSync(nextEnv) ? readFileSync(nextEnv, 'utf8') : undefined;
   try {
     run('pnpm', ['run', 'build'], { cwd: webDir, env });
   } finally {
     // Next writes a reference to the build's route types. Preserve the workspace's normal reference.
     if (original && existsSync(nextEnv)) {
-      const expected = original.replace(/<reference path="\.\/[\w.-]+\/types\/routes\.d\.ts"/, '<reference path="./.next-vscode/types/routes.d.ts"');
+      const expected = original.replace(/<reference path="\.\/[\w.-]+\/types\/routes\.d\.ts"/, `<reference path="./${relative(webDir, webBuild)}/types/routes.d.ts"`);
       const actual = readFileSync(nextEnv, 'utf8');
       if (actual !== original && actual.replaceAll('\r\n', '\n') === expected.replaceAll('\r\n', '\n')) writeFileSync(nextEnv, original);
     }
