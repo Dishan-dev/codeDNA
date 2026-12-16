@@ -1,8 +1,9 @@
 import { qaDeployedTargetOf } from '@codedna/shared';
-import type { Browser, Locator, Page } from 'playwright-core';
+import type { Browser, Locator, Page, Request } from 'playwright-core';
 
-const MAX_PAGES = 3;
-const MAX_REQUESTS = 90;
+const MAX_PAGES = 8;
+const MAX_REQUESTS = 120;
+const MAX_CONTROLS = 3;
 const ACTION_PATH = /(?:^|[\s/_.-])(?:log[\s_-]?(?:out|off)|sign[\s_-]?(?:out|off)|delete|remove|destroy|pay|transfer|unsubscribe|revoke)(?:$|[\s/_.-])/i;
 
 interface UiInteraction {
@@ -23,6 +24,7 @@ export interface UiPageCheck {
 export interface DeployedUiReport {
   url: string;
   pages: UiPageCheck[];
+  limit?: 'pages' | 'time' | 'requests';
 }
 
 export type UiProgressEvent =
@@ -62,7 +64,7 @@ function isActionPath(path: string) {
 export function deployedUiTarget(value: string, origins?: ReadonlySet<string>) {
   const target = qaDeployedTargetOf(value);
   if ('problem' in target) return target;
-  if (origins && !origins.has(target.origin)) return { problem: 'This site needs approval before testing. Ask the CodeDNA administrator to approve it or enable site verification.' };
+  if (origins && !origins.has(target.origin)) return { problem: 'This deployment is set to approved sites only. Public URL testing requires shared run limits.' };
   if (isActionPath(new URL(target.url).pathname)) return { problem: 'Start from a page that opens the app, such as its home or sign-in page.' };
   return target;
 }
@@ -77,69 +79,75 @@ function safeNavigation(href: string, base: string, origin: string) {
   return undefined;
 }
 
-async function firstEligible(candidates: Locator, eligible: (candidate: Locator) => Promise<boolean>) {
-  const count = Math.min(await candidates.count(), 12);
-  for (let index = 0; index < count; index++) {
-    const candidate = candidates.nth(index);
-    if (await eligible(candidate)) return candidate;
-  }
-  return undefined;
-}
-
 const controlName = (name: string | null | undefined) => name?.replace(/\s+/g, ' ').trim().slice(0, 100) || undefined;
 
-async function checkDisclosure(page: Page, announce?: Announce): Promise<UiInteraction> {
-  const label = 'Disclosure button';
+async function checkToggle(button: Locator, announce: Announce): Promise<UiInteraction | undefined> {
+  let label = 'Disclosure button';
   let control: string | undefined;
   try {
-    const candidates = page.locator('details > summary:visible, button[type="button"][aria-expanded][aria-controls]:visible');
-    const button = await firstEligible(candidates, (item) => item.evaluate((element) => {
-      return !element.closest('form, [aria-disabled="true"], [inert]') && !element.matches(':disabled, [form], [formaction]');
-    }));
-    const text = button && await button.innerText();
-    const aria = button && await button.getAttribute('aria-label');
-    if (!button || isActionPath(text ?? '') || isActionPath(aria ?? '')) {
-      return { label, status: 'skipped', detail: 'No supported disclosure button.' };
-    }
+    const { disallowed, text, aria, tab, before } = await button.evaluate((element) => {
+      const tab = element.getAttribute('role') === 'tab';
+      return {
+        disallowed: Boolean(element.closest('form, [aria-disabled="true"], [inert]')) || element.matches(':disabled, [form], [formaction]'),
+        text: element.textContent, aria: element.getAttribute('aria-label'), tab,
+        before: tab ? element.getAttribute('aria-selected') === 'true' : element.tagName === 'SUMMARY'
+          ? element.parentElement?.hasAttribute('open') : element.getAttribute('aria-expanded') === 'true',
+      };
+    });
+    if (disallowed || (tab && before) || isActionPath(text ?? '') || isActionPath(aria ?? '')) return undefined;
+    if (tab) label = 'Tab';
     control = controlName(aria) ?? controlName(text);
+    if (tab) {
+      announce(control ? `Selecting “${control}”` : 'Selecting a tab');
+      await button.click({ timeout: 1_200 });
+      const selected = await button.getAttribute('aria-selected') === 'true';
+      return { label, control, status: selected ? 'passed' : 'failed', detail: selected ? 'The tab became selected.' : 'The tab did not become selected.' };
+    }
     const expanded = (element: Element) => element.tagName === 'SUMMARY' ? element.parentElement?.hasAttribute('open') : element.getAttribute('aria-expanded') === 'true';
-    const before = await button.evaluate(expanded);
-    announce?.(control ? `Toggling “${control}”` : 'Toggling a disclosure button');
-    await button.click({ timeout: 1_500 });
+    announce(control ? `Toggling “${control}”` : 'Toggling a disclosure button');
+    await button.click({ timeout: 1_200 });
     const changed = (await button.evaluate(expanded)) !== before;
     return { label, control, status: changed ? 'passed' : 'failed', detail: changed ? 'Expanded or collapsed as expected.' : 'The button did not change its expanded state.' };
   } catch {
-    return { label, control, status: 'failed', detail: 'Could not activate the disclosure button.' };
+    return { label, control, status: 'failed', detail: 'Could not activate the control.' };
   }
 }
 
-async function checkFormInput(page: Page, announce?: Announce): Promise<UiInteraction> {
+async function checkFormInput(field: Locator, announce: Announce): Promise<UiInteraction | undefined> {
   const label = 'Form input';
   let control: string | undefined;
   try {
-    const fields = page.locator('form input:is(:not([type]), [type="text"], [type="email"], [type="url"]):not([readonly], :disabled):visible');
-    const field = await firstEligible(fields, async (item) => (await item.inputValue()) === '');
-    if (!field) return { label, status: 'skipped', detail: 'No empty text, email or URL field.' };
-    const { type, name } = await field.evaluate((element: HTMLInputElement) => ({
+    const { type, name, empty, maxLength } = await field.evaluate((element: HTMLInputElement | HTMLTextAreaElement) => ({
       type: element.type,
       name: element.getAttribute('aria-label') || element.labels?.[0]?.textContent || element.placeholder || element.name,
+      empty: element.value === '', maxLength: element.maxLength,
     }));
+    if (!empty || maxLength === 0) return undefined;
     control = controlName(name);
     const sample = type === 'email' ? 'tester@example.invalid' : type === 'url' ? 'https://example.invalid' : 'CodeDNA test';
+    if ((type === 'email' || type === 'url') && maxLength >= 0 && maxLength < sample.length) return undefined;
+    const value = maxLength < 0 ? sample : sample.slice(0, maxLength);
     try {
-      announce?.(control ? `Typing into “${control}”` : 'Typing into a form field');
-      await field.fill(sample, { timeout: 1_500 });
-      const accepted = await field.evaluate((element) => {
-        const input = element as HTMLInputElement;
-        return !!input.value && !input.validity.valueMissing;
-      });
-      return { label, control, status: accepted ? 'passed' : 'failed', detail: accepted ? 'Accepted and retained sample input.' : 'The field stayed empty after typing.' };
+      announce(control ? `Typing into “${control}”` : 'Typing into a form field');
+      await field.fill(value, { timeout: 1_200 });
+      const accepted = await field.inputValue() === value;
+      return { label, control, status: accepted ? 'passed' : 'failed', detail: accepted ? 'Accepted and retained sample input.' : 'The field did not retain the sample input.' };
     } finally {
-      await field.clear({ timeout: 1_500 }).catch(() => undefined);
+      await field.clear({ timeout: 1_000 }).catch(() => undefined);
     }
   } catch {
     return { label, control, status: 'failed', detail: 'Could not type into the field.' };
   }
+}
+
+async function checkControls(candidates: Locator, check: (locator: Locator) => Promise<UiInteraction | undefined>, skip: UiInteraction) {
+  const results: UiInteraction[] = [];
+  const count = Math.min(await candidates.count(), 12);
+  for (let index = 0; index < count && results.length < MAX_CONTROLS; index++) {
+    const result = await check(candidates.nth(index));
+    if (result) results.push(result);
+  }
+  return results.length ? results : [skip];
 }
 
 async function openPage(page: Page, start: string, redirects: Map<string, string | null>) {
@@ -158,11 +166,19 @@ async function openPage(page: Page, start: string, redirects: Map<string, string
   return { problem: 'The page redirected too many times.' };
 }
 
-/** Exercise a disclosure and an empty field without submitting form data. */
+/** Exercise standard controls and record observable browser outcomes. */
 async function inspectPage(page: Page, url: string, origin: string, redirects: Map<string, string | null>, progress?: UiProgress): Promise<{ check: UiPageCheck; links: string[] }> {
   let path = new URL(url).pathname;
   let httpStatus: number | undefined;
+  let scriptErrors = 0;
+  let externalScriptsBlocked = false;
   const announce: Announce = (message) => progress?.({ type: 'activity', message, path });
+  const onPageError = () => { scriptErrors++; };
+  const onRequestFailed = (request: Request) => {
+    if (request.resourceType() === 'script' && new URL(request.url()).origin !== origin) externalScriptsBlocked = true;
+  };
+  page.on('pageerror', onPageError);
+  page.on('requestfailed', onRequestFailed);
   try {
     announce('Opening page');
     const opened = await openPage(page, url, redirects);
@@ -172,16 +188,26 @@ async function inspectPage(page: Page, url: string, origin: string, redirects: M
     if (!opened.response.ok()) return { check: { path, httpStatus, status: 'failed', detail: `Page returned HTTP ${httpStatus}.` }, links: [] };
     await page.locator('body').waitFor({ state: 'visible' });
     await page.waitForLoadState('load', { timeout: 2_000 }).catch(() => undefined);
-    const interactions = [await checkDisclosure(page, announce), await checkFormInput(page, announce)];
+    const toggles = page.locator('details > summary:visible, button[type="button"][aria-expanded][aria-controls]:visible, button[type="button"][role="tab"][aria-controls][aria-selected]:visible');
+    const fields = page.locator('form :is(textarea, input:is(:not([type]), [type="text"], [type="email"], [type="url"], [type="search"])):not([readonly], :disabled):visible');
+    const interactions = [
+      ...await checkControls(toggles, (button) => checkToggle(button, announce), { label: 'Menus and tabs', status: 'skipped', detail: 'No supported disclosure button or inactive tab.' }),
+      ...await checkControls(fields, (field) => checkFormInput(field, announce), { label: 'Form input', status: 'skipped', detail: 'No supported empty field.' }),
+    ];
+    if (scriptErrors && !externalScriptsBlocked) interactions.push({ label: 'Browser scripts', status: 'failed', detail: `JavaScript raised ${scriptErrors} uncaught ${scriptErrors === 1 ? 'error' : 'errors'}.` });
+    if (externalScriptsBlocked) interactions.push({ label: 'External scripts', status: 'skipped', detail: 'This page requested scripts outside the site being checked. Some controls may be unavailable.' });
     const candidates = await page.locator('a[href]:not([download]):visible').evaluateAll((anchors) => anchors.slice(0, 30).map((anchor) => ({ href: (anchor as HTMLAnchorElement).href, label: anchor.getAttribute('aria-label') ?? anchor.textContent ?? '' })));
     const links = candidates.flatMap(({ href, label }) => {
       const target = safeNavigation(href, url, origin);
       return target && !isActionPath(label) ? [target] : [];
     });
-    const status = interactions.some((item) => item.status === 'failed') ? 'failed' : interactions.every((item) => item.status === 'skipped') ? 'warning' : 'passed';
+    const status = externalScriptsBlocked ? 'warning' : interactions.some((item) => item.status === 'failed') ? 'failed' : interactions.every((item) => item.status === 'skipped') ? 'warning' : 'passed';
     return { check: { path, httpStatus, status, detail: 'Page loaded.', interactions }, links };
   } catch {
     return { check: { path, httpStatus, status: 'failed', detail: 'The page did not render. Check that the URL opens directly with public access.' }, links: [] };
+  } finally {
+    page.off('pageerror', onPageError);
+    page.off('requestfailed', onRequestFailed);
   }
 }
 
@@ -190,7 +216,11 @@ export async function checkDeployedUi(browser: Browser, url: string, read?: Read
   signal?.throwIfAborted();
   const context = await browser.newContext({ serviceWorkers: 'block', acceptDownloads: false });
   const close = () => void context.close().catch(() => undefined);
-  const deadline = setTimeout(close, 18_000);
+  let expired = false;
+  const deadline = setTimeout(() => {
+    expired = true;
+    close();
+  }, 22_000);
   signal?.addEventListener('abort', close, { once: true });
   try {
     signal?.throwIfAborted();
@@ -236,11 +266,19 @@ export async function checkDeployedUi(browser: Browser, url: string, read?: Read
     const pages: UiPageCheck[] = [];
     const pending = new Set([new URL(url).href]);
     const visitedPaths = new Set<string>();
+    let limit: DeployedUiReport['limit'];
     for (const address of pending) {
-      if (pages.length === MAX_PAGES) break;
       if (visitedPaths.has(new URL(address).pathname)) continue;
+      if (pages.length === MAX_PAGES) {
+        limit = 'pages';
+        break;
+      }
       const { check, links } = await inspectPage(page, address, origin, redirects, progress);
       signal?.throwIfAborted();
+      if (expired || requests > MAX_REQUESTS) {
+        limit = expired ? 'time' : 'requests';
+        break;
+      }
       if (!visitedPaths.has(check.path)) {
         pages.push(check);
         progress?.({ type: 'page', check });
@@ -248,7 +286,7 @@ export async function checkDeployedUi(browser: Browser, url: string, read?: Read
       visitedPaths.add(check.path);
       for (const link of links) pending.add(link);
     }
-    return { url, pages };
+    return { url, pages, ...(limit ? { limit } : {}) };
   } finally {
     clearTimeout(deadline);
     signal?.removeEventListener('abort', close);

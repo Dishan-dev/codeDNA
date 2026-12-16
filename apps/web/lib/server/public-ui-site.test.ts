@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { describe, expect, it, vi } from 'vitest';
-import { isPublicUiAddress, matchesPublicUiProof, openPublicUiSite, publicUiOrigin } from './public-ui-site';
+import { isPublicUiAddress, openPublicUiSite, publicUiOrigin } from './public-ui-site';
 
 const dns = vi.hoisted(() => ({ v4: vi.fn(), v6: vi.fn() }));
 const https = vi.hoisted(() => ({ request: vi.fn() }));
@@ -30,8 +30,8 @@ describe('public browser network scope', () => {
     dns.v6.mockResolvedValueOnce([]);
     const site = await openPublicUiSite('https://app.example.com');
     try {
-      expect(() => site.read(new URL('https://other.example.com/'), 'GET')).toThrow(/outside the verified site/);
-      expect(() => site.read(new URL('https://app.example.com/'), 'POST')).toThrow(/outside the verified site/);
+      expect(() => site.read(new URL('https://other.example.com/'), 'GET')).toThrow(/outside the public site/);
+      expect(() => site.read(new URL('https://app.example.com/'), 'POST')).toThrow(/outside the public site/);
     } finally {
       site.close();
     }
@@ -47,29 +47,17 @@ describe('public browser network scope', () => {
       expect(lookup).toHaveBeenCalledWith(null, '93.184.216.34', 4);
       return Object.assign(new EventEmitter(), {
         end() {
-          receive(Object.assign(Readable.from([Buffer.from('proof')]), { statusCode: 200, headers: { 'content-type': 'text/plain' } }));
+          receive(Object.assign(Readable.from([Buffer.from('hello')]), { statusCode: 200, headers: { 'content-type': 'text/plain' } }));
         },
       });
     });
     const site = await openPublicUiSite('https://app.example.com');
     try {
-      const proof = await site.read(new URL('https://app.example.com/.well-known/codedna-verify.txt'), 'GET');
-      expect(proof.body.toString()).toBe('proof');
+      const response = await site.read(new URL('https://app.example.com/docs'), 'GET');
+      expect(response.body.toString()).toBe('hello');
     } finally {
       site.close();
     }
   });
 
-  it('requires an exact code from a successful proof-file response', async () => {
-    const response = (status: number, text: string) => ({ status, headers: {}, body: Buffer.from(text) });
-    const read = vi.fn()
-      .mockResolvedValueOnce(response(200, 'expected-token\n'))
-      .mockResolvedValueOnce(response(200, 'extra expected-token'))
-      .mockResolvedValueOnce(response(302, 'expected-token'));
-    const origin = 'https://app.example.com';
-    await expect(matchesPublicUiProof(read, origin, 'expected-token')).resolves.toBe(true);
-    await expect(matchesPublicUiProof(read, origin, 'expected-token')).resolves.toBe(false);
-    await expect(matchesPublicUiProof(read, origin, 'expected-token')).resolves.toBe(false);
-    expect(read).toHaveBeenCalledWith(new URL(`${origin}/.well-known/codedna-verify.txt`), 'GET');
-  });
 });
