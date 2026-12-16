@@ -35,7 +35,7 @@ export default function PrivacyPage() {
               ['GitHub connection', 'GitHub App tokens in local storage; pasted tokens in session storage, or local storage when you choose to remember them.', 'Until disconnected or cleared. App tokens are rejected locally after their recorded expiry; expired stored values are removed when the connection is checked.'],
               ['AI consent', 'Session storage when you choose to remember approval for the local AI helper.', 'For the tab’s browser session; browser session restoration may preserve it.'],
               ['GitHub sign-in cookie', 'The HttpOnly codedna_gh_auth cookie checks the authorization round trip and remembers the return page.', 'Up to 10 minutes; cleared on the callback.'],
-              ['Hosted testing cookie', 'An HttpOnly cookie links this browser to its website verifications.', 'Up to 30 days.'],
+              ['Hosted testing cookie', 'An HttpOnly cookie helps apply the browser’s usage limits.', 'Up to 24 hours.'],
             ].map(([information, purpose, duration]) => <tr key={information}><th scope="row" className="p-4 align-top font-medium text-ink">{information}</th><td className="p-4 align-top">{purpose}</td><td className="p-4 align-top">{duration}</td></tr>)}
           </tbody>
         </table>
@@ -46,8 +46,8 @@ export default function PrivacyPage() {
       <p>If you connect the GitHub App, CodeDNA’s server exchanges GitHub’s authorization code for a token and returns the token to your browser. The application does not save that token in its server-side bundle cache. If you paste a token instead, it is stored in the browser according to your remember choice.</p>
       <p>Your browser sends the token to GitHub to check access, start the configured QA workflow, and poll its status. To retrieve results, it also sends the token, repository identifier, and run ID to CodeDNA’s server. The server downloads and reads the report and screenshots, returns them to your browser, and does not deliberately persist the token or downloaded artifact.</p>
       <p>Repository tests run on your computer or in your GitHub Actions environment. Reports, screenshots, request details, page content, and test values can include personal information. Full tests can submit data to the target app. Test accounts are handled by your local or CI configuration; they are not needed for a normal public-repo import. GitHub and the target application also process requests under their own policies.</p>
-      <p>Deployed-site checks send the URL to the configured Playwright runner, which opens pages on the approved site. CodeDNA returns page paths and the outcomes of the checks. The hosted check leaves forms unsubmitted.</p>
-      <p>When self-service verification is configured, CodeDNA uses a shared Redis store for the verification code, its association with your browser and site, and usage counters. Pending codes expire after 30 minutes and verified sites expire after 30 days. Shared testing counters use hashed keys for their 15-minute window.</p>
+      <p>Deployed-site checks send the URL to the configured Playwright runner, which opens pages on the selected site. CodeDNA returns page paths and the outcomes of the checks. The hosted check leaves forms unsubmitted.</p>
+      <p>Public URL testing uses shared Redis storage for run limits. The counters use hashed identifiers and expire after their 15-minute window.</p>
     </> },
     { id: 'ai', title: 'Optional AI providers', content: <>
       <p>Core analysis and lesson generation work without an AI provider. The local AI helper is off by default. When enabled, it sends the traced facts and any learner message shown in the consent dialog to Gemini, Anthropic, or Ollama on your computer. The facts can include file names and line numbers. CodeDNA hides recognizable credentials before sending. Remembering approval allows later requests in that tab without repeating the dialog.</p>

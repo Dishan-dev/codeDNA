@@ -3,7 +3,7 @@ import { JSON_LINES } from '../json-lines';
 import { ownPage, readJsonObject } from './browser-request';
 import { checkDeployedUi, deployedUiTarget, getDeployedUiConfig, type UiProgressEvent, type UiRunEvent } from './deployed-ui';
 import { createUiSiteStore, UI_SESSION_COOKIE, UI_SESSION_SECONDS, uiSession } from './deployed-ui-store';
-import { matchesPublicUiProof, openPublicUiSite, publicUiOrigin, UI_PROOF_PATH, verifyPublicUiSite } from './public-ui-site';
+import { openPublicUiSite, publicUiOrigin } from './public-ui-site';
 
 const respond = <T>(value: T, status = 200) => NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 const fail = (error: string, status: number) => respond({ error }, status);
@@ -48,7 +48,7 @@ function streamRun(run: BrowserRun, requestSignal: AbortSignal, release: () => P
     },
     cancel() { client.abort(); },
   });
-  return new Response(stream, { headers: { 'Content-Type': `${JSON_LINES}; charset=utf-8`, 'Cache-Control': 'no-store, no-transform', 'X-Content-Type-Options': 'nosniff' } });
+  return new NextResponse(stream, { headers: { 'Content-Type': `${JSON_LINES}; charset=utf-8`, 'Cache-Control': 'no-store, no-transform', 'X-Content-Type-Options': 'nosniff' } });
 }
 
 export async function hostedUiRun(request: NextRequest) {
@@ -62,10 +62,13 @@ export async function hostedUiRun(request: NextRequest) {
   const target = deployedUiTarget(body.url, config.redis ? undefined : config.origins);
   if ('problem' in target) return fail(target.problem, 400);
 
-  const configured = config.origins.has(target.origin);
-  if (!configured && !publicUiOrigin(target.origin)) return fail('Enter a public site’s HTTPS domain on its default port.', 400);
   const store = config.redis ? createUiSiteStore(config.redis) : undefined;
-  const session = uiSession(request.cookies.get(UI_SESSION_COOKIE)?.value);
+  if (store && !publicUiOrigin(target.origin)) return fail('Enter a public site’s HTTPS domain on its default port.', 400);
+  // A tab opened on a previous release may still have its old verification button visible.
+  if (body.action === 'verify') return respond({ verified: true });
+  const previousSession = request.cookies.get(UI_SESSION_COOKIE)?.value;
+  const session = uiSession(previousSession);
+  const withSession = (response: NextResponse) => store && session !== previousSession ? remember(request, response, session) : response;
   let lease: string | undefined;
   let privateRun = false;
   let site: Awaited<ReturnType<typeof openPublicUiSite>> | undefined;
@@ -77,43 +80,18 @@ export async function hostedUiRun(request: NextRequest) {
   };
 
   try {
-    const proof = !configured ? await store?.proof(session, target.origin) : undefined;
-    if (store && !configured && !proof) {
-      if (!(await store.allow('verify', request, session, target.origin))) return fail('Too many verification requests. Try again later.', 429);
-      if (body.action === 'verify') {
-        const challenge = await store.readChallenge(session, target.origin);
-        if (challenge) {
-          if (!(await verifyPublicUiSite(target.origin, challenge).catch(() => false))) {
-            return fail(`CodeDNA couldn’t find your verification code at ${UI_PROOF_PATH}. Publish the file, then try Verify site again.`, 422);
-          }
-          if (!(await store.verify(session, target.origin, challenge))) return fail('The verification expired. Start a new check for this site.', 409);
-          return remember(request, respond({ verified: true }), session);
-        }
-      }
-      const token = await store.challenge(session, target.origin);
-      return remember(request, respond({ verification: { path: UI_PROOF_PATH, token } }, 409), session);
-    }
-    if (body.action === 'verify') return respond({ verified: true });
-
     if (store) {
-      if (!(await store.allow('run', request, session, target.origin))) return fail('This site or browser has reached the testing limit. Try again later.', 429);
+      if (!(await store.allowRun(request, session, target.origin))) return withSession(fail('This site or browser has reached the testing limit. Try again later.', 429));
       lease = await store.reserveBrowser();
-      if (!lease) return fail('The hosted browsers are busy. Try again in a moment.', 429);
+      if (!lease) return withSession(fail('The hosted browsers are busy. Try again in a moment.', 429));
     } else {
       if (privateRunActive) return fail('The browser is busy. Try again in a moment.', 429);
       privateRun = privateRunActive = true;
     }
 
-    site = configured ? undefined : await openPublicUiSite(target.origin).catch(() => undefined);
-    if (!configured && !site) return fail('CodeDNA couldn’t resolve a public address for this site.', 422);
-    if (site && store && proof) {
-      const stillVerified = await matchesPublicUiProof(site.read, target.origin, proof).catch(() => undefined);
-      if (stillVerified === undefined) return fail('CodeDNA couldn’t reach the site’s verification file. Try again shortly.', 502);
-      if (!stillVerified) {
-        await store.revoke(session, target.origin, proof);
-        const token = await store.challenge(session, target.origin);
-        return remember(request, respond({ verification: { path: UI_PROOF_PATH, token } }, 409), session);
-      }
+    if (store) {
+      site = await openPublicUiSite(target.origin).catch(() => undefined);
+      if (!site) return withSession(fail('CodeDNA couldn’t resolve a public address for this site.', 422));
     }
 
     const run: BrowserRun = async (signal, progress) => {
@@ -133,14 +111,14 @@ export async function hostedUiRun(request: NextRequest) {
       }
     };
     if (request.headers.get('accept')?.split(',').some((type) => type.trim() === JSON_LINES)) {
-      const response = streamRun(run, request.signal, release);
+      const response = withSession(streamRun(run, request.signal, release));
       streaming = true;
       return response;
     }
     const result = await run(request.signal);
-    return result.type === 'done' ? respond(result.report) : fail(result.error, 502);
+    return withSession(result.type === 'done' ? respond(result.report) : fail(result.error, 502));
   } catch {
-    return fail('Hosted testing could not reach its verification storage. Try again in a moment.', 503);
+    return fail('Hosted testing could not reach its shared run limits. Try again in a moment.', 503);
   } finally {
     if (!streaming) await release();
   }

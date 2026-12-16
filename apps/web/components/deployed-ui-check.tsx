@@ -8,10 +8,14 @@ import { JSON_LINES, readJsonLines } from '@/lib/json-lines';
 import type { DeployedUiReport, UiPageCheck, UiRunEvent } from '@/lib/server/deployed-ui';
 import { Card, focus } from './ui';
 
-const statusLabel: Record<UiPageCheck['status'], string> = { passed: 'Passed', warning: 'Page only', failed: 'Failed' };
+const statusLabel: Record<UiPageCheck['status'], string> = { passed: 'Passed', warning: 'Limited coverage', failed: 'Failed' };
 const statusStyle: Record<UiPageCheck['status'], string> = { passed: 'text-success', warning: 'text-warning', failed: 'text-danger' };
-type Verification = { path: string; token: string };
-type UiResponse = DeployedUiReport | { verification: Verification } | { verified: true } | { error: string };
+const limitMessage = {
+  pages: 'The page limit was reached. Additional links were left unchecked.',
+  time: 'The time limit was reached. Some checks remain incomplete.',
+  requests: 'The request limit was reached. Some checks remain incomplete.',
+};
+type UiResponse = DeployedUiReport | { error: string };
 
 export function DeployedUiCheck() {
   const id = useId();
@@ -22,8 +26,7 @@ export function DeployedUiCheck() {
   const [error, setError] = useState<string>();
   const [pages, setPages] = useState<UiPageCheck[]>([]);
   const [activity, setActivity] = useState<{ message: string; path?: string }>();
-  const [verification, setVerification] = useState<Verification>();
-  const [verified, setVerified] = useState(false);
+  const [limit, setLimit] = useState<DeployedUiReport['limit']>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -45,13 +48,17 @@ export function DeployedUiCheck() {
     active.current = controller;
     setError(undefined);
     setPages([]);
-    setActivity(verification ? undefined : { message: 'Preparing browser check' });
-    setVerified(false);
+    setLimit(undefined);
+    setActivity({ message: 'Preparing browser check' });
     setBusy(true);
+    const finish = (report: DeployedUiReport) => {
+      setPages(report.pages);
+      setLimit(report.limit);
+    };
     try {
       const response = await fetch('/api/testing/ui', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Accept: JSON_LINES },
-        body: JSON.stringify({ url: target.url, ...(verification ? { action: 'verify' } : {}) }),
+        body: JSON.stringify({ url: target.url }),
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(47_000)]),
       });
       if (response.ok && response.headers.get('content-type')?.startsWith(JSON_LINES)) {
@@ -61,7 +68,7 @@ export function DeployedUiCheck() {
             setPages((previous) => [...previous, update.check]);
             setActivity({ message: 'Finished page', path: update.check.path });
           } else if (update.type === 'done') {
-            setPages(update.report.pages);
+            finish(update.report);
             return;
           } else if (update.type === 'error') {
             setError(update.error);
@@ -71,12 +78,8 @@ export function DeployedUiCheck() {
         throw new Error('The browser check ended before sending a report.');
       }
       const value = await response.json() as UiResponse;
-      if ('verification' in value) setVerification(value.verification);
-      else if ('error' in value) setError(typeof value.error === 'string' ? value.error : 'The check couldn’t finish. Try again in a moment.');
-      else if ('verified' in value) {
-        setVerification(undefined);
-        setVerified(true);
-      } else if (response.ok && 'pages' in value) setPages(value.pages);
+      if ('error' in value) setError(typeof value.error === 'string' ? value.error : 'The check couldn’t finish. Try again in a moment.');
+      else if (response.ok && 'pages' in value) finish(value);
       else throw new Error('Invalid response');
     } catch {
       if (!controller.signal.aborted) setError('The check couldn’t finish. Try again in a moment.');
@@ -87,8 +90,6 @@ export function DeployedUiCheck() {
     }
   }
 
-  const buttonLabel = verification ? (busy ? 'Verifying…' : 'Verify site') : (busy ? 'Checking…' : 'Check site');
-
   return (
     <Card className="p-5 sm:p-6">
       <form onSubmit={run} noValidate>
@@ -98,26 +99,17 @@ export function DeployedUiCheck() {
             setUrl(event.target.value);
             setError(undefined);
             setPages([]);
-            setVerification(undefined);
-            setVerified(false);
+            setLimit(undefined);
           }} placeholder="https://my-app.vercel.app" className={`min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-bg px-3 text-sm text-ink ${focus}`} />
           <button type="submit" disabled={enabled !== true || !url.trim() || busy} className={buttonClass('primary')}>
-            <Icon name="play" className="h-4 w-4" /> {buttonLabel}
+            <Icon name="play" className="h-4 w-4" /> {busy ? 'Checking…' : 'Check site'}
           </button>
         </div>
-        <p className="mt-3 text-[13px] leading-relaxed text-muted">Playwright follows links and checks disclosure buttons and form fields across up to three public pages. Forms stay unsubmitted.</p>
+        <p className="mt-3 text-[13px] leading-relaxed text-muted">Playwright checks links, menus, tabs, and fields across reachable public pages. Forms stay unsubmitted.</p>
         {enabled === false ? <p role="status" className="mt-3 text-sm text-warning">The hosted browser runner isn’t configured.</p> : null}
         {error ? <p role="alert" className="mt-3 text-sm text-danger">{error}</p> : null}
       </form>
-      {verification ? (
-        <section aria-label="Verify your site" className="mt-5 border-t border-line pt-4">
-          <h2 className="text-sm font-semibold text-ink">Verify your site</h2>
-          <p className="mt-1 text-[13px] leading-relaxed text-muted">Publish the file at <code className="break-all text-ink">{verification.path}</code> on your site, then select <strong>Verify site</strong>. In Next.js, put the file in <code className="text-ink">public/.well-known/</code> and redeploy your site.</p>
-          <a href={`data:text/plain;charset=utf-8,${encodeURIComponent(`${verification.token}\n`)}`} download="codedna-verify.txt" className={`mt-2 inline-block rounded text-sm text-accent hover:underline ${focus}`}>Download verification file</a>
-        </section>
-      ) : null}
-      {verified ? <p role="status" className="mt-3 text-sm text-success">Site verified. Select Check site to start.</p> : null}
-      {activity || pages.length ? (
+      {activity || pages.length || limit ? (
         <section aria-label="UI check results" className="mt-5 border-t border-line pt-4">
           <h2 className="text-sm font-semibold text-ink">{busy ? 'Live browser checks' : 'Results'}</h2>
           {activity ? <p role="status" className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-muted">
@@ -132,18 +124,19 @@ export function DeployedUiCheck() {
                 {page.httpStatus ? <span className="ml-2 text-xs text-muted">HTTP {page.httpStatus}</span> : null}
                 {page.interactions?.length ? (
                   <ul className="mt-1 space-y-0.5 text-[13px] text-muted">
-                    {page.interactions.map((check) => (
-                      <li key={check.label}><span className="font-medium text-ink">{check.control ? `“${check.control}”` : check.label}</span> · {check.status === 'skipped' ? 'Skipped. ' : ''}{check.detail}</li>
+                    {page.interactions.map((check, index) => (
+                      <li key={`${check.label}:${index}`}><span className="font-medium text-ink">{check.control ? `“${check.control}”` : check.label}</span> · {check.status === 'skipped' ? 'Skipped. ' : ''}{check.detail}</li>
                     ))}
                   </ul>
                 ) : <p className="mt-1 text-[13px] text-muted">{page.detail}</p>}
               </li>
             ))}
           </ul>
+          {limit ? <p role="status" className="mt-2 text-[13px] text-warning">{limitMessage[limit]}</p> : null}
         </section>
       ) : null}
       <p className="mt-4 text-[13px] text-muted">
-        For a local checkout, use <Link href="/docs#testing" className={`rounded text-accent hover:underline ${focus}`}>CodeDNA in VS Code or the CLI</Link>.
+        For signed-in journeys and form submissions, use a test copy with <Link href="/docs#testing" className={`rounded text-accent hover:underline ${focus}`}>CodeDNA in VS Code or the CLI</Link>.
       </p>
     </Card>
   );

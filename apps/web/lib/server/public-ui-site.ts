@@ -16,8 +16,6 @@ for (const [address, bits] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16
 const globalIpv6 = new BlockList();
 globalIpv6.addSubnet('2000::', 3, 'ipv6');
 
-export const UI_PROOF_PATH = '/.well-known/codedna-verify.txt';
-
 export function publicUiOrigin(origin: string) {
   const url = new URL(origin);
   const host = url.hostname;
@@ -48,8 +46,8 @@ export async function openPublicUiSite(origin: string) {
   let remaining = 16 * 1024 * 1024;
 
   const read: ReadUiResource = (url, method, incoming = {}) => {
-    if (url.origin !== origin || !['GET', 'HEAD'].includes(method)) throw new Error('Request outside the verified site.');
-    const limit = url.pathname === UI_PROOF_PATH ? 1_024 : 4 * 1024 * 1024;
+    if (url.origin !== origin || !['GET', 'HEAD'].includes(method)) throw new Error('Request outside the public site’s read scope.');
+    const limit = 4 * 1024 * 1024;
     const headers = { ...Object.fromEntries(browserHeaders.flatMap((name) => incoming[name] ? [[name, incoming[name]]] : [])), 'accept-encoding': 'identity' };
     return new Promise((resolve, reject) => {
       const request = httpsRequest(url, {
@@ -85,18 +83,4 @@ export async function openPublicUiSite(origin: string) {
   };
 
   return { read, close: () => agent.destroy() };
-}
-
-export async function matchesPublicUiProof(read: ReadUiResource, origin: string, token: string) {
-  const response = await read(new URL(UI_PROOF_PATH, origin), 'GET');
-  return response.status === 200 && response.body.toString('utf8').trim() === token;
-}
-
-export async function verifyPublicUiSite(origin: string, token: string) {
-  const site = await openPublicUiSite(origin);
-  try {
-    return await matchesPublicUiProof(site.read, origin, token);
-  } finally {
-    site.close();
-  }
 }
